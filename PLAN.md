@@ -23,7 +23,7 @@ change per commit, conventional messages). See `HANDOFF.md` for how to resume.
 
 ## Baseline
 
-- [ ] Record `cargo +1.95 clippy --workspace --all-targets -- -D warnings` result here
+- [x] `cargo +1.95 clippy --workspace --all-targets -- -D warnings`: clean at baseline (no warnings)
 - [ ] Record `cargo +1.95 test --workspace` result here (pass/fail counts)
 
 ## 1. Stability
@@ -31,14 +31,14 @@ change per commit, conventional messages). See `HANDOFF.md` for how to resume.
 - [ ] Fix any clippy/compiler warnings from the baseline
 - [ ] Audit `unwrap`/`expect`/indexing on user input in non-test code (start with
       `apps/desktop/src/worker.rs`, `apps/cli/src/main.rs`, `crates/pdf-core/src`)
-- [ ] Malformed PDF: truncated file, garbage bytes, empty file, missing xref → clear CLI error, exit code ≠ 0, no panic
-- [ ] Encrypted PDF without `--password-stdin` → clear message that suggests the flag
+- [x] Malformed PDF: truncated file, garbage bytes, empty file → clear CLI error with a `Hint:` line / JSON `error.hint`, exit code ≠ 0, no panic
+- [x] Encrypted PDF without `--password-stdin` → clear message that suggests the flag (via error hints)
 
 ## 2. Tests
 
 - [ ] Add tiny fixtures under `tests/fixtures/pdfs/` (malformed/empty/truncated) per `docs/FIXTURE_POLICY.md`
-- [ ] CLI integration tests for malformed/encrypted error paths (exit code + `--json` error shape)
-- [ ] Page-range parser unit tests (edge cases: `8-`, `1-3,5`, reversed, zero, out of range, whitespace)
+- [x] CLI integration tests for malformed/missing/existing-output error paths (exit code + `--json` error shape)
+- [x] Page-range parser unit tests (edge cases: `8-`, `-3`, `1-3,5`, reversed, zero, out of range, whitespace)
 - [ ] Check coverage of reorder/rotate/delete/extract/merge/split/save in `apps/cli/tests` and fill gaps
 
 ## 3. Verified saves
@@ -49,20 +49,20 @@ change per commit, conventional messages). See `HANDOFF.md` for how to resume.
 ## 4. CLI UX
 
 - [ ] Review `--help` text for every subcommand; replace "migration preview" wording in `about`
-- [ ] Consistent error messages (single prefix, hint line)
-- [ ] `completions <shell>` subcommand: verify it exists and is documented (clap_complete is a dependency)
+- [x] Consistent error messages (single `Error:` prefix, `Hint:` line, `error.hint` in JSON)
+- [x] `completions <shell>` subcommand: exists, tested and documented in apps/cli/README.md
 
 ## 5. Features (only where missing — check first, many already exist)
 
-- [ ] Page range syntax `1-3,5,8-` accepted everywhere a page list is taken
-- [ ] Search: case-insensitive, regex, page numbers in results (check current `search` command)
-- [ ] Metadata view/edit (exists? `apps/cli/tests/metadata.rs` suggests yes)
-- [ ] Compress/optimize (object stream + unused object pruning via lopdf) if feasible
+- [x] Page range syntax `1-3,5,8-` (and `-3`) accepted everywhere a page list is taken (shared `pdf_core::selection`)
+- [x] Search: `--ignore-case`, `--regex`, `--pages`, `--context`; page numbers, matched text and snippets in results; human `page N: …` output
+- [x] Metadata view/edit: already present (`metadata`, `set-metadata`, `remove-metadata`)
+- [x] Compress: already present (`compress`, lossless stream compression)
 
 ## 6. Desktop (egui, `apps/desktop`)
 
 - [ ] Keyboard shortcut list in docs; check existing shortcuts in `apps/desktop/src/ui.rs`
-- [ ] Stays 100% offline: grep for any network crates/calls
+- [x] Stays 100% offline: no HTTP/TLS/socket crates or `std::net` use; `tokio` is present only without `net` (zbus D-Bus IPC for file dialogs)
 
 ## 7. Performance
 
@@ -88,6 +88,12 @@ change per commit, conventional messages). See `HANDOFF.md` for how to resume.
 - (add items here that are too risky or large to finish)
 
 ## Decisions log
+
+- 2026-12-06: Search uses the `regex` crate (rust-lang maintained, pure Rust, offline) with
+  `default-features = false` + `std,perf,unicode` for Unicode case folding; compiled size is
+  capped at 1 MiB and queries at 4 KiB to bound memory on hostile input.
+- 2026-12-06: Bad regex patterns map to `Error::Refused` (exit 4) because `pdf_core::Error`
+  carries only `&'static str` messages and `Invalid` reads as "invalid document".
 
 - 2026-12-06: `gh` on this machine is logged in as `OthmaneBlial` (upstream owner), which
   cannot push to `ChaimaaAouloul/pdf-editor-offline` and cannot fork its own repo. Per the
