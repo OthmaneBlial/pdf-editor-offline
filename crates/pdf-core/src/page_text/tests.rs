@@ -356,6 +356,41 @@ fn centered_and_turned_text_keep_their_axis() {
 }
 
 #[test]
+fn lone_lines_follow_the_text_around_them() {
+    // A centered title, a date at the right margin, two table cells and body text.
+    let mut document = page(
+        "BT /F1 12 Tf 14 TL 72 600 Td (Body text that fills the whole column from left to right and) Tj T* \
+         (goes on over a second line that is about as wide as the first) Tj ET \
+         BT /F1 12 Tf 259.49 750 Td (The Main Title) Tj ET \
+         BT /F1 12 Tf 340.13 700 Td (2 May) Tj ET \
+         BT /F1 12 Tf 72 500 Td (Cell one) Tj 100 0 Td (Cell two) Tj ET",
+    );
+    let shape = |document: &PdfDocument, part: &str| {
+        let (_, block) = find(document, 1, part);
+        let quad = block.lines[0].quad;
+        (block.alignment, quad[0][0], quad[1][0])
+    };
+    let (_, _, edge) = shape(&document, "Body");
+    let (alignment, _, end) = shape(&document, "May");
+    assert_eq!(alignment, Alignment::Right, "{edge} {end}");
+    replace(&mut document, "2 May", "Friday 22 May");
+    let (_, _, after) = shape(&document, "Friday");
+    assert!((after - end).abs() < 0.1);
+
+    let (alignment, start, end) = shape(&document, "Title");
+    assert_eq!(alignment, Alignment::Center, "{start} {end}");
+    replace(&mut document, "Main ", "");
+    let (_, from, to) = shape(&document, "Title");
+    assert!((from + to - start - end).abs() < 0.1 && from > start);
+
+    replace(&mut document, "Cell one", "Cell one and more words");
+    let (_, block) = find(&document, 1, "Cell one");
+    assert!(block.lines.len() > 1);
+    assert!(block.lines.iter().all(|line| line.quad[1][0] < 172.0));
+    assert_eq!(shape(&document, "Cell two").1, 172.0);
+}
+
+#[test]
 fn doubled_text_is_edited_in_both_copies() {
     let mut document =
         page("BT /F1 12 Tf 72 700 Td (Shadow) Tj ET BT /F1 12 Tf 72.4 699.6 Td (Shadow) Tj ET");

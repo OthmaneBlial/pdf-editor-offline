@@ -9,28 +9,6 @@ use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-pub(super) fn embedded_report_invalid(run: &pdf_core::ContentTextRun) -> bool {
-    run.embedded_font.as_ref().is_some_and(|font| {
-        run.standard_font.is_some()
-            || run.encoding.is_some()
-            || font.font_object.0 == 0
-            || font.font_object.0 as usize > pdf_core::MAX_OBJECTS
-            || font.postscript_name.is_empty()
-            || font.postscript_name.len() > 128
-            || !font
-                .postscript_name
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
-            || font.widths.len() > 65_535
-            || font.advances.len() > 131_069
-            || font
-                .widths
-                .iter()
-                .any(|width| !width.is_finite() || *width < 0.0)
-            || font.advances.iter().any(|advance| !advance.is_finite())
-    })
-}
-
 /// Cheaply cloned document bytes that compare like a plain vector.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(super) struct SharedBytes(Arc<Vec<u8>>);
@@ -73,6 +51,8 @@ pub(super) struct WorkingDocument {
     pub path: Option<PathBuf>,
     // Session-only credentials; never included in DocumentStateRef or any diagnostics.
     pub(super) password: Option<String>,
+    /// What the last replacement in the whole document did, until it is reported.
+    pub(super) replaced: Option<pdf_core::TextReplacementReport>,
 }
 
 pub(super) enum OpenResult {
@@ -476,6 +456,7 @@ pub(super) fn read_snapshot(
     }
     let operation = match read {
         ReadOperation::Notes { page, offset } => Operation::Notes { page, offset },
+        ReadOperation::PageText { page } => Operation::PageText { page },
         ReadOperation::ContentText { page, offset } => Operation::ContentText { page, offset },
         ReadOperation::Info => Operation::Info,
         ReadOperation::Forms => Operation::Forms,
@@ -566,6 +547,7 @@ impl WorkingDocument {
             next_revision: 1,
             path: Some(std::path::absolute(path).map_err(|error| error.to_string())?),
             password: None,
+            replaced: None,
         }))
     }
 
@@ -607,6 +589,7 @@ impl WorkingDocument {
             next_revision: 1,
             path: Some(std::path::absolute(path).map_err(|error| error.to_string())?),
             password: Some(password),
+            replaced: None,
         }))
     }
 
@@ -696,6 +679,7 @@ impl WorkingDocument {
             next_revision: 1,
             path: None,
             password: None,
+            replaced: None,
         })
     }
 
@@ -764,6 +748,7 @@ impl WorkingDocument {
             next_revision: 1,
             path: None,
             password: None,
+            replaced: None,
         })
     }
 
@@ -822,6 +807,7 @@ impl WorkingDocument {
             next_revision: 1,
             path: None,
             password: None,
+            replaced: None,
         })
     }
 
@@ -941,6 +927,7 @@ impl WorkingDocument {
                 next_revision: 1,
                 path: None,
                 password: None,
+                replaced: None,
             },
             report,
         ))
@@ -1055,6 +1042,7 @@ impl WorkingDocument {
                 next_revision: 1,
                 path: None,
                 password: None,
+                replaced: None,
             },
             report,
         ))
@@ -1117,91 +1105,10 @@ impl WorkingDocument {
                 next_revision: 1,
                 path: None,
                 password: None,
+                replaced: None,
             },
             report,
         ))
-    }
-
-    pub fn content_text(
-        &self,
-        page: u32,
-        offset: u32,
-    ) -> Result<pdf_worker::document::ContentTextPage, String> {
-        if page == 0 || page as usize > self.current.info.page_count {
-            return Err("Existing text page is out of range".into());
-        }
-        let (result, reply) = self.read(ReadOperation::ContentText { page, offset })?;
-        let DocumentResult::ContentText { inventory } = result else {
-            return Err("Unexpected existing text inventory reply".into());
-        };
-        let end = (offset as usize)
-            .checked_add(inventory.runs.len())
-            .ok_or("Invalid inventory offset")?;
-        if reply.kind != PayloadKind::None
-            || !reply.payload.is_empty()
-            || inventory.page != page
-            || inventory.offset != offset
-            || inventory.total_runs > 10_000
-            || inventory.runs.len() > 128
-            || end > inventory.total_runs as usize
-            || inventory.next_offset != (end < inventory.total_runs as usize).then_some(end as u32)
-            || inventory.next_offset.is_some() && inventory.runs.is_empty()
-            || inventory.source_fingerprint != pdf_worker::payload_fingerprint(&self.current.bytes)
-            || serde_json::to_vec(&inventory)
-                .map_err(|_| "Cannot validate inventory report")?
-                .len()
-                > 1024 * 1024
-        {
-            return Err("Invalid existing text inventory bounds or source binding".into());
-        }
-        let mut operations = std::collections::BTreeSet::new();
-        for run in &inventory.runs {
-            if run.identity.operation >= 100_000
-                || !operations.insert(run.identity.operation)
-                || [run.identity.page_object, run.identity.stream_object]
-                    .iter()
-                    .any(|id| id.0 == 0 || id.0 as usize > pdf_core::MAX_OBJECTS)
-                || run.text.as_ref().is_some_and(|text| {
-                    text.len() > 65536
-                        || run.embedded_font.is_none()
-                            && !run
-                                .encoding
-                                .is_some_and(|encoding| encoding.accepts_ascii(text))
-                })
-                || run.standard_font.is_none() != run.encoding.is_none()
-                || run.allows_variable_length
-                    && run.standard_font.is_none()
-                    && run.embedded_font.is_none()
-                || embedded_report_invalid(run)
-                || run.layout.is_some()
-                    && run
-                        .text
-                        .as_ref()
-                        .is_none_or(|text| run.replacement_position(text).is_err())
-                || run
-                    .refusal_reason
-                    .as_ref()
-                    .is_some_and(|reason| reason.is_empty() || reason.len() > 512)
-                || run.writable
-                    && (run.text.is_none()
-                        || run.refusal_reason.is_some()
-                        || self.current.info.encrypted
-                        || self.current.info.signature_fields > 0)
-                || !run.writable && run.refusal_reason.is_none()
-                || run
-                    .properties_refusal_reason
-                    .as_ref()
-                    .is_some_and(|reason| reason.is_empty() || reason.len() > 512)
-                || run.properties_writable
-                    && (!run.writable
-                        || run.layout.is_none()
-                        || run.properties_refusal_reason.is_some())
-                || !run.properties_writable && run.properties_refusal_reason.is_none()
-            {
-                return Err("Invalid existing text inventory entry".into());
-            }
-        }
-        Ok(inventory)
     }
 
     pub fn image_instances(&self, page: u32) -> Result<Vec<pdf_core::ImageInstance>, String> {
@@ -1335,6 +1242,7 @@ impl WorkingDocument {
                 next_revision: 1,
                 path: None,
                 password: None,
+                replaced: None,
             });
         }
         Ok(result)
@@ -1429,73 +1337,44 @@ impl WorkingDocument {
             }
             return Ok(None);
         }
+        if let Edit::ReplaceText { revision, request } = edit {
+            if revision != self.current.revision {
+                return Err("The document changed. Try again.".into());
+            }
+            let (result, reply) = execute(Operation::ReplaceText { request }, &self.current.bytes)?;
+            let DocumentResult::TextReplaced { info, report } = result else {
+                return Err("Unexpected replacement response".into());
+            };
+            validate_info(&info)?;
+            if info.pages != self.current.info.pages {
+                return Err("Edit changed page geometry or selection".into());
+            }
+            if report.replaced > 0 {
+                self.advance(info, reply, budget, id, commit)?;
+            }
+            self.replaced = Some(report);
+            return Ok(None);
+        }
         let mut expected_duplicate = None;
         let mut expected_fill = None;
         let mut expected_overlay = false;
         let mut expected_note = None;
         let mut text_payload = None;
+        let stay = matches!(edit, Edit::PageText { .. });
         let mutation = match edit {
-            Edit::ContentTextEmbeddedFont {
-                key,
-                source_fingerprint,
-                change,
-                font_file,
-            } => {
-                if key.revision != self.current.revision
-                    || key.page == 0
-                    || key.page as usize > self.current.info.page_count
-                {
-                    return Err("Existing text font draft revision or page is stale".into());
+            Edit::PageText { revision, edit } => {
+                if revision != self.current.revision {
+                    return Err("The page changed. Select the text again.".into());
                 }
-                if source_fingerprint != pdf_worker::payload_fingerprint(&self.current.bytes) {
-                    return Err("Existing text source fingerprint is stale".into());
-                }
-                let remaining = pdf_worker::MAX_PDF_BYTES
-                    .saturating_sub(self.current.bytes.len())
-                    .min(16 * 1024 * 1024);
-                if remaining == 0 {
-                    return Err("No input budget remains for the font".into());
-                }
-                let font = crate::fonts::read(&font_file, remaining)?;
-                if font.is_empty() {
-                    return Err("Choose a nonempty TrueType font".into());
-                }
-                let mut payload = Vec::new();
-                payload
-                    .try_reserve_exact(self.current.bytes.len() + font.len())
-                    .map_err(|_| "Cannot allocate bounded existing-text font payload")?;
-                payload.extend_from_slice(&self.current.bytes);
-                payload.extend_from_slice(&font);
-                text_payload = Some(payload);
-                expected_note = Some(key.page as usize - 1);
-                Mutation::ContentTextEmbeddedFont {
-                    page: key.page,
-                    source_fingerprint,
-                    change,
-                    font_bytes_len: font.len() as u32,
-                }
+                expected_note = Some(
+                    (edit.page as usize)
+                        .checked_sub(1)
+                        .filter(|page| *page < self.current.info.page_count)
+                        .ok_or("The text belongs to a missing page")?,
+                );
+                Mutation::PageText { edit }
             }
-            Edit::ContentTextFace {
-                key,
-                source_fingerprint,
-                change,
-            } => {
-                if key.revision != self.current.revision
-                    || key.page == 0
-                    || key.page as usize > self.current.info.page_count
-                {
-                    return Err("Existing text font draft revision or page is stale".into());
-                }
-                if source_fingerprint != pdf_worker::payload_fingerprint(&self.current.bytes) {
-                    return Err("Existing text source fingerprint is stale".into());
-                }
-                expected_note = Some(key.page as usize - 1);
-                Mutation::ContentTextFace {
-                    page: key.page,
-                    source_fingerprint,
-                    changes: vec![change],
-                }
-            }
+            Edit::ReplaceText { .. } => unreachable!("replacement handled above"),
             Edit::VectorOverlay { key, overlay } => {
                 if self.current.info.encrypted || self.current.info.signature_fields > 0 {
                     return Err("Signed or encrypted documents are read only".into());
@@ -1586,48 +1465,6 @@ impl WorkingDocument {
                 Mutation::ImageOverlay {
                     overlay,
                     image_bytes_len: image.len() as u32,
-                }
-            }
-            Edit::ContentTextProperties {
-                key,
-                source_fingerprint,
-                change,
-            } => {
-                if key.revision != self.current.revision
-                    || key.page == 0
-                    || key.page as usize > self.current.info.page_count
-                {
-                    return Err("Existing text property draft revision or page is stale".into());
-                }
-                if source_fingerprint != pdf_worker::payload_fingerprint(&self.current.bytes) {
-                    return Err("Existing text source fingerprint is stale".into());
-                }
-                expected_note = Some(key.page as usize - 1);
-                Mutation::ContentTextProperties {
-                    page: key.page,
-                    source_fingerprint,
-                    changes: vec![change],
-                }
-            }
-            Edit::ContentText {
-                key,
-                source_fingerprint,
-                change,
-            } => {
-                if key.revision != self.current.revision
-                    || key.page == 0
-                    || key.page as usize > self.current.info.page_count
-                {
-                    return Err("Existing text draft revision or page is stale".into());
-                }
-                if source_fingerprint != pdf_worker::payload_fingerprint(&self.current.bytes) {
-                    return Err("Existing text source fingerprint is stale".into());
-                }
-                expected_note = Some(key.page as usize - 1);
-                Mutation::ReplaceContentText {
-                    page: key.page,
-                    source_fingerprint,
-                    changes: vec![change],
                 }
             }
             Edit::PageNumbers {
@@ -1943,10 +1780,24 @@ impl WorkingDocument {
         {
             return Err("Invalid duplicated document page count or selection".into());
         }
-        if reply.kind != PayloadKind::Pdf
-            || reply.payload.is_empty()
-            || selected_page.is_some_and(|page| page >= info.page_count)
-        {
+        if selected_page.is_some_and(|page| page >= info.page_count) {
+            return Err("Invalid edited document payload or selection".into());
+        }
+        self.advance(info, reply, budget, id, commit)?;
+        // The text is on screen already, so the view must not jump to its page.
+        Ok(selected_page.filter(|_| !stay))
+    }
+
+    /// Make an edited document the current one and keep the old one for undo.
+    fn advance(
+        &mut self,
+        info: DocumentInfo,
+        reply: Reply,
+        budget: usize,
+        id: &str,
+        commit: impl FnOnce(&DocumentStateRef<'_>) -> Result<(), String>,
+    ) -> Result<(), String> {
+        if reply.kind != PayloadKind::Pdf || reply.payload.is_empty() {
             return Err("Invalid edited document payload or selection".into());
         }
         if reply.payload.len() > budget {
@@ -1990,7 +1841,7 @@ impl WorkingDocument {
         self.redo.clear();
         self.undo.drain(..dropped);
         self.next_revision = next_revision;
-        Ok(selected_page)
+        Ok(())
     }
 
     pub fn prepare_save(&self) -> Result<Vec<u8>, String> {

@@ -330,6 +330,15 @@ impl PageContent {
         None
     }
 
+    pub(super) fn baseline(&self, line: &Line) -> [f64; 2] {
+        let start = line
+            .cells
+            .iter()
+            .map(|cell| cell.start)
+            .fold(f64::MAX, f64::min);
+        [0, 1].map(|axis| line.origin[axis] + line.direction[axis] * start)
+    }
+
     pub(super) fn quad(&self, line: &Line) -> [[f64; 2]; 4] {
         let [u, v] = line.direction;
         let mut low = f64::MAX;

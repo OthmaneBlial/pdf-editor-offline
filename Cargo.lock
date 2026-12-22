@@ -2742,6 +2742,7 @@ dependencies = [
  "eframe",
  "lopdf",
  "pdf-core",
+ "pdf-fonts",
  "pdf-render",
  "pdf-worker",
  "rfd",

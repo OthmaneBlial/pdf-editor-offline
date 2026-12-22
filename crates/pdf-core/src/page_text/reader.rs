@@ -106,6 +106,8 @@ pub(crate) struct PageContent {
     pub fonts: Vec<PageFont>,
     pub shows: Vec<Show>,
     pub glyphs: Vec<Glyph>,
+    /// Visible part of the page.
+    pub page: [f64; 4],
 }
 
 #[derive(Clone)]
@@ -184,7 +186,10 @@ impl PageContent {
             .map(|dict| Rc::new(dict.clone()));
         let mut reader = Reader {
             document,
-            content: Self::default(),
+            content: Self {
+                page: crate::structure::crop_box(document, id)?.map(f64::from),
+                ..Self::default()
+            },
             pending: Vec::new(),
             known_fonts: HashMap::new(),
             font_objects: BTreeMap::new(),

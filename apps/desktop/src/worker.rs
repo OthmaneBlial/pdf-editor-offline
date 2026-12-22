@@ -39,25 +39,15 @@ pub struct NotesKey {
     pub offset: u32,
     pub generation: u64,
 }
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ContentTextKey {
-    pub tab: u64,
-    pub revision: u64,
-    pub page: u32,
-    pub offset: u32,
-    pub generation: u64,
-}
 pub enum Edit {
-    ContentTextEmbeddedFont {
-        key: ContentTextKey,
-        source_fingerprint: [u8; 32],
-        change: pdf_core::ContentTextEmbeddedChange,
-        font_file: PathBuf,
+    /// Change text the page already shows.
+    PageText {
+        revision: u64,
+        edit: pdf_core::PageTextEdit,
     },
-    ContentTextFace {
-        key: ContentTextKey,
-        source_fingerprint: [u8; 32],
-        change: pdf_core::ContentTextFaceChange,
+    ReplaceText {
+        revision: u64,
+        request: pdf_core::TextReplacement,
     },
     ReplaceImage {
         key: FormsReadKey,
@@ -72,16 +62,6 @@ pub enum Edit {
         key: FormsReadKey,
         overlay: pdf_core::ImageOverlay,
         image_file: PathBuf,
-    },
-    ContentTextProperties {
-        key: ContentTextKey,
-        source_fingerprint: [u8; 32],
-        change: pdf_core::ContentTextPropertyChange,
-    },
-    ContentText {
-        key: ContentTextKey,
-        source_fingerprint: [u8; 32],
-        change: pdf_core::ContentTextChange,
     },
     PageNumbers {
         key: FormsReadKey,
@@ -152,7 +132,6 @@ pub enum Command {
         new_id: u64,
         selections: Vec<pdf_core::ImageSelection>,
     },
-    ContentText(ContentTextKey),
     ImageInstances {
         key: FormsReadKey,
         page: u32,
@@ -246,7 +225,6 @@ impl Command {
             | Self::Close(id) => *id,
             Self::Metadata(key) => key.tab,
             Self::Notes(key) => key.tab,
-            Self::ContentText(key) => key.tab,
             Self::Forms(key) => key.tab,
             Self::ImageInstances { key, .. } | Self::RedactImages { key, .. } => key.tab,
         }
@@ -255,7 +233,10 @@ impl Command {
 
 #[derive(Debug, Clone, Copy)]
 pub enum TaskKey {
-    ContentText(ContentTextKey),
+    /// Editable text of a page.
+    Blocks(TextKey),
+    /// A change to page text, in this tab.
+    PageText(u64),
     Overlay(FormsReadKey),
     Notes(NotesKey),
     Render(RenderKey),
@@ -273,9 +254,14 @@ pub struct SplitDocument {
     pub status: DocumentStatus,
 }
 pub enum Event {
-    ContentText {
-        key: ContentTextKey,
-        inventory: pdf_worker::document::ContentTextPage,
+    Blocks {
+        key: TextKey,
+        text: pdf_core::PageText,
+    },
+    TextReplaced {
+        id: u64,
+        status: DocumentStatus,
+        report: pdf_core::TextReplacementReport,
     },
     ImageInstances {
         key: FormsReadKey,
@@ -439,15 +425,10 @@ impl Worker {
                 let task = match &command {
                     Command::Metadata(key) => Some(TaskKey::Metadata(*key)),
                     Command::Notes(key) => Some(TaskKey::Notes(*key)),
-                    Command::ContentText(key)
-                    | Command::Edit {
-                        edit:
-                            Edit::ContentText { key, .. }
-                            | Edit::ContentTextProperties { key, .. }
-                            | Edit::ContentTextFace { key, .. }
-                            | Edit::ContentTextEmbeddedFont { key, .. },
-                        ..
-                    } => Some(TaskKey::ContentText(*key)),
+                    Command::Edit {
+                        id,
+                        edit: Edit::PageText { .. } | Edit::ReplaceText { .. },
+                    } => Some(TaskKey::PageText(*id)),
                     Command::Forms(key) => Some(TaskKey::Forms(*key)),
                     Command::ImageInstances { key, .. } | Command::RedactImages { key, .. } => {
                         Some(TaskKey::Overlay(*key))
@@ -535,8 +516,6 @@ impl Worker {
     }
 }
 
-#[cfg(test)]
-pub(crate) mod content_tests;
 mod document;
 #[cfg(test)]
 mod forms_tests;
@@ -555,7 +534,9 @@ mod numbering_tests;
 #[cfg(test)]
 mod overlay_tests;
 #[cfg(test)]
-pub(crate) mod password_tests;
+pub(crate) mod page_text_tests;
+#[cfg(test)]
+mod password_tests;
 pub mod picture;
 mod recovery;
 #[cfg(test)]
@@ -1065,15 +1046,6 @@ fn process_with_journal(
                 values: document.metadata()?,
             })
         }
-        Command::ContentText(key) => {
-            if key.revision != document.current.revision {
-                return Err("Existing text inventory request is stale".into());
-            }
-            Ok(Event::ContentText {
-                key,
-                inventory: document.content_text(key.page, key.offset)?,
-            })
-        }
         Command::Notes(key) => {
             if key.revision != document.current.revision {
                 return Err("Note request is stale".into());
@@ -1107,14 +1079,6 @@ fn process_with_journal(
             })
         }
         Command::Edit { edit, .. } => {
-            if let Edit::ContentText { key, .. }
-            | Edit::ContentTextProperties { key, .. }
-            | Edit::ContentTextFace { key, .. }
-            | Edit::ContentTextEmbeddedFont { key, .. } = &edit
-                && key.tab != id
-            {
-                return Err("Existing text draft belongs to another document".into());
-            }
             if let Edit::Note { key, .. } = &edit
                 && key.tab != id
             {
@@ -1151,10 +1115,14 @@ fn process_with_journal(
                 document.edit_durable(edit, remaining, &id.to_string(), |candidate| {
                     persist(journal.as_deref_mut(), candidate)
                 })?;
-            Ok(Event::Updated {
-                id,
-                status: document.status()?,
-                selected_page,
+            let status = document.status()?;
+            Ok(match document.replaced.take() {
+                Some(report) => Event::TextReplaced { id, status, report },
+                None => Event::Updated {
+                    id,
+                    status,
+                    selected_page,
+                },
             })
         }
         Command::Save { path, .. } => {

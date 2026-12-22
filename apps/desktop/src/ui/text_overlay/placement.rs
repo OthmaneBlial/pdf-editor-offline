@@ -36,6 +36,9 @@ impl PageMap {
             image,
         })
     }
+    pub fn image(&self) -> egui::Rect {
+        self.image
+    }
     pub fn point(&self, p: [f64; 2]) -> egui::Pos2 {
         let u = (p[0] - self.bounds[0]) / (self.bounds[2] - self.bounds[0]);
         let v = (p[1] - self.bounds[1]) / (self.bounds[3] - self.bounds[1]);

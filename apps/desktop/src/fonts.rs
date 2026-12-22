@@ -44,6 +44,20 @@ pub fn read(font: &Path, limit: usize) -> Result<Vec<u8>, String> {
     pdf_core::read_input_bytes(font, limit).map_err(|error| error.to_string())
 }
 
+fn page_name(face: pdf_fonts::Face) -> String {
+    format!(
+        "Page {:?}{}{}",
+        face.family,
+        if face.bold { " bold" } else { "" },
+        if face.italic { " italic" } else { "" }
+    )
+}
+
+/// Interface font that looks like the built-in font for documents.
+pub fn page_family(face: pdf_fonts::Face) -> egui::FontFamily {
+    egui::FontFamily::Name(page_name(face).into())
+}
+
 fn definitions() -> egui::FontDefinitions {
     let mut fonts = egui::FontDefinitions::default();
     fonts.font_data.insert(
@@ -101,6 +115,17 @@ fn definitions() -> egui::FontDefinitions {
             .entry(family)
             .or_default()
             .extend([SYMBOL_FONT.into(), CJK_FONT.into()]);
+    }
+    for face in pdf_fonts::Face::ALL {
+        let name = page_name(face);
+        fonts.font_data.insert(
+            name.clone(),
+            egui::FontData::from_static(face.bytes()).into(),
+        );
+        fonts.families.insert(
+            page_family(face),
+            vec![name, SYMBOL_FONT.into(), CJK_FONT.into()],
+        );
     }
     fonts
 }

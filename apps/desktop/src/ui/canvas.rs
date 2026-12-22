@@ -156,7 +156,7 @@ impl EditorApp {
         let scrolled = previous
             .as_ref()
             .is_some_and(|old| old.offset != offset && anchor.is_none());
-        if scrolled && !self.tool_open() && mode != ViewMode::Single {
+        if scrolled && !self.locked() && mode != ViewMode::Single {
             let reading = offset + egui::vec2(viewport.x / 2.0, viewport.y * 0.4);
             if let Some((page, _)) = flow.locate(reading.to_pos2())
                 && let Some(tab) = self.selected_mut()
@@ -181,6 +181,7 @@ impl EditorApp {
         );
         let old_clip = ui.clip_rect();
         ui.set_clip_rect(old_clip.intersect(output.inner_rect));
+        self.text_canvas_edge(ui, drawn.iter().map(|drawn| drawn.rectangle));
         for Drawn { page, rectangle } in drawn {
             let Some(info) = self
                 .selected()
@@ -191,6 +192,7 @@ impl EditorApp {
             self.overlay_canvas(ui, id, revision, &info, rectangle);
             self.vector_canvas(ui, id, revision, &info, rectangle);
             self.image_canvas(ui, id, revision, &info, rectangle);
+            self.text_canvas(ui, page, &info, rectangle);
         }
         ui.set_clip_rect(old_clip);
     }

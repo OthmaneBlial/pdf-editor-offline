@@ -339,12 +339,12 @@ mod tests {
         app.open_text_overlay();
         app.open_vector();
         app.open_image_overlay();
-        app.open_content_text();
+        app.open_text_tool();
         assert!(
             app.overlay_dialog.is_none()
                 && app.vector_dialog.is_none()
                 && app.image_dialog.is_none()
-                && app.content_dialog.is_none()
+                && app.text_tool.is_none()
         );
         app.numbering_dialog.as_mut().unwrap().font_file = None;
         assert!(!app.apply_numbering());

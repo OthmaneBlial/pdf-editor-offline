@@ -49,7 +49,7 @@ impl EditorApp {
             || self.metadata_dialog.is_some()
             || self.notes_dialog.is_some()
             || self.numbering_dialog.is_some()
-            || self.content_dialog.is_some()
+            || self.text_tool.is_some()
             || self.forms_dialog.is_some()
             || self.pages_dialog.is_some()
             || self.sanitize_dialog.is_some()
@@ -58,10 +58,16 @@ impl EditorApp {
             || self.split_dialog.is_some()
     }
 
+    /// Whether the open tool keeps the rest of the window waiting. Text editing is a way
+    /// of working on the page, so everything else stays at hand.
+    pub(super) fn locked(&self) -> bool {
+        self.tool_open() && self.text_tool.is_none()
+    }
+
     pub(super) fn workstation(&mut self, ui: &mut egui::Ui) {
         let width = ui.available_width();
         let colors = crate::style::palette(ui.ctx().global_style().visuals.dark_mode);
-        let free = !self.tool_open();
+        let free = !self.locked();
         let bar = |fill, side| {
             egui::Frame::new()
                 .fill(fill)
@@ -102,7 +108,7 @@ impl EditorApp {
                     ui.add_enabled_ui(free, |ui| self.sidebar(ui));
                 });
         }
-        if !free {
+        if self.tool_open() {
             // The open tool draws over this empty panel, so it never hides the page.
             egui::Panel::right("tool-space")
                 .resizable(false)
@@ -395,12 +401,14 @@ impl EditorApp {
                 divider(ui);
                 for (glyph, short, name, tool) in PAGE_TOOLS {
                     let enabled = self.available(tool);
+                    let open = tool == Action::ContentText && self.text_tool.is_some();
                     let clicked = if labels {
                         ui.scope(|ui| {
                             crate::style::flat(ui);
                             ui.add_enabled(
                                 enabled,
                                 egui::Button::new((icon(glyph, 16.0), short))
+                                    .selected(open)
                                     .min_size(egui::vec2(0.0, 30.0)),
                             )
                             .on_hover_text(name)
@@ -408,7 +416,7 @@ impl EditorApp {
                         })
                         .inner
                     } else {
-                        icon_button(ui, glyph, name, enabled, false).clicked()
+                        icon_button(ui, glyph, name, enabled, open).clicked()
                     };
                     if clicked {
                         action = Some(tool);

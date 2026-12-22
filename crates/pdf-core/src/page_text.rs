@@ -55,6 +55,8 @@ impl TextBlock {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TextLine {
     pub text: String,
+    /// Where the line starts, at the foot of the letters.
+    pub baseline: [f64; 2],
     /// Page corners: start and end of the bottom, then end and start of the top.
     pub quad: [[f64; 2]; 4],
 }

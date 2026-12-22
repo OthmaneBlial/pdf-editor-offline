@@ -77,8 +77,6 @@ struct Plan {
 pub(super) struct Editor<'a> {
     document: &'a Document,
     pub content: &'a PageContent,
-    /// Visible page area.
-    pub page: [f64; 4],
     /// Right edges shared by several lines of the page.
     pub edges: Vec<f64>,
     built_in: BTreeMap<Face, FontPlan<'static>>,
@@ -112,12 +110,10 @@ impl PdfDocument {
         }
         let lines = content.lines();
         let blocks = content.blocks(&lines);
-        let crop = self.info()?.pages[request.page as usize - 1].crop_box;
         let mut seen = BTreeSet::new();
         let mut editor = Editor {
             document: &self.document,
             content: &content,
-            page: crop.map(f64::from),
             edges: edges(&content, &lines),
             built_in: BTreeMap::new(),
             codes: HashMap::new(),

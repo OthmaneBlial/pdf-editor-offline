@@ -12,6 +12,8 @@ pub(super) struct Block {
     pub alignment: Alignment,
     /// Edges of the column along the baseline.
     pub column: Range<f64>,
+    /// Space a lone line may take before it meets other text or the margins.
+    pub room: Option<Range<f64>>,
     /// Distance between baselines, or a usual one for a single line.
     pub leading: f64,
 }
@@ -99,10 +101,62 @@ impl PageContent {
             }
         }
         groups.sort_by_key(|group| group.iter().min().copied());
-        groups
+        let mut blocks: Vec<Block> = groups
             .into_iter()
             .map(|lines| shape(lines, &extents))
-            .collect()
+            .collect();
+        for block in &mut blocks {
+            if let [line] = block.lines[..]
+                && level(&lines[line])
+            {
+                self.place_alone(block, line, lines, &extents);
+            }
+        }
+        blocks
+    }
+
+    /// The text around a lone line shows how it is aligned and how far it can grow.
+    fn place_alone(&self, block: &mut Block, index: usize, lines: &[Line], extents: &[Extent]) {
+        let line = extents[index];
+        let others = || {
+            extents
+                .iter()
+                .enumerate()
+                .filter(|(other, _)| *other != index && level(&lines[*other]))
+                .map(|(_, extent)| *extent)
+        };
+        let area = others().fold(line.start..line.end, |area, other| {
+            area.start.min(other.start)..area.end.max(other.end)
+        });
+        let near = |a: f64, b: f64| (a - b).abs() < 1.0;
+        let middle = line.start + line.end;
+        let inset = line.start - area.start > line.size;
+        block.alignment = if others().any(|other| near(other.start, line.start)) {
+            Alignment::Left
+        } else if inset
+            && [area.start + area.end, self.page[0] + self.page[2]]
+                .iter()
+                .any(|whole| near(middle, *whole))
+        {
+            Alignment::Center
+        } else if inset && others().any(|other| near(other.end, line.end)) {
+            Alignment::Right
+        } else if others().any(|other| near(other.start + other.end, middle)) {
+            Alignment::Center
+        } else {
+            Alignment::Left
+        };
+        let gap = line.size * 0.5;
+        let beside = |other: &Extent| (other.down - line.down).abs() < line.size * 0.7;
+        let start = others()
+            .filter(|other| beside(other) && other.end <= line.start + 1.0)
+            .map(|other| other.end + gap)
+            .fold(area.start, f64::max);
+        let end = others()
+            .filter(|other| beside(other) && other.start >= line.end - 1.0)
+            .map(|other| other.start - gap)
+            .fold(f64::INFINITY, f64::min);
+        block.room = Some(start.min(line.start)..end.max(line.end));
     }
 
     pub(super) fn describe(&self, lines: &[Line], blocks: &[Block], digest: [u8; 32]) -> PageText {
@@ -125,6 +179,7 @@ impl PageContent {
                         .iter()
                         .map(|line| TextLine {
                             text: lines[*line].text(),
+                            baseline: self.baseline(&lines[*line]),
                             quad: self.quad(&lines[*line]),
                         })
                         .collect(),
@@ -142,6 +197,11 @@ impl PageContent {
             .collect();
         PageText { digest, blocks }
     }
+}
+
+/// Whether a line runs straight to the right.
+pub(super) fn level(line: &Line) -> bool {
+    line.direction[0] > 0.9999
 }
 
 fn same_look(content: &PageContent, a: &Line, b: &Line) -> bool {
@@ -259,6 +319,7 @@ fn shape(lines: Vec<usize>, extents: &[Extent]) -> Block {
         lines,
         alignment,
         column: start..end,
+        room: None,
         leading,
     }
 }

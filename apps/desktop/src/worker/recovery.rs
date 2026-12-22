@@ -250,6 +250,7 @@ impl Recovery {
                 saved_revision: state.saved_revision,
                 next_revision: state.next_revision,
                 path: state.path,
+                replaced: None,
                 password: None,
             };
             incoming.push((next_id, working));

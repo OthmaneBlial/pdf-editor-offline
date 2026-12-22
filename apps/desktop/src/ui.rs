@@ -4,7 +4,6 @@ use eframe::egui;
 
 mod canvas;
 mod commands;
-mod content_text;
 mod dialogs;
 mod flow;
 mod forms;
@@ -26,6 +25,7 @@ mod shortcuts;
 mod sidebar;
 mod split;
 mod text_overlay;
+mod text_tool;
 mod vector;
 
 const START_MESSAGE: &str = "Everything stays on this computer.";
@@ -151,8 +151,7 @@ pub struct EditorApp {
     numbering_dialog: Option<numbering::Dialog>,
     vector_dialog: Option<vector::Dialog>,
     image_dialog: Option<image_overlay::Dialog>,
-    content_dialog: Option<content_text::Dialog>,
-    content_generation: u64,
+    text_tool: Option<text_tool::Tool>,
     forms_generation: u64,
     pages_dialog: Option<pages::Dialog>,
     sanitize_dialog: Option<sanitize::Dialog>,
@@ -224,8 +223,7 @@ impl EditorApp {
             numbering_dialog: None,
             vector_dialog: None,
             image_dialog: None,
-            content_dialog: None,
-            content_generation: 0,
+            text_tool: None,
             forms_generation: 0,
             pages_dialog: None,
             sanitize_dialog: None,
@@ -297,7 +295,22 @@ impl EditorApp {
             };
             match event {
                 Event::Viewed { .. } => {}
-                Event::ContentText { key, inventory } => self.accept_content_text(key, inventory),
+                Event::Blocks { key, text } => {
+                    if let Some(tab) = self
+                        .tabs
+                        .iter_mut()
+                        .find(|tab| tab.id == key.tab && tab.status.revision == key.revision)
+                    {
+                        tab.set_blocks(key.page, Ok(text));
+                    }
+                }
+                Event::TextReplaced { id, status, report } => {
+                    self.text_replaced(id, &report);
+                    if let Some(tab) = self.tabs.iter_mut().find(|tab| tab.id == id) {
+                        tab.update(status);
+                        tab.error = None;
+                    }
+                }
                 Event::ImageInstances {
                     key,
                     page,
@@ -439,17 +452,7 @@ impl EditorApp {
                             dialog.stale = true;
                         }
                     }
-                    if let Some(dialog) = self
-                        .content_dialog
-                        .as_mut()
-                        .filter(|dialog| dialog.key.tab == id)
-                    {
-                        if dialog.submitting {
-                            self.content_dialog = None;
-                        } else {
-                            dialog.stale = true;
-                        }
-                    }
+                    self.text_updated(id, status.revision);
                     if let Some(d) = self.numbering_dialog.as_mut().filter(|d| d.key.tab == id) {
                         if d.submitting {
                             self.numbering_dialog = None;
@@ -651,13 +654,7 @@ impl EditorApp {
                         self.image_dialog = None;
                     }
                     self.pending_saves.remove(&id);
-                    if self
-                        .content_dialog
-                        .as_ref()
-                        .is_some_and(|dialog| dialog.key.tab == id)
-                    {
-                        self.content_dialog = None;
-                    }
+                    self.text_closed(id);
                     self.tabs.retain(|tab| tab.id != id);
                     if self.active == Some(id) {
                         self.active = self.tabs.last().map(|tab| tab.id);
@@ -768,14 +765,17 @@ impl EditorApp {
                     if task.is_none() {
                         self.discard_quit = false;
                     }
-                    if let Some(TaskKey::ContentText(key)) = task {
-                        if let Some(dialog) = self
-                            .content_dialog
-                            .as_mut()
-                            .filter(|dialog| dialog.key == key)
+                    if let Some(TaskKey::PageText(id)) = task {
+                        self.text_refused(id, &message);
+                        continue;
+                    }
+                    if let Some(TaskKey::Blocks(key)) = task {
+                        if let Some(tab) = self
+                            .tabs
+                            .iter_mut()
+                            .find(|tab| tab.id == key.tab && tab.status.revision == key.revision)
                         {
-                            dialog.error = Some(message);
-                            dialog.submitting = false;
+                            tab.set_blocks(key.page, Err(message));
                         }
                         continue;
                     }
@@ -955,6 +955,16 @@ impl EditorApp {
                 }));
             }
         }
+        if self.text_tool.is_some() {
+            for page in &visible {
+                if tab.blocks(*page).is_none() {
+                    jobs.push(Job::Blocks(crate::state::TextKey {
+                        page: *page,
+                        ..tab.text_key()
+                    }));
+                }
+            }
+        }
         if tab.search.running
             && let Some(key) = tab.search.key
         {
@@ -1075,13 +1085,14 @@ impl EditorApp {
             || self.overlay_dialog.is_some()
             || self.vector_dialog.is_some()
             || self.image_dialog.is_some()
-            || self.content_dialog.is_some()
+            || self.text_tool.is_some()
     }
     /// Escape leaves a tool that holds no draft and is not at work.
     fn can_leave_tool(&self, context: &egui::Context) -> bool {
         self.tool_open()
             && !self.busy
             && !self.active.is_some_and(|id| self.has_tab_draft(id))
+            && !self.text_selected()
             && !self.palette_open
             && !egui::Popup::is_any_open(context)
             && context.input(|input| input.key_pressed(egui::Key::Escape))
@@ -1092,7 +1103,7 @@ impl EditorApp {
         self.metadata_dialog = None;
         self.notes_dialog = None;
         self.numbering_dialog = None;
-        self.content_dialog = None;
+        self.text_tool = None;
         self.forms_dialog = None;
         self.pages_dialog = None;
         self.sanitize_dialog = None;
@@ -1117,9 +1128,9 @@ impl EditorApp {
                 .as_ref()
                 .is_some_and(|d| d.key.tab == id && d.has_changes())
             || self
-                .content_dialog
+                .text_tool
                 .as_ref()
-                .is_some_and(|d| d.key.tab == id && d.has_changes())
+                .is_some_and(|tool| tool.has_changes(id))
             || self
                 .image_dialog
                 .as_ref()
@@ -1169,9 +1180,9 @@ impl EditorApp {
                     .as_ref()
                     .is_some_and(vector::Dialog::has_changes)
                 || self
-                    .content_dialog
+                    .text_tool
                     .as_ref()
-                    .is_some_and(content_text::Dialog::has_changes)
+                    .is_some_and(text_tool::Tool::has_any_changes)
                 || self
                     .numbering_dialog
                     .as_ref()
@@ -1215,6 +1226,9 @@ impl EditorApp {
     }
 
     fn perform(&mut self, action: Action, context: &egui::Context) {
+        if !self.text_allows(action) {
+            return;
+        }
         match action {
             Action::Open => self.open(),
             Action::Images => self.import_images(),
@@ -1320,7 +1334,7 @@ impl EditorApp {
             Action::TextOverlay => self.open_text_overlay(),
             Action::VectorOverlay => self.open_vector(),
             Action::ImageOverlay => self.open_image_overlay(),
-            Action::ContentText => self.open_content_text(),
+            Action::ContentText => self.open_text_tool(),
             Action::VisualSignature => self.open_visual_signature(),
             Action::TypedSignature => self.open_typed_signature(),
             Action::ImageSignature => self.open_image_signature(),
@@ -1407,7 +1421,7 @@ impl eframe::App for EditorApp {
             || self.recovery.open
             || self.password_dialog.is_some()
             || !self.pending_saves.is_empty();
-        if !blocked && !self.tool_open() {
+        if !blocked && !self.locked() {
             self.shortcuts(&context);
         } else if context
             .input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::Q))
@@ -1437,7 +1451,7 @@ impl eframe::App for EditorApp {
         self.text_overlay_dialog(&context);
         self.vector_dialog_ui(&context);
         self.image_overlay_dialog(&context);
-        self.content_text_dialog(&context);
+        self.text_tool_ui(&context);
         self.recovery_dialog(&context);
         self.pending_save_dialog(&context);
         self.page_ranges_dialog(&context);

@@ -252,8 +252,8 @@ impl EditorApp {
             Action::Open | Action::Images => idle && room,
             Action::Save | Action::Rotate(_) | Action::Crop => editable,
             Action::Close | Action::Metadata | Action::Forms | Action::Notes => idle && open,
-            Action::ContentText => settled && open,
-            Action::TextOverlay
+            Action::ContentText
+            | Action::TextOverlay
             | Action::NumberPages
             | Action::VectorOverlay
             | Action::ImageOverlay

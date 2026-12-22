@@ -53,7 +53,7 @@ fn restore_blocker(session: &RecoverySession, tabs: usize, busy: bool) -> Option
 
 impl EditorApp {
     pub(super) fn open_recovery(&mut self) {
-        if self.content_dialog.is_some() {
+        if self.text_tool.is_some() {
             self.message = "Finish the text edit first.".into();
             return;
         }
@@ -173,7 +173,7 @@ impl EditorApp {
             || self.close_target.is_some()
             || self.metadata_dialog.is_some()
             || self.forms_dialog.is_some()
-            || self.content_dialog.is_some()
+            || self.text_tool.is_some()
             || self.organizer_dialog.is_some()
         {
             return;
@@ -374,7 +374,7 @@ impl EditorApp {
         self.overlay_dialog = None;
         self.vector_dialog = None;
         self.image_dialog = None;
-        self.content_dialog = None;
+        self.text_tool = None;
         self.organizer_dialog = None;
         self.discard_quit = true;
         self.continue_discard_quit(context);

@@ -181,12 +181,29 @@ impl EditorApp {
         }
         let typing = context.egui_wants_keyboard_input();
         let palette = self.palette_open;
+        // Undo, arrows and letters belong to the text being changed.
+        let editing = self.text_selected();
         let action = context.input_mut(|input| {
             SHORTCUTS
                 .iter()
                 .filter(|shortcut| !(typing && shortcut.typing))
                 .filter(|shortcut| {
                     !palette || matches!(shortcut.action, Action::Palette | Action::Quit)
+                })
+                .filter(|shortcut| {
+                    !editing
+                        || matches!(
+                            shortcut.action,
+                            Action::Save
+                                | Action::Quit
+                                | Action::Close
+                                | Action::Palette
+                                | Action::Zoom(_)
+                                | Action::ZoomBy(_)
+                                | Action::Fit(_)
+                                | Action::Fullscreen
+                                | Action::Shortcuts
+                        )
                 })
                 .find(|shortcut| input.consume_key(shortcut.modifiers, shortcut.key))
                 .map(|shortcut| shortcut.action)

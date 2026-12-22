@@ -91,6 +91,7 @@ pub struct Tab {
     pub text: Option<PageText>,
     pub text_error: Option<String>,
     layouts: BTreeMap<usize, Result<LayoutReport, String>>,
+    blocks: BTreeMap<usize, Result<pdf_core::PageText, String>>,
     pub search: SearchState,
 }
 
@@ -112,6 +113,7 @@ impl Tab {
             text: None,
             text_error: None,
             layouts: BTreeMap::new(),
+            blocks: BTreeMap::new(),
             search: SearchState::default(),
         }
     }
@@ -161,20 +163,16 @@ impl Tab {
     }
 
     pub fn set_layout(&mut self, page: usize, layout: Result<LayoutReport, String>) {
-        while self.layouts.len() >= MAX_LAYOUTS {
-            // Drop the page farthest from the one being read.
-            let current = page;
-            let Some(far) = self
-                .layouts
-                .keys()
-                .copied()
-                .max_by_key(|old| old.abs_diff(current))
-            else {
-                break;
-            };
-            self.layouts.remove(&far);
-        }
-        self.layouts.insert(page, layout);
+        keep_near(&mut self.layouts, page, layout);
+    }
+
+    /// Editable text of a page, once it was read.
+    pub fn blocks(&self, page: usize) -> Option<&Result<pdf_core::PageText, String>> {
+        self.blocks.get(&page)
+    }
+
+    pub fn set_blocks(&mut self, page: usize, text: Result<pdf_core::PageText, String>) {
+        keep_near(&mut self.blocks, page, text);
     }
 
     pub fn accepts(&self, key: RenderKey) -> bool {
@@ -196,6 +194,7 @@ impl Tab {
     pub fn update(&mut self, status: DocumentStatus) {
         if self.status.revision != status.revision {
             self.layouts.clear();
+            self.blocks.clear();
             self.text = None;
             self.text_error = None;
             self.search.invalidate_document();
@@ -251,6 +250,17 @@ impl Tab {
             self.error = None;
         }
     }
+}
+
+/// Store what was read about a page, dropping the pages farthest from it.
+fn keep_near<T>(pages: &mut BTreeMap<usize, T>, page: usize, value: T) {
+    while pages.len() >= MAX_LAYOUTS {
+        let Some(far) = pages.keys().copied().max_by_key(|old| old.abs_diff(page)) else {
+            break;
+        };
+        pages.remove(&far);
+    }
+    pages.insert(page, value);
 }
 
 #[cfg(test)]

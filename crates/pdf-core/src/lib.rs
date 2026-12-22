@@ -130,12 +130,7 @@ impl PdfDocument {
             .enumerate()
             .map(|(index, id)| {
                 let media_box = structure::page_box(&self.document, *id, b"MediaBox")?;
-                let crop_box =
-                    if structure::inherited_raw(&self.document, *id, b"CropBox")?.is_some() {
-                        structure::page_box(&self.document, *id, b"CropBox")?
-                    } else {
-                        media_box
-                    };
+                let crop_box = structure::crop_box(&self.document, *id)?;
                 let rotation = structure::inherited(&self.document, *id, b"Rotate")?
                     .map(Object::as_i64)
                     .transpose()?

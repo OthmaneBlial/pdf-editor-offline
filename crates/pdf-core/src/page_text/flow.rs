@@ -55,6 +55,8 @@ pub(super) struct Flow<'a> {
     alignment: Alignment,
     left: f64,
     right: f64,
+    /// Width of the column of a lone line that does not start at the left.
+    wide: Option<f64>,
     leading: f64,
     style: TextStyle,
     factor: f64,
@@ -75,19 +77,32 @@ impl<'a> Flow<'a> {
             .map(|line| editor.content.extent(line))
             .collect();
         let mut right = block.column.end;
-        if lines.len() == 1 && lines[0].direction[0] > 0.9999 {
+        let mut wide = None;
+        if let Some(room) = &block.room {
             // A lone line may grow up to a margin like the one on its left.
-            let [left, _, edge, _] = editor.page;
+            let [left, _, edge, _] = editor.content.page;
             let margin = (block.column.start - left).clamp(0.0, 36.0);
             let margin = edge - margin;
             // Better, up to the edge of the text around it.
-            let wide = block.column.start + (margin - block.column.start) * 0.4;
+            let far = block.column.start + (margin - block.column.start) * 0.4;
             let shared = editor
                 .edges
                 .iter()
                 .copied()
-                .find(|edge| *edge > right - 1.0 && *edge > wide);
-            right = right.max(shared.unwrap_or(margin).min(margin));
+                .find(|edge| *edge > right - 1.0 && *edge > far);
+            let limit = shared.unwrap_or(margin).min(margin).min(room.end);
+            match block.alignment {
+                Alignment::Left | Alignment::Justify => right = right.max(limit),
+                Alignment::Right => wide = Some(right - room.start),
+                Alignment::Center => {
+                    let middle = (block.column.start + right) / 2.0;
+                    let half = (middle - room.start)
+                        .min(limit - middle)
+                        .max(right - middle);
+                    right = middle + half;
+                    wide = Some(half * 2.0);
+                }
+            }
         } else if lines.len() == 1 {
             right = f64::INFINITY;
         }
@@ -115,6 +130,7 @@ impl<'a> Flow<'a> {
                 |second| second.start,
             ),
             right,
+            wide,
             extents,
             alignment: block.alignment,
             leading: block.leading,
@@ -135,6 +151,9 @@ impl<'a> Flow<'a> {
     }
 
     fn available(&self, row: usize) -> f64 {
+        if let Some(wide) = self.wide {
+            return wide;
+        }
         match self.alignment {
             Alignment::Left | Alignment::Justify => self.right - self.start(row),
             Alignment::Center | Alignment::Right => {

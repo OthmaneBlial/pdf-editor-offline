@@ -30,6 +30,7 @@ pub enum Job {
     Thumbnail(ThumbnailKey),
     Text(TextKey),
     Layout(TextKey),
+    Blocks(TextKey),
     Search {
         key: SearchKey,
         page: usize,
@@ -43,7 +44,7 @@ impl Job {
         match self {
             Self::Render(key) => key.tab,
             Self::Thumbnail(key) => key.tab,
-            Self::Text(key) | Self::Layout(key) => key.tab,
+            Self::Text(key) | Self::Layout(key) | Self::Blocks(key) => key.tab,
             Self::Search { key, .. } => key.tab,
         }
     }
@@ -53,6 +54,7 @@ impl Job {
             Self::Thumbnail(key) => TaskKey::Thumbnail(*key),
             Self::Text(key) => TaskKey::Text(*key),
             Self::Layout(key) => TaskKey::Layout(*key),
+            Self::Blocks(key) => TaskKey::Blocks(*key),
             Self::Search { key, .. } => TaskKey::Search(*key),
         }
     }
@@ -265,6 +267,32 @@ pub(super) fn view(source: &Source, job: &Job) -> Result<Event, String> {
             }
             layout.validate()?;
             Ok(Event::Layout { key: *key, layout })
+        }
+        Job::Blocks(key) => {
+            stale(key.revision)?;
+            page_index(source, key.page)?;
+            let page = key.page as u32 + 1;
+            let (result, reply) = read(source, ReadOperation::PageText { page })?;
+            let DocumentResult::PageText { text } = result else {
+                return Err("Unexpected page text response".into());
+            };
+            if reply.kind != PayloadKind::None || !reply.payload.is_empty() {
+                return Err("Invalid page text payload".into());
+            }
+            let sound = text.blocks.iter().all(|block| {
+                let numbers = block
+                    .lines
+                    .iter()
+                    .flat_map(|line| line.quad.iter().flatten().chain(&line.baseline).copied());
+                !block.lines.is_empty()
+                    && block.size.is_finite()
+                    && block.size > 0.0
+                    && numbers.into_iter().all(f64::is_finite)
+            });
+            if !sound {
+                return Err("Invalid page text positions".into());
+            }
+            Ok(Event::Blocks { key: *key, text })
         }
         Job::Search {
             key,

@@ -170,6 +170,12 @@ pub(crate) fn inherited_raw_with_work<'a>(
     Err(Error::Limit("page inheritance exceeds 128 levels"))
 }
 
+/// The visible part of a page.
+pub(crate) fn crop_box(document: &Document, page: ObjectId) -> Result<[f32; 4]> {
+    let own = inherited_raw(document, page, b"CropBox")?.is_some();
+    page_box(document, page, if own { b"CropBox" } else { b"MediaBox" })
+}
+
 pub(crate) fn page_box(document: &Document, page: ObjectId, key: &[u8]) -> Result<[f32; 4]> {
     let array = inherited(document, page, key)?
         .ok_or(Error::Invalid("missing page box"))?
