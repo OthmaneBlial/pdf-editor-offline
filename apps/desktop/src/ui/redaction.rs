@@ -188,6 +188,7 @@ impl EditorApp {
         };
         crate::style::tool_panel(context, "Redact text").show(context, |ui| {
             let danger = ui.visuals().error_fg_color;
+            crate::style::body(ui, |ui| {
             if let Some(report) = &d.report {
                 ui.label(format!(
                     "{} matches removed on {} pages. The saved bytes were checked again. Save the new tab as a new file.",
@@ -243,7 +244,7 @@ impl EditorApp {
             if let Some(error) = &d.error {
                 ui.colored_label(danger, error);
             }
-            ui.add_space(6.0);
+            });
             ui.horizontal(|ui| {
                 if d.report.is_none() {
                     apply = ui
@@ -377,10 +378,10 @@ mod tests {
         click(
             &mut app,
             &context,
-            "Remove matching text and supported metadata, attachments, actions and comment carriers from a separate copy",
+            "Also remove document properties, attachments, actions and comments in the code",
         );
         assert!(app.redaction_dialog.as_ref().unwrap().confirmed);
-        click(&mut app, &context, "Create verified redacted copy");
+        click(&mut app, &context, "Create redacted copy");
         assert_eq!(app.redaction_dialog.as_ref().unwrap().expected_id, Some(2));
         assert!(app.busy);
         assert_eq!(app.next_id, 3);
@@ -394,7 +395,7 @@ mod tests {
             app.redaction_dialog.as_ref().unwrap().targets,
             fixture::SECRET
         );
-        click(&mut app, &context, "Discard targets");
+        click(&mut app, &context, "Cancel");
         assert!(app.redaction_dialog.is_none());
     }
     #[test]

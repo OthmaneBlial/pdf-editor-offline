@@ -145,6 +145,7 @@ impl EditorApp {
         let mut discard = false;
         crate::style::tool_panel(context, "Number pages").show(context, |ui| {
             let danger = ui.visuals().error_fg_color;
+            crate::style::body(ui, |ui| {
             if d.stale {
                 ui.colored_label(danger, "The document changed. Close this panel and start again.");
             }
@@ -207,7 +208,7 @@ impl EditorApp {
             if let Some(error) = &d.error {
                 ui.colored_label(danger, error);
             }
-            ui.add_space(6.0);
+            });
             ui.horizontal_wrapped(|ui| {
                 apply = ui
                     .add_enabled(
@@ -309,7 +310,7 @@ mod tests {
         assert!(!app.apply_numbering());
         assert!(app.needs_exit_guard());
         assert!(app.has_tab_draft(1));
-        click(&mut app, &ctx, "Discard numbering draft");
+        click(&mut app, &ctx, "Cancel");
         assert!(app.numbering_dialog.is_none());
         assert!(!app.needs_exit_guard());
     }
@@ -333,8 +334,9 @@ mod tests {
                 && app.image_dialog.is_none()
                 && app.content_dialog.is_none()
         );
+        app.numbering_dialog.as_mut().unwrap().font_file = None;
         assert!(!app.apply_numbering());
-        click(&mut app, &ctx, "Discard numbering draft");
+        click(&mut app, &ctx, "Cancel");
         assert!(app.numbering_dialog.is_none());
     }
     #[test]

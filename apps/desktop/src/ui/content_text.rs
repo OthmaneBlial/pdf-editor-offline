@@ -481,7 +481,7 @@ impl EditorApp {
             if dialog.stale {
                 ui.colored_label(danger, "The document changed. Copy your text, then close and start again.");
             }
-            let Some(inventory) = &dialog.inventory else {
+            if dialog.inventory.is_none() {
                 if dialog.error.is_none() {
                     ui.weak("Reading the text of this page…");
                 }
@@ -492,7 +492,11 @@ impl EditorApp {
                     .add_enabled(!dialog.submitting, egui::Button::new("Close"))
                     .clicked();
                 return;
-            };
+            }
+            crate::style::body(ui, |ui| {
+                let Some(inventory) = &dialog.inventory else {
+                    return;
+                };
             let free = enabled && !dialog.has_changes();
             if inventory.runs.is_empty() {
                 ui.label("No text on this page can be edited in place.");
@@ -686,7 +690,7 @@ impl EditorApp {
             if let Some(error) = &dialog.error {
                 ui.colored_label(danger, error);
             }
-            ui.add_space(6.0);
+            });
             ui.horizontal_wrapped(|ui| {
                 let ready = enabled && editable;
                 let dark = ui.visuals().dark_mode;

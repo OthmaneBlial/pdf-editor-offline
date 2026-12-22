@@ -188,7 +188,7 @@ mod tests {
     #[test]
     fn thumbnails_are_dpi_aware_finite_and_physically_bounded() {
         let base = key(0);
-        assert_eq!(base.pixel_size, [145, 116]);
+        assert_eq!(base.pixel_size, [256, 205]);
         assert_eq!(base.display_size().x, LOGICAL_SIDE);
         let info = PageInfo {
             number: 1,
@@ -210,7 +210,7 @@ mod tests {
     fn lru_bounds_real_pixel_bytes_and_error_entries() {
         let context = egui::Context::default();
         let mut cache = Cache::<ThumbnailKey>::default();
-        for page in 0..9 {
+        for page in 0..33 {
             let texture = context.load_texture(
                 format!("thumb-{page}"),
                 egui::ColorImage::filled([512, 512], egui::Color32::WHITE),
@@ -219,7 +219,7 @@ mod tests {
             cache.insert(key(page), Some(texture), None);
         }
         assert_eq!(cache.bytes, MAX_BYTES);
-        assert_eq!(cache.entries.len(), 8);
+        assert_eq!(cache.entries.len(), 32);
         assert!(!cache.contains(key(0)));
         cache.get(key(1));
         let texture = context.load_texture(
@@ -227,10 +227,10 @@ mod tests {
             egui::ColorImage::filled([512, 512], egui::Color32::WHITE),
             Default::default(),
         );
-        cache.insert(key(9), Some(texture), None);
+        cache.insert(key(33), Some(texture), None);
         assert!(cache.contains(key(1)));
         assert!(!cache.contains(key(2)));
-        for page in 10..200 {
+        for page in 34..200 {
             cache.insert(key(page), None, Some("Unavailable".into()));
         }
         assert_eq!(cache.entries.len(), MAX_ENTRIES);

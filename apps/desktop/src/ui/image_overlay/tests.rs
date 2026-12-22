@@ -206,7 +206,7 @@ fn actual_rotation_insert_button_error_and_draft_close_guard_are_live() {
     assert!(dialog.image_file.is_some());
     assert_eq!(app.tabs.len(), 1);
     assert!(!app.tabs[0].status.dirty);
-    click(&mut app, &context, "Discard image draft");
+    click(&mut app, &context, "Discard image");
     assert!(app.image_dialog.is_none());
 }
 #[test]
@@ -287,7 +287,7 @@ fn exercise_image_controls(signature: bool) {
         &mut app,
         &context,
         if signature {
-            "Add visual signature image"
+            "Add signature"
         } else {
             "Insert image"
         },

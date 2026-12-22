@@ -166,6 +166,7 @@ impl EditorApp {
         };
         crate::style::tool_panel(context, title).show(context, |ui| {
             let danger = ui.visuals().error_fg_color;
+            crate::style::body(ui, |ui| {
             crate::style::field(ui, "Pages, such as 1-3, 5", |ui| {
                 let entry = ui.add_enabled(
                     !dialog.submitting,
@@ -211,7 +212,7 @@ impl EditorApp {
             if dialog.confirm {
                 ui.label("Delete these pages? You can undo it, and the original file is only changed when you save.");
             }
-            ui.add_space(6.0);
+            });
             let ready = current
                 && !self.busy
                 && self.pending_saves.is_empty()
@@ -389,10 +390,10 @@ mod tests {
         app.pages_dialog.as_mut().expect("dialog").text = "2-3".into();
         assert!(!app.apply_page_ranges());
         let context = egui::Context::default();
-        click(&mut app, &context, "Review page deletion…");
+        click(&mut app, &context, "Delete pages…");
         assert!(app.pages_dialog.as_ref().expect("confirmation").confirm);
         assert!(!app.busy);
-        click(&mut app, &context, "Cancel page operation");
+        click(&mut app, &context, "Cancel");
         assert!(app.pages_dialog.is_none());
         assert_eq!(app.tabs[0].status.info.page_count, 4);
         assert!(app.tabs[0].status.dirty);
@@ -472,7 +473,7 @@ mod tests {
         app.pages_dialog.as_mut().expect("dialog").text = "3,1".into();
         app.tabs[0].status.revision = 5;
         let context = egui::Context::default();
-        click(&mut app, &context, "Extract to new tab");
+        click(&mut app, &context, "Extract pages");
         assert!(!app.busy);
         assert_eq!(app.next_id, 9);
         assert_eq!(
@@ -554,11 +555,7 @@ mod tests {
     fn actual_egui_duplicate_action_dispatches_without_delete_confirmation_or_new_tab_id() {
         let mut app = app(Mode::Duplicate);
         app.pages_dialog.as_mut().expect("dialog").text = "1,3".into();
-        click(
-            &mut app,
-            &egui::Context::default(),
-            "Duplicate selected pages",
-        );
+        click(&mut app, &egui::Context::default(), "Duplicate pages");
         assert!(app.busy);
         assert!(
             app.pages_dialog

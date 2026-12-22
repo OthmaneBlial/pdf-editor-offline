@@ -122,55 +122,60 @@ impl EditorApp {
         let mut open = true;
         let mut apply = false;
         let mut cancel = false;
+        let mut valid = false;
         crate::style::tool_panel(context, title).show(context, |ui| {
-            match &mut dialog.kind {
-                Kind::Blank {
-                    position,
-                    width,
-                    height,
-                } => {
-                    ui.horizontal(|ui| {
-                        let label = ui.label(egui::RichText::new("New page number").weak());
-                        ui.add(egui::DragValue::new(position).range(1..=dialog.page_count + 1))
-                            .labelled_by(label.id);
-                    });
-                    numeric_field(ui, "Width", width, 1.0..=1_000_000.0);
-                    numeric_field(ui, "Height", height, 1.0..=1_000_000.0);
-                    ui.horizontal(|ui| {
-                        for (name, size) in [("A4", (595.28, 841.89)), ("Letter", (612.0, 792.0))] {
-                            if ui.button(name).clicked() {
-                                (*width, *height) = size;
+            crate::style::body(ui, |ui| {
+                match &mut dialog.kind {
+                    Kind::Blank {
+                        position,
+                        width,
+                        height,
+                    } => {
+                        ui.horizontal(|ui| {
+                            let label = ui.label(egui::RichText::new("New page number").weak());
+                            ui.add(egui::DragValue::new(position).range(1..=dialog.page_count + 1))
+                                .labelled_by(label.id);
+                        });
+                        numeric_field(ui, "Width", width, 1.0..=1_000_000.0);
+                        numeric_field(ui, "Height", height, 1.0..=1_000_000.0);
+                        ui.horizontal(|ui| {
+                            for (name, size) in
+                                [("A4", (595.28, 841.89)), ("Letter", (612.0, 792.0))]
+                            {
+                                if ui.button(name).clicked() {
+                                    (*width, *height) = size;
+                                }
                             }
-                        }
-                        if ui.button("Turn").clicked() {
-                            std::mem::swap(width, height);
-                        }
-                    });
-                }
-                Kind::Crop { rectangle } => {
-                    ui.label(format!(
-                        "Visible area of page {}, in points from the bottom left corner.",
-                        dialog.page
-                    ));
-                    for (index, label) in ["Left", "Bottom", "Right", "Top"].iter().enumerate() {
-                        let (lower, upper) = if index % 2 == 0 {
-                            (dialog.media[0], dialog.media[2])
-                        } else {
-                            (dialog.media[1], dialog.media[3])
-                        };
-                        numeric_field(ui, label, &mut rectangle[index], lower..=upper);
+                            if ui.button("Turn").clicked() {
+                                std::mem::swap(width, height);
+                            }
+                        });
                     }
-                    ui.small("What is outside is hidden, not deleted. This is not redaction.");
+                    Kind::Crop { rectangle } => {
+                        ui.label(format!(
+                            "Visible area of page {}, in points from the bottom left corner.",
+                            dialog.page
+                        ));
+                        for (index, label) in ["Left", "Bottom", "Right", "Top"].iter().enumerate()
+                        {
+                            let (lower, upper) = if index % 2 == 0 {
+                                (dialog.media[0], dialog.media[2])
+                            } else {
+                                (dialog.media[1], dialog.media[3])
+                            };
+                            numeric_field(ui, label, &mut rectangle[index], lower..=upper);
+                        }
+                        ui.small("What is outside is hidden, not deleted. This is not redaction.");
+                    }
                 }
-            }
-            let valid = dialog.valid();
-            if !valid {
-                ui.colored_label(
-                    ui.visuals().error_fg_color,
-                    "Enter a size that fits the page.",
-                );
-            }
-            ui.add_space(6.0);
+                valid = dialog.valid();
+                if !valid {
+                    ui.colored_label(
+                        ui.visuals().error_fg_color,
+                        "Enter a size that fits the page.",
+                    );
+                }
+            });
             ui.horizontal(|ui| {
                 let label = match dialog.kind {
                     Kind::Blank { .. } => "Insert page",

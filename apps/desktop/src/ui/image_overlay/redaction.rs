@@ -160,6 +160,7 @@ impl EditorApp {
                 }
                 return;
             }
+            crate::style::body(ui, |ui| {
             ui.label("Pick each image to remove, on every page where it appears. The result is a new copy.");
             ui.horizontal(|ui| {
                 use crate::{icons, style::icon_button};
@@ -218,7 +219,7 @@ impl EditorApp {
             if let Some(error) = &d.error {
                 ui.colored_label(danger, error);
             }
-            ui.add_space(6.0);
+            });
             ui.horizontal_wrapped(|ui| {
                 let ready = enabled
                     && d.removal_confirmed
@@ -335,7 +336,7 @@ mod tests {
         let source = crate::worker::image_redaction_tests::fixture::fixture();
         let pdf = pdf_core::PdfDocument::from_bytes(&source, None).unwrap();
         app.accept_image_instances(key, 1, pdf.list_image_instances(1).unwrap());
-        click(&mut app, &context, "Include selected draw");
+        click(&mut app, &context, "Add to the list");
         assert_eq!(
             app.image_dialog.as_ref().unwrap().removal_selections.len(),
             1
@@ -343,10 +344,10 @@ mod tests {
         assert!(app.has_tab_draft(key.tab));
         assert!(app.needs_exit_guard());
         assert!(!app.apply_image_redaction());
-        click(&mut app, &context, "Next page");
+        click(&mut app, &context, &crate::icons::CHEVRON_RIGHT.to_string());
         settle(&mut app, &context);
         app.accept_image_instances(key, 2, pdf.list_image_instances(2).unwrap());
-        click(&mut app, &context, "Include selected draw");
+        click(&mut app, &context, "Add to the list");
         assert_eq!(
             app.image_dialog.as_ref().unwrap().removal_selections.len(),
             2
@@ -354,7 +355,7 @@ mod tests {
         click(
             &mut app,
             &context,
-            "Remove these complete assets from a separate copy",
+            "Also remove document properties, attachments and actions",
         );
         assert!(app.image_dialog.as_ref().unwrap().removal_confirmed);
         app.tabs[0].status.revision = 1;
@@ -366,7 +367,7 @@ mod tests {
         app.tabs[0].status.revision = 0;
         // This controls fixture has no actor document: real dispatch must fail
         // visibly and retain the confirmed selections instead of inventing a tab.
-        click(&mut app, &context, "Create image-redacted copy");
+        click(&mut app, &context, "Create redacted copy");
         assert!(app.image_dialog.as_ref().unwrap().submitting);
         settle(&mut app, &context);
         assert_eq!(app.tabs.len(), 1);
@@ -376,7 +377,7 @@ mod tests {
         );
         assert!(app.image_dialog.as_ref().unwrap().error.is_some());
         assert!(!app.image_dialog.as_ref().unwrap().submitting);
-        click(&mut app, &context, "Clear removal selection");
+        click(&mut app, &context, "Clear the list");
         assert!(
             app.image_dialog
                 .as_ref()
@@ -385,7 +386,7 @@ mod tests {
                 .is_empty()
         );
         assert!(!app.image_dialog.as_ref().unwrap().removal_confirmed);
-        click(&mut app, &context, "Discard image draft");
+        click(&mut app, &context, "Discard image");
         assert!(app.image_dialog.is_none());
     }
     #[test]
@@ -438,7 +439,7 @@ mod tests {
                 .is_empty()
         );
         frame(&mut app, &context, vec![]);
-        click(&mut app, &context, "Close report");
+        click(&mut app, &context, "Close");
         assert!(app.image_dialog.is_none());
     }
 }

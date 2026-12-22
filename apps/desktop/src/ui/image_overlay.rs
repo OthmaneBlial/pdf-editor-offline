@@ -242,6 +242,7 @@ impl EditorApp {
         };
         crate::style::tool_panel(context, title).show(context, |ui| {
             let danger = ui.visuals().error_fg_color;
+            crate::style::body(ui, |ui| {
             if dialog.replacement_mode {
                 ui.label("Choose an image of this page, then the picture that takes its place. Size and position stay the same.");
                 instances::controls(dialog, ui, enabled);
@@ -308,7 +309,7 @@ impl EditorApp {
             if dialog.image_file.is_some() && let Err(reason) = dialog.validate() {
                 ui.colored_label(danger, reason);
             }
-            ui.add_space(6.0);
+            });
             ui.horizontal_wrapped(|ui| {
                 let label = if dialog.replacement_mode {
                     "Replace image"

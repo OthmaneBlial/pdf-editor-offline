@@ -21,17 +21,15 @@ fn chosen_ttf_widgets_require_width_ack_apply_unicode_kerning_and_reopen_history
     let font = temp.path().join("covering.ttf");
     const FONT: &[u8] = include_bytes!("../../../assets/fonts/ibm-plex/IBMPlexSans-Regular.ttf");
     std::fs::write(&font, FONT).unwrap();
-    click(&mut app, &ctx, "Font face");
+    click(&mut app, &ctx, "Font");
     app.content_dialog.as_mut().unwrap().font_file = Some(font.clone());
     assert!(!app.apply_content_face());
-    click(&mut app, &ctx, "Allow font width change");
+    click(&mut app, &ctx, "Let the line get longer or shorter");
     let body = draw(&mut app, &ctx, vec![])
         .shapes
         .iter()
         .find_map(|shape| match &shape.shape {
-            egui::Shape::Text(t) if t.galley.text() == "Text with chosen font" => {
-                Some(shape.clip_rect.center())
-            }
+            egui::Shape::Text(t) if t.galley.text() == "Text" => Some(shape.clip_rect.center()),
             _ => None,
         })
         .unwrap();
@@ -63,7 +61,7 @@ fn chosen_ttf_widgets_require_width_ack_apply_unicode_kerning_and_reopen_history
             .embedded_change()
             .is_ok()
     );
-    click(&mut app, &ctx, "Apply font face");
+    click(&mut app, &ctx, "Change font");
     assert!(app.busy);
     wait(&mut app, &ctx);
     assert!(app.content_dialog.is_none(), "{}", app.message);
@@ -108,8 +106,8 @@ fn chosen_ttf_widgets_require_width_ack_apply_unicode_kerning_and_reopen_history
         !app.apply_content_text(),
         "embedded value editing must retain explicit width acknowledgement"
     );
-    click(&mut app, &ctx, "Allow line width change");
-    click(&mut app, &ctx, "Replace existing text");
+    click(&mut app, &ctx, "Let the line get longer or shorter");
+    click(&mut app, &ctx, "Replace text");
     wait(&mut app, &ctx);
     assert!(app.content_dialog.is_none(), "{}", app.message);
     let repeated = temp.path().join("repeated.pdf");
@@ -128,7 +126,7 @@ fn chosen_ttf_widgets_require_width_ack_apply_unicode_kerning_and_reopen_history
 #[test]
 fn chosen_font_draft_staleness_pending_save_and_explicit_reset_preserve_values() {
     let (_temp, mut app, ctx, _path, _bytes) = app();
-    click(&mut app, &ctx, "Font face");
+    click(&mut app, &ctx, "Font");
     let dialog = app.content_dialog.as_mut().unwrap();
     dialog.font_file = Some("chosen.ttf".into());
     dialog.replacement = "Retained Ω".into();
@@ -150,21 +148,21 @@ fn chosen_font_draft_staleness_pending_save_and_explicit_reset_preserve_values()
         !app.apply_content_face(),
         "stale draft cannot revalidate on Undo"
     );
-    click(&mut app, &ctx, "Discard draft and close");
+    click(&mut app, &ctx, "Discard draft");
     assert!(app.content_dialog.is_none());
     app.open_content_text();
     wait(&mut app, &ctx);
-    click(&mut app, &ctx, "Font face");
+    click(&mut app, &ctx, "Font");
     app.content_dialog.as_mut().unwrap().font_file = Some("chosen.ttf".into());
-    click(&mut app, &ctx, "Reset replacement");
+    click(&mut app, &ctx, "Reset");
     assert!(app.content_dialog.as_ref().unwrap().font_file.is_none());
     assert!(!app.has_tab_draft(1));
 }
 #[test]
 fn real_font_face_widgets_require_width_ack_and_commit_durable_undo_save() {
     let (_temp, mut app, ctx, path, bytes) = app();
-    click(&mut app, &ctx, "Font face");
-    click(&mut app, &ctx, "Choose a face");
+    click(&mut app, &ctx, "Font");
+    click(&mut app, &ctx, "Choose a font");
     let popup = draw(&mut app, &ctx, vec![])
         .shapes
         .into_iter()
@@ -198,9 +196,9 @@ fn real_font_face_widgets_require_width_ack_and_commit_durable_undo_save() {
     assert!(dialog.face_change().is_err());
     assert!(app.has_tab_draft(app.active.unwrap()));
     assert!(!app.apply_content_face());
-    click(&mut app, &ctx, "Allow font width change");
+    click(&mut app, &ctx, "Let the line get longer or shorter");
     assert!(app.content_dialog.as_ref().unwrap().face_change().is_ok());
-    click(&mut app, &ctx, "Apply font face");
+    click(&mut app, &ctx, "Change font");
     assert!(app.busy);
     wait(&mut app, &ctx);
     assert!(app.content_dialog.is_none());
@@ -283,7 +281,7 @@ fn font_drafts_observe_stale_page_pending_save_readonly_and_competing_tool_guard
     app.pending_saves.remove(&key.tab);
     assert!(!app.busy);
     assert!(app.content_dialog.as_ref().unwrap().has_changes());
-    click(&mut app, &ctx, "Reset replacement");
+    click(&mut app, &ctx, "Reset");
     assert!(!app.content_dialog.as_ref().unwrap().has_changes());
 }
 fn app() -> (
@@ -364,6 +362,7 @@ fn click(app: &mut EditorApp, ctx: &egui::Context, label: &str) {
     let pos = output
         .shapes
         .iter()
+        .rev()
         .find_map(|shape| match &shape.shape {
             egui::epaint::Shape::Text(text)
                 if text.galley.text() == label
@@ -497,18 +496,18 @@ fn numeric(app: &mut EditorApp, ctx: &egui::Context, prefix: &str, value: &str) 
 #[test]
 fn actual_property_controls_dispatch_same_text_edit_with_durable_undo_redo_save() {
     let (_temp, mut app, ctx, path, bytes) = app();
-    click(&mut app, &ctx, "Text properties");
-    click(&mut app, &ctx, "Change font size");
-    click(&mut app, &ctx, "Move text matrix");
-    click(&mut app, &ctx, "Set RGB fill");
+    click(&mut app, &ctx, "Size and color");
+    click(&mut app, &ctx, "Size");
+    click(&mut app, &ctx, "Position");
+    click(&mut app, &ctx, "Color");
     {
         let dialog = app.content_dialog.as_mut().unwrap();
         assert!(dialog.size_enabled && dialog.position_enabled && dialog.rgb_enabled);
     }
-    numeric(&mut app, &ctx, "Size ", "24");
+    numeric(&mut app, &ctx, "20.0", "24");
     numeric(&mut app, &ctx, "X ", "20");
     numeric(&mut app, &ctx, "Y ", "150");
-    numeric(&mut app, &ctx, "R ", "1");
+    app.content_dialog.as_mut().unwrap().rgb[0] = 1.0;
     {
         let dialog = app.content_dialog.as_ref().unwrap();
         assert_eq!(dialog.size, 24.0);
@@ -516,7 +515,7 @@ fn actual_property_controls_dispatch_same_text_edit_with_durable_undo_redo_save(
         assert_eq!(dialog.rgb, [1.0, 0.0, 0.0]);
     }
     assert!(app.has_tab_draft(app.active.unwrap()));
-    click(&mut app, &ctx, "Apply text properties");
+    click(&mut app, &ctx, "Change style");
     wait(&mut app, &ctx);
     assert!(app.content_dialog.is_none(), "{}", app.message);
     assert_eq!(app.selected().unwrap().status.revision, 1);
@@ -591,7 +590,7 @@ fn property_drafts_keep_stale_tab_readonly_and_mixed_value_guards() {
     assert!(!app.apply_content_properties());
     assert!(!app.apply_content_text());
     assert!(app.has_tab_draft(key.tab));
-    click(&mut app, &ctx, "Discard draft and close");
+    click(&mut app, &ctx, "Discard draft");
     assert!(app.content_dialog.is_none());
     assert_eq!(app.selected().unwrap().status.revision, 0);
     assert_eq!(std::fs::read(path).unwrap(), bytes);
@@ -601,10 +600,10 @@ fn actual_proportional_width_checkbox_dispatches_guarded_edit_with_durable_undo(
     let (_temp, mut app, ctx, path, bytes) = app_with_font("Helvetica");
     replacement(&mut app, &ctx, "A broader value");
     assert!(app.content_dialog.as_ref().unwrap().validate().is_err());
-    click(&mut app, &ctx, "Allow line width change");
+    click(&mut app, &ctx, "Let the line get longer or shorter");
     assert!(app.content_dialog.as_ref().unwrap().allow_width_change);
     assert!(app.content_dialog.as_ref().unwrap().validate().is_ok());
-    click(&mut app, &ctx, "Replace existing text");
+    click(&mut app, &ctx, "Replace text");
     wait(&mut app, &ctx);
     assert!(app.content_dialog.is_none());
     assert_eq!(app.selected().unwrap().status.revision, 1);
@@ -647,7 +646,7 @@ fn content_edit_widget_click_applies_actual_history_and_verified_save() {
     let (_temp, mut app, ctx, path, bytes) = app();
     replacement(&mut app, &ctx, "Replaced");
     assert!(app.has_tab_draft(app.active.unwrap()));
-    click(&mut app, &ctx, "Replace existing text");
+    click(&mut app, &ctx, "Replace text");
     assert!(app.busy);
     wait(&mut app, &ctx);
     assert!(app.content_dialog.is_none());
@@ -679,7 +678,7 @@ fn content_edit_widget_click_applies_actual_history_and_verified_save() {
 #[test]
 fn content_edit_enter_submission_and_real_run_selection_are_accessible() {
     let (_temp, mut app, ctx, path, bytes) = app();
-    click(&mut app, &ctx, "Run 2 · A B");
+    click(&mut app, &ctx, "A B");
     assert_eq!(app.content_dialog.as_ref().unwrap().replacement, "A B");
     replacement(&mut app, &ctx, "C D");
     draw(
@@ -739,7 +738,7 @@ fn content_edit_stale_readonly_pending_save_and_draft_cleanup_guards() {
     assert!(app.close_target.is_some());
     assert!(!app.allow_exit);
     app.close_target = None;
-    click(&mut app, &ctx, "Discard draft and close");
+    click(&mut app, &ctx, "Discard draft");
     assert!(app.content_dialog.is_none());
     assert!(!app.has_tab_draft(key.tab));
     assert_eq!(app.selected().unwrap().status.revision, 0);

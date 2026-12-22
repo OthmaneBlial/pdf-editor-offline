@@ -211,6 +211,8 @@ impl EditorApp {
         };
         crate::style::tool_panel(context, "Notes on this page").show(context, |ui| {
             let danger = ui.visuals().error_fg_color;
+            let mut allowed = false;
+            crate::style::body(ui, |ui| {
             if dialog.stale {
                 ui.colored_label(danger, "The document changed. Copy your note, then close and reopen this panel.");
             }
@@ -251,7 +253,7 @@ impl EditorApp {
             let selected = dialog
                 .selected
                 .and_then(|index| dialog.entries.as_ref()?.get(index));
-            let allowed = editable
+            allowed = editable
                 && !dialog.stale
                 && !dialog.submitting
                 && !self.busy
@@ -293,7 +295,7 @@ impl EditorApp {
             if let Some(error) = &dialog.error {
                 ui.colored_label(danger, error);
             }
-            ui.add_space(6.0);
+            });
             ui.horizontal_wrapped(|ui| {
                 let label = if dialog.selected.is_some() { "Save note" } else { "Add note" };
                 apply = ui
@@ -488,7 +490,7 @@ mod tests {
     fn actual_selection_keyboard_draft_byte_limits_and_stale_apply_preserve_draft() {
         let mut app = app();
         let context = egui::Context::default();
-        click(&mut app, &context, "Note occurrence 1 · editable");
+        click(&mut app, &context, "1. Old comment");
         click(&mut app, &context, "Old comment");
         let _ = draw(&mut app, &context, vec![egui::Event::Text(" 中文".into())]);
         assert!(app.notes_dialog.as_ref().unwrap().contents.contains("中文"));
@@ -528,12 +530,12 @@ mod tests {
     fn removal_requires_confirmation_and_failed_actor_keeps_original_and_dialog() {
         let mut app = app();
         let context = egui::Context::default();
-        click(&mut app, &context, "Note occurrence 1 · editable");
+        click(&mut app, &context, "1. Old comment");
         assert!(!app.apply_note(true));
         click(&mut app, &context, "Remove note…");
         assert!(!app.busy);
         assert!(app.notes_dialog.as_ref().unwrap().confirm_remove);
-        click(&mut app, &context, "Confirm remove occurrence");
+        click(&mut app, &context, "Confirm removal");
         assert!(
             app.notes_dialog.as_ref().unwrap().submitting,
             "confirmation did not submit: message={:?}, busy={}, stale={}, selected={:?}, confirm={}, valid={}",

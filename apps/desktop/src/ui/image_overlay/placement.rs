@@ -193,7 +193,7 @@ impl EditorApp {
         }
         if let Some(rectangle) = map.rectangle(dialog.request.rectangle) {
             let painter = ui.painter().with_clip_rect(ui.clip_rect().intersect(image));
-            let color = egui::Color32::from_rgb(194, 100, 46);
+            let color = crate::style::palette(ui.visuals().dark_mode).selection;
             painter.rect_stroke(
                 rectangle,
                 0.0,

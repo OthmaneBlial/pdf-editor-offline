@@ -274,7 +274,7 @@ mod tests {
 
     #[test]
     fn navigation_never_scrolls_past_the_document() {
-        let pages = pages(&vec![[600.0, 100.0]; 10]);
+        let pages = pages(&[[600.0, 100.0]; 10]);
         let flow = Flow::new(&pages, 0, ViewMode::Continuous, 1.0, VIEW);
         let last = Anchor {
             page: 9,

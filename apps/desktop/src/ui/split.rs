@@ -145,6 +145,8 @@ impl EditorApp {
             return;
         };
         crate::style::tool_panel(context, "Split into new tabs").show(context, |ui| {
+            let mut count = 0;
+            crate::style::body(ui, |ui| {
             ui.horizontal(|ui| {
                 let label = ui.label(egui::RichText::new("Pages in each part").weak());
                 ui.add_enabled(
@@ -153,7 +155,7 @@ impl EditorApp {
                 )
                 .labelled_by(label.id);
             });
-            let count = pages.div_ceil(dialog.every.max(1) as usize);
+            count = pages.div_ceil(dialog.every.max(1) as usize);
             ui.label(format!(
                 "Opens {count} new tabs. Save each one where you want it. This document stays unchanged."
             ));
@@ -167,6 +169,7 @@ impl EditorApp {
             if let Some(error) = &dialog.error {
                 ui.colored_label(ui.visuals().error_fg_color, error);
             }
+            });
             ui.horizontal(|ui| {
                 if ui.add_enabled(current && !self.busy && self.pending_saves.is_empty() && dialog.expected.is_none() && count <= available, crate::style::primary("Split document", ui.visuals().dark_mode)).clicked() {
                     apply = true;

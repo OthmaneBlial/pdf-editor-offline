@@ -133,6 +133,7 @@ impl EditorApp {
         };
         crate::style::tool_panel(context, "Remove hidden data").show(context, |ui| {
             let danger = ui.visuals().error_fg_color;
+            crate::style::body(ui, |ui| {
             if let Some(report) = &dialog.report {
                 ui.label("The cleaned copy is open in a new tab. Save it as a new file.");
                 let rows = [
@@ -170,7 +171,7 @@ impl EditorApp {
             if let Some(error) = &dialog.error {
                 ui.colored_label(danger, error);
             }
-            ui.add_space(6.0);
+            });
             ui.horizontal(|ui| {
                 if dialog.report.is_none() {
                     let ready = current

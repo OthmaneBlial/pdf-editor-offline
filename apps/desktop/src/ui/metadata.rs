@@ -183,7 +183,7 @@ impl EditorApp {
             if dialog.stale {
                 ui.colored_label(danger, "The document changed. Copy what you need, then close and reopen this panel.");
             }
-            let Some(source) = &dialog.source else {
+            let Some(xmp) = dialog.source.as_ref().map(|source| source.xmp_present) else {
                 if dialog.error.is_none() && !dialog.stale {
                     ui.weak("Reading the properties…");
                 }
@@ -193,6 +193,7 @@ impl EditorApp {
             if !editable && !dialog.stale {
                 ui.label("This document is signed or encrypted, so its properties are read only.");
             }
+            crate::style::body(ui, |ui| {
             for (index, (_, name)) in FIELDS.iter().enumerate() {
                 crate::style::field(ui, name, |ui| {
                     let id = ("metadata-field", dialog.key.generation, index);
@@ -215,14 +216,14 @@ impl EditorApp {
                     }
                 });
             }
-            if source.xmp_present {
+            if xmp {
                 ui.small("This file also carries XMP metadata, which stays unchanged and can differ.");
             }
             crate::style::limits(ui, "Each field holds up to 64 KiB of text. Dates and custom fields are kept. Clearing a field removes it from the document, but an earlier copy can remain in the file.");
             if !dialog.valid() {
                 ui.colored_label(danger, "A field is longer than 64 KiB or contains a null character.");
             }
-            ui.add_space(6.0);
+            });
             ui.horizontal_wrapped(|ui| {
                 if editable {
                     apply = ui

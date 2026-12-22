@@ -129,71 +129,74 @@ impl EditorApp {
         };
         crate::style::tool_panel(context, "Merge PDFs").show(context, |ui| {
             let danger = ui.visuals().error_fg_color;
-            if !current {
-                ui.colored_label(danger, "The document changed. Cancel and start again.");
-            }
             let enabled = dialog.expected_id.is_none();
-            ui.label("The open document comes first, then these files in order.");
-            let mut movement = None;
-            let mut remove = None;
-            let last = dialog.paths.len().saturating_sub(1);
-            for (index, path) in dialog.paths.iter().enumerate() {
-                ui.push_id(index, |ui| {
-                    ui.horizontal(|ui| {
-                        let name = path
-                            .file_name()
-                            .unwrap_or(path.as_os_str())
-                            .to_string_lossy();
-                        let width = (ui.available_width() - 108.0).max(60.0);
-                        ui.allocate_ui_with_layout(
-                            egui::vec2(width, 28.0),
-                            egui::Layout::left_to_right(egui::Align::Center),
-                            |ui| {
-                                ui.set_min_width(width);
-                                ui.add(
-                                    egui::Label::new(format!("{}. {name}", index + 2)).truncate(),
-                                );
-                            },
-                        );
-                        use crate::{icons, style::icon_button};
-                        if icon_button(
-                            ui,
-                            icons::CHEVRON_UP,
-                            "Move up",
-                            enabled && index > 0,
-                            false,
-                        )
-                        .clicked()
-                        {
-                            movement = Some((index, index - 1));
-                        }
-                        let down = enabled && index < last;
-                        if icon_button(ui, icons::CHEVRON_DOWN, "Move down", down, false).clicked()
-                        {
-                            movement = Some((index, index + 1));
-                        }
-                        if icon_button(ui, icons::X, "Remove from the list", enabled, false)
+            crate::style::body(ui, |ui| {
+                if !current {
+                    ui.colored_label(danger, "The document changed. Cancel and start again.");
+                }
+                ui.label("The open document comes first, then these files in order.");
+                let mut movement = None;
+                let mut remove = None;
+                let last = dialog.paths.len().saturating_sub(1);
+                for (index, path) in dialog.paths.iter().enumerate() {
+                    ui.push_id(index, |ui| {
+                        ui.horizontal(|ui| {
+                            let name = path
+                                .file_name()
+                                .unwrap_or(path.as_os_str())
+                                .to_string_lossy();
+                            let width = (ui.available_width() - 108.0).max(60.0);
+                            ui.allocate_ui_with_layout(
+                                egui::vec2(width, 28.0),
+                                egui::Layout::left_to_right(egui::Align::Center),
+                                |ui| {
+                                    ui.set_min_width(width);
+                                    ui.add(
+                                        egui::Label::new(format!("{}. {name}", index + 2))
+                                            .truncate(),
+                                    );
+                                },
+                            );
+                            use crate::{icons, style::icon_button};
+                            if icon_button(
+                                ui,
+                                icons::CHEVRON_UP,
+                                "Move up",
+                                enabled && index > 0,
+                                false,
+                            )
                             .clicked()
-                        {
-                            remove = Some(index);
-                        }
+                            {
+                                movement = Some((index, index - 1));
+                            }
+                            let down = enabled && index < last;
+                            if icon_button(ui, icons::CHEVRON_DOWN, "Move down", down, false)
+                                .clicked()
+                            {
+                                movement = Some((index, index + 1));
+                            }
+                            if icon_button(ui, icons::X, "Remove from the list", enabled, false)
+                                .clicked()
+                            {
+                                remove = Some(index);
+                            }
+                        });
                     });
-                });
-            }
-            if let Some((a, b)) = movement {
-                dialog.paths.swap(a, b);
-            }
-            if let Some(index) = remove {
-                dialog.paths.remove(index);
-            }
-            pick = ui
-                .add_enabled(enabled && current, egui::Button::new("Add PDF files…"))
-                .clicked();
-            crate::style::limits(ui, RESTRICTIONS);
-            if let Some(error) = &dialog.error {
-                ui.colored_label(danger, error);
-            }
-            ui.add_space(6.0);
+                }
+                if let Some((a, b)) = movement {
+                    dialog.paths.swap(a, b);
+                }
+                if let Some(index) = remove {
+                    dialog.paths.remove(index);
+                }
+                pick = ui
+                    .add_enabled(enabled && current, egui::Button::new("Add PDF files…"))
+                    .clicked();
+                crate::style::limits(ui, RESTRICTIONS);
+                if let Some(error) = &dialog.error {
+                    ui.colored_label(danger, error);
+                }
+            });
             ui.horizontal(|ui| {
                 apply = ui
                     .add_enabled(
@@ -338,12 +341,13 @@ mod tests {
         app.open_merge();
         app.merge_dialog.as_mut().unwrap().paths = vec!["first.pdf".into(), "second.pdf".into()];
         let context = egui::Context::default();
-        click(&mut app, &context, "↓");
+        crate::fonts::configure(&context);
+        click(&mut app, &context, &crate::icons::CHEVRON_DOWN.to_string());
         assert_eq!(
             app.merge_dialog.as_ref().unwrap().paths,
             vec![PathBuf::from("second.pdf"), PathBuf::from("first.pdf")]
         );
-        click(&mut app, &context, "Remove");
+        click(&mut app, &context, &crate::icons::X.to_string());
         assert_eq!(
             app.merge_dialog.as_ref().unwrap().paths,
             vec![PathBuf::from("first.pdf")]

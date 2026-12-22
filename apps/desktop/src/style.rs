@@ -172,7 +172,7 @@ impl<'open> ToolPanel<'open> {
             .collapsible(false)
             .resizable(false)
             .movable(false)
-            .vscroll(true)
+            .vscroll(false)
             .frame(egui::Frame::new().fill(colors.panel).inner_margin(16))
             .fixed_pos(egui::pos2(screen.right() - width + 1.0, screen.top() + top))
             .fixed_size(egui::vec2(width - 1.0, screen.height() - top))
@@ -192,9 +192,43 @@ impl<'open> ToolPanel<'open> {
                     }
                 });
                 ui.add_space(6.0);
+                let id = footer_id();
+                context.data_mut(|data| data.remove_temp::<f32>(id.with("start")));
                 content(ui);
+                // The actions below the scrolled controls keep their place, so the
+                // next frame needs their height.
+                let start = context.data(|data| data.get_temp::<f32>(id.with("start")));
+                if let Some(start) = start {
+                    let height = ui.min_rect().bottom() - start;
+                    let before = context.data(|data| data.get_temp::<f32>(id));
+                    if before.is_none_or(|before| (before - height).abs() > 0.5) {
+                        context.data_mut(|data| data.insert_temp(id, height));
+                        context.request_repaint();
+                    }
+                }
             });
     }
+}
+
+fn footer_id() -> egui::Id {
+    egui::Id::new("tool-panel-footer")
+}
+
+/// Controls of a tool. They scroll in a short window while the actions that follow
+/// stay in view.
+pub fn body(ui: &mut egui::Ui, content: impl FnOnce(&mut egui::Ui)) {
+    let id = footer_id();
+    let footer = ui.data(|data| data.get_temp::<f32>(id)).unwrap_or(48.0);
+    let bottom = ui.ctx().content_rect().bottom() - 16.0;
+    let height = (bottom - ui.cursor().top() - footer).max(60.0);
+    egui::ScrollArea::vertical()
+        .id_salt("tool-body")
+        .max_height(height)
+        .auto_shrink([false, true])
+        .show(ui, content);
+    let start = ui.min_rect().bottom();
+    ui.data_mut(|data| data.insert_temp(id.with("start"), start));
+    ui.add_space(8.0);
 }
 
 /// Width of the open tool in a window this wide.

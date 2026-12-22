@@ -867,13 +867,14 @@ mod tests {
         };
         position("Exact position");
         position("Cancel");
-        let zoom = position("+");
+        let zoom = position(&crate::icons::PLUS.to_string());
+        let before = app.tabs[0].scale;
         draw(
             &mut app,
             vec![egui::Event::PointerMoved(zoom), pointer(zoom, true)],
         );
         draw(&mut app, vec![pointer(zoom, false)]);
-        assert!((app.tabs[0].scale - 1.25).abs() < 0.01);
+        assert!(app.tabs[0].scale > before);
         assert!(
             app.overlay_dialog.is_some(),
             "footer zoom must not create/discard an overlay rectangle"

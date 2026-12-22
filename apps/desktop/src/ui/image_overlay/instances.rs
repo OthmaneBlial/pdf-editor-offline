@@ -181,14 +181,8 @@ mod tests {
                 );
             }
         };
-        click(&mut app, "Instance 1");
-        click(
-            &mut app,
-            &format!(
-                "Instance 1 · 1 × 1 pixels · Do {}",
-                instances[0].selection.operator
-            ),
-        );
+        click(&mut app, "Image 1, 1 × 1");
+        click(&mut app, "Image 1, 1 × 1");
         app.image_dialog.as_mut().unwrap().image_file = Some(image_file);
         assert!(app.has_tab_draft(1));
         assert!(app.needs_exit_guard());
@@ -207,7 +201,7 @@ mod tests {
         assert!(!app.apply_image_overlay());
         assert!(app.image_dialog.as_ref().unwrap().image_file.is_some());
         app.tabs[0].status.revision = 0;
-        click(&mut app, "Replace selected instance");
+        click(&mut app, "Replace image");
         assert!(
             app.image_dialog.as_ref().unwrap().submitting,
             "replacement was not queued: {}",
@@ -231,7 +225,7 @@ mod tests {
             app.image_dialog.as_ref().unwrap().instances[0].selection,
             before
         );
-        click(&mut app, "Discard image draft");
+        click(&mut app, "Discard image");
         assert!(app.image_dialog.is_none());
     }
     #[test]

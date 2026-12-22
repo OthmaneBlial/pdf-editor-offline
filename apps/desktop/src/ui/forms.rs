@@ -43,6 +43,22 @@ fn preview(text: &str) -> String {
     value
 }
 
+/// Repeated names carry their position, so that each option stays distinct.
+fn option_label(options: &[pdf_core::ChoiceOption], option: &pdf_core::ChoiceOption) -> String {
+    let name = preview(&option.display);
+    if options
+        .iter()
+        .filter(|other| other.display == option.display)
+        .take(2)
+        .count()
+        > 1
+    {
+        format!("{name} ({})", option.index + 1)
+    } else {
+        name
+    }
+}
+
 fn kind_label(kind: &FormFieldKind) -> &'static str {
     match kind {
         FormFieldKind::CheckBox => "Checkbox",
@@ -313,10 +329,11 @@ impl EditorApp {
         }
         window.show(context, |ui| {
             let danger = ui.visuals().error_fg_color;
+            crate::style::body(ui, |ui| {
             if dialog.stale { ui.colored_label(danger, "The document changed. Copy your text, then close and reopen this panel."); }
             if let Some(error) = &dialog.error { ui.colored_label(ui.visuals().error_fg_color, preview(error)); }
             if !self.pending_saves.is_empty() { ui.label("Finish the pending save first."); }
-            egui::ScrollArea::vertical().id_salt("forms-body").max_height((context.content_rect().height()-330.0).max(90.0)).show(ui, |ui| {
+            ui.scope(|ui| {
                 let Some(fields) = &dialog.fields else { if dialog.error.is_none() { ui.weak("Reading the form…"); } return; };
                 if fields.is_empty() { ui.label("This document has no form fields."); return; }
                 egui::ScrollArea::vertical().id_salt("form-field-list").max_height(120.0).show_rows(ui, 26.0, fields.len(), |ui, range| {
@@ -336,10 +353,10 @@ impl EditorApp {
                         let enabled=editable && choice.writable;
                         let selected=&mut dialog.choice_drafts[index];
                         if choice.combo {
-                            let label=selected.first().and_then(|index|choice.options.get(*index as usize)).map(|option|preview(&option.display)).unwrap_or_else(||"No selection".into());
+                            let label=selected.first().and_then(|index|choice.options.get(*index as usize)).map(|option|option_label(&choice.options,option)).unwrap_or_else(||"No selection".into());
                             ui.add_enabled_ui(enabled,|ui|egui::ComboBox::from_id_salt(("form-choice",field.object_id)).selected_text(label).show_ui(ui,|ui|{
                                 egui::ScrollArea::vertical().id_salt(("combo-options",field.object_id)).max_height(180.0).show_rows(ui,26.0,choice.options.len(),|ui,range|{
-                                    for row in range { let option=&choice.options[row];if ui.selectable_label(selected.as_slice()==[option.index],preview(&option.display)).clicked(){*selected=vec![option.index];} }
+                                    for row in range { let option=&choice.options[row];if ui.selectable_label(selected.as_slice()==[option.index],option_label(&choice.options,option)).clicked(){*selected=vec![option.index];} }
                                 });
                             }));
                         } else {
@@ -347,7 +364,7 @@ impl EditorApp {
                             egui::ScrollArea::vertical().id_salt(("choice-options",field.object_id)).max_height(180.0).show_rows(ui,28.0,choice.options.len(),|ui,range|{
                                 for row in range {
                                     let option=&choice.options[row];
-                                    let label=preview(&option.display);
+                                    let label=option_label(&choice.options,option);
                                     if choice.multi_select {
                                         let mut on=selected.binary_search(&option.index).is_ok();
                                         let response=ui.add_enabled(enabled,egui::Checkbox::new(&mut on,label));
@@ -428,7 +445,7 @@ impl EditorApp {
                 });
             }
             crate::style::limits(ui, "The font must contain every character, and text that does not fit in its field is refused, never cut. Fields with scripts, calculations or special formats stay read only.");
-            ui.add_space(6.0);
+            });
             ui.horizontal_wrapped(|ui| {
                 let text_ready = dialog.text_changes().is_empty() && dialog.choice_changes().is_empty() || dialog.font_file.is_some();
                 let within_bounds=dialog.text_drafts.iter().all(|value|value.len()<=65_536);
@@ -606,6 +623,7 @@ mod tests {
         field.text_refusal_reason = None;
         dialog.selected = 2;
         let context = egui::Context::default();
+        crate::fonts::configure(&context);
         click(&mut app, &context, "Existing text remains read only");
         let _ = draw(
             &mut app,
@@ -638,6 +656,7 @@ mod tests {
         );
         assert!(app.needs_exit_guard());
         assert!(!app.busy, "Enter adds a line instead of applying");
+        app.forms_dialog.as_mut().expect("dialog").font_file = None;
         assert!(!app.apply_forms(), "a complete font must be chosen");
         let key = app.forms_dialog.as_ref().expect("dialog").key;
         app.tabs[0].status.revision = 1;
@@ -653,7 +672,7 @@ mod tests {
                 .text_drafts[2],
             expected
         );
-        let output = click(&mut app, &context, "Copy text draft");
+        let output = click(&mut app, &context, "Copy text");
         assert!(output.platform_output.commands.iter().any(
             |command| matches!(command,egui::OutputCommand::CopyText(text) if text==&expected)
         ));
@@ -695,19 +714,21 @@ mod tests {
             dialog.selected = 2;
         }
         let context = egui::Context::default();
+        crate::fonts::configure(&context);
         click(&mut app, &context, "Existing text remains read only");
         let _ = draw(&mut app, &context, vec![egui::Event::Text(" é".into())]);
         let dialog = app.forms_dialog.as_ref().expect("dialog");
         assert_eq!(dialog.text_changes().len(), 1);
         assert!(dialog.text_changes()[0].value.contains('é'));
         assert!(app.needs_exit_guard());
-        click(&mut app, &context, "Apply form changes");
+        app.forms_dialog.as_mut().expect("dialog").font_file = None;
+        click(&mut app, &context, "Fill in form");
         assert!(!app.busy, "missing font must not dispatch");
         let dialog = app.forms_dialog.as_mut().expect("dialog");
         dialog.font_file = Some("chosen-complete-font.ttf".into());
         dialog.drafts[0] = ButtonSelection::On { widget: (5, 0) };
         let key = dialog.key;
-        click(&mut app, &context, "Apply form changes");
+        click(&mut app, &context, "Fill in form");
         assert!(app.busy && app.forms_dialog.as_ref().expect("dialog").submitting);
         let (sender, events) = std::sync::mpsc::channel();
         app.worker.events = events;
@@ -745,17 +766,19 @@ mod tests {
             .expect("dialog")
             .loaded(vec![choices[0].field.clone()], choices);
         let context = egui::Context::default();
-        click(&mut app, &context, "Normal · index 1");
-        click(&mut app, &context, "High · index 2");
+        crate::fonts::configure(&context);
+        click(&mut app, &context, "Normal");
+        click(&mut app, &context, "High");
         let dialog = app.forms_dialog.as_ref().expect("dialog");
         let changes = dialog.choice_changes();
         assert_eq!(changes.len(), 1);
         assert_eq!(changes[0].name, "priority");
         assert_eq!(changes[0].indices, vec![2]);
         assert_eq!(changes[0].top_index, None);
+        app.forms_dialog.as_mut().expect("dialog").font_file = None;
         assert!(!app.apply_forms());
         app.forms_dialog.as_mut().expect("dialog").font_file = Some("covering.ttf".into());
-        click(&mut app, &context, "Apply form changes");
+        click(&mut app, &context, "Fill in form");
         assert!(app.busy && app.forms_dialog.as_ref().expect("dialog").submitting);
     }
     #[test]
@@ -787,7 +810,8 @@ mod tests {
             .expect("dialog")
             .loaded(vec![choices[0].field.clone()], choices);
         let context = egui::Context::default();
-        click(&mut app, &context, "same · index 1");
+        crate::fonts::configure(&context);
+        click(&mut app, &context, "same (2)");
         assert_eq!(
             app.forms_dialog.as_ref().expect("dialog").choice_drafts[0],
             vec![0, 1]
@@ -818,14 +842,14 @@ mod tests {
             app.forms_dialog.as_ref().expect("dialog").choice_drafts[0],
             vec![0]
         );
-        click(&mut app, &context, "High · index 2");
+        click(&mut app, &context, "High");
         assert_eq!(
             app.forms_dialog.as_ref().expect("dialog").choice_changes()[0].indices,
             vec![0, 2]
         );
         app.forms_dialog.as_mut().expect("dialog").stale = true;
         assert!(!app.apply_forms());
-        click(&mut app, &context, "same · index 1");
+        click(&mut app, &context, "same (2)");
         assert_eq!(
             app.forms_dialog.as_ref().expect("dialog").choice_drafts[0],
             vec![0, 2]
@@ -835,10 +859,11 @@ mod tests {
     fn actual_checkbox_and_radio_controls_build_precise_changes_and_guard_exit() {
         let mut app = app();
         let context = egui::Context::default();
-        click(&mut app, &context, "Option 1 · Yes · page 1");
+        crate::fonts::configure(&context);
+        click(&mut app, &context, "Yes (option 1, page 1)");
         assert!(app.needs_exit_guard());
         app.forms_dialog.as_mut().expect("dialog").selected = 1;
-        click(&mut app, &context, "Option 2 · Yes · page 1");
+        click(&mut app, &context, "Yes (option 2, page 1)");
         let changes = app.forms_dialog.as_ref().expect("dialog").changes();
         assert_eq!(
             changes,
@@ -853,7 +878,7 @@ mod tests {
                 }
             ]
         );
-        click(&mut app, &context, "Apply form changes");
+        click(&mut app, &context, "Fill in form");
         assert!(app.busy && app.forms_dialog.as_ref().expect("dialog").submitting);
     }
     #[test]
@@ -904,6 +929,7 @@ mod tests {
         let mut app = app();
         app.forms_dialog.as_mut().expect("dialog").selected = 2;
         let context = egui::Context::default();
+        crate::fonts::configure(&context);
         let _ = draw(&mut app, &context, vec![]);
         let output = draw(&mut app, &context, vec![]);
         assert!(output.shapes.iter().any(|shape| matches!(&shape.shape, egui::epaint::Shape::Text(text) if text.galley.text().contains("Existing text remains read only"))));
@@ -931,7 +957,8 @@ mod tests {
     fn checkbox_keyboard_space_toggles_the_focused_labeled_control() {
         let mut app = app();
         let context = egui::Context::default();
-        click(&mut app, &context, "Option 1 · Yes · page 1");
+        crate::fonts::configure(&context);
+        click(&mut app, &context, "Yes (option 1, page 1)");
         assert!(app.forms_dialog.as_ref().expect("dialog").has_changes());
         let _ = draw(
             &mut app,
@@ -956,11 +983,9 @@ mod tests {
     fn signed_source_disables_real_button_controls_even_if_reply_claims_writable() {
         let mut app = app();
         app.tabs[0].status.info.signature_fields = 1;
-        click(
-            &mut app,
-            &egui::Context::default(),
-            "Option 1 · Yes · page 1",
-        );
+        let context = egui::Context::default();
+        crate::fonts::configure(&context);
+        click(&mut app, &context, "Yes (option 1, page 1)");
         assert!(!app.forms_dialog.as_ref().expect("read only").has_changes());
         assert!(!app.apply_forms());
     }

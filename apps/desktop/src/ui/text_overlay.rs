@@ -222,6 +222,7 @@ impl EditorApp {
         };
         crate::style::tool_panel(context, title).show(context, |ui| {
             let danger = ui.visuals().error_fg_color;
+            crate::style::body(ui, |ui| {
             if dialog.stale {
                 ui.colored_label(danger, "The document changed. Copy your text, then start again.");
             }
@@ -289,7 +290,7 @@ impl EditorApp {
             if let Some(message) = &dialog.error {
                 ui.colored_label(danger, message);
             }
-            ui.add_space(6.0);
+            });
             ui.horizontal_wrapped(|ui| {
                 let label = if signature { "Add signature" } else { "Add text" };
                 apply = ui
@@ -443,7 +444,7 @@ pub(super) mod tests {
         dialog.request.value = "Élodie ΩЖ".into();
         dialog.request.rectangle = [350.0, 400.0, 550.0, 500.0];
         dialog.font_file = Some(font.clone());
-        click(&mut app, &ctx, "Add typed visual signature");
+        click(&mut app, &ctx, "Add signature");
         wait(&mut app);
         assert!(app.overlay_dialog.is_none(), "{}", app.message);
         assert!(app.tabs[0].status.dirty && app.tabs[0].status.can_undo);
@@ -491,8 +492,9 @@ pub(super) mod tests {
         app.open_text_overlay();
         assert_eq!(app.overlay_dialog.as_ref().unwrap().key, key);
         assert!(app.image_dialog.is_none());
+        app.overlay_dialog.as_mut().unwrap().font_file = None;
         assert!(!app.apply_text_overlay(), "a covering font is required");
-        let copied = click(&mut app, &ctx, "Copy signature text");
+        let copied = click(&mut app, &ctx, "Copy text");
         assert!(copied.platform_output.commands.iter().any(
             |command| matches!(command,egui::OutputCommand::CopyText(value) if value=="Élodie ΩЖ")
         ));
@@ -527,10 +529,11 @@ pub(super) mod tests {
         let expected = format!("{value}\n");
         assert_eq!(app.overlay_dialog.as_ref().unwrap().request.value, expected);
         assert!(app.needs_exit_guard());
+        app.overlay_dialog.as_mut().unwrap().font_file = None;
         assert!(!app.apply_text_overlay());
         assert!(!app.busy);
         let output = draw(&mut app, &ctx, vec![]);
-        assert!(output.shapes.iter().any(|shape|matches!(&shape.shape,egui::epaint::Shape::Text(text) if text.galley.text()=="Add overlay" && shape.clip_rect.contains_rect(text.galley.rect.translate(text.pos.to_vec2())))));
+        assert!(output.shapes.iter().any(|shape|matches!(&shape.shape,egui::epaint::Shape::Text(text) if text.galley.text()=="Add text" && shape.clip_rect.contains_rect(text.galley.rect.translate(text.pos.to_vec2())))));
         app.overlay_dialog.as_mut().unwrap().font_file = Some("font.ttf".into());
         app.tabs[0].status.revision = 1;
         draw(&mut app, &ctx, vec![]);
@@ -541,7 +544,7 @@ pub(super) mod tests {
             !app.apply_text_overlay(),
             "undo cannot silently revalidate a stale draft"
         );
-        let copied = click(&mut app, &ctx, "Copy overlay text");
+        let copied = click(&mut app, &ctx, "Copy text");
         assert!(
             copied
                 .platform_output
