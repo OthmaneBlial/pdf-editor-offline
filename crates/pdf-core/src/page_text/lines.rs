@@ -1,5 +1,6 @@
 //! Lines of text as a reader sees them, whatever order the file draws them in.
 
+use super::Family;
 use super::reader::{Glyph, PageContent};
 use std::collections::BTreeMap;
 
@@ -26,6 +27,8 @@ pub(super) struct Line {
     /// Unit vector of the baseline and page origin of the first glyph.
     pub direction: [f64; 2],
     pub origin: [f64; 2],
+    /// Letter spacing, when set, shows on the page.
+    pub spaced: bool,
     /// Same text drawn again almost in place, to look bold or shadowed.
     pub copies: Vec<Line>,
 }
@@ -39,7 +42,7 @@ pub(super) fn dot(a: [f64; 2], b: [f64; 2]) -> f64 {
 fn cross(a: [f64; 2], b: [f64; 2]) -> f64 {
     a[0] * b[1] - a[1] * b[0]
 }
-pub(super) fn minus(a: [f64; 2], b: [f64; 2]) -> [f64; 2] {
+fn minus(a: [f64; 2], b: [f64; 2]) -> [f64; 2] {
     [a[0] - b[0], a[1] - b[1]]
 }
 
@@ -52,6 +55,8 @@ struct Chunk {
     baseline: f64,
     start: f64,
     end: f64,
+    /// End without letter spacing, which files sometimes take back.
+    tight: f64,
     size: f64,
 }
 
@@ -86,6 +91,11 @@ impl PageContent {
         }
     }
 
+    /// Width of a glyph on the page, letter spacing excluded.
+    fn width(&self, glyph: &Glyph) -> f64 {
+        glyph.width * length(glyph.along)
+    }
+
     fn chunks(&self) -> Vec<Chunk> {
         let mut chunks: Vec<Chunk> = Vec::new();
         for (index, glyph) in self.glyphs.iter().enumerate() {
@@ -95,21 +105,32 @@ impl PageContent {
             let layer = self.shows[glyph.show].layer;
             let start = dot(glyph.origin, direction);
             let end = start + self.movement(glyph);
+            let tight = start + self.width(glyph).min(self.movement(glyph));
             let baseline = cross(direction, glyph.origin);
             let size = length(glyph.above);
+            // Code is set out with several spaces in a row.
+            let font = self.shows[glyph.show].state.font;
+            let fixed = font.is_some_and(|font| self.fonts[font].family == Family::Mono);
+            let max_gap = if fixed { MAX_GAP * 3.0 } else { MAX_GAP };
             if let Some(last) = chunks.last_mut()
                 && last.layer == layer
                 && dot(last.direction, direction) > 0.9995
             {
                 let largest = last.size.max(size);
-                let gap = start - last.end;
+                let gap = if start < last.end {
+                    (start - last.tight).min(0.0)
+                } else {
+                    start - last.end
+                };
                 // Raised and lowered characters stay with their line.
                 if (baseline - last.baseline).abs() < largest * 0.4
-                    && gap > -largest * 0.35
-                    && gap < largest * MAX_GAP
+                    // Letters of a logo may be raised and tucked in.
+                    && gap > -largest * if size < last.size * 0.9 { 0.7 } else { 0.35 }
+                    && gap < largest * max_gap
                 {
                     last.glyphs.push(index);
                     last.end = last.end.max(end);
+                    last.tight = last.tight.max(tight);
                     if size > last.size * 1.05 {
                         last.size = size;
                         last.baseline = baseline;
@@ -124,6 +145,7 @@ impl PageContent {
                 baseline,
                 start,
                 end,
+                tight,
                 size,
             });
         }
@@ -152,18 +174,23 @@ impl PageContent {
             let target = joined_to[left];
             let (a, b) = (&chunks[target], &chunks[right]);
             let largest = a.size.max(b.size);
-            let gap = b.start - a.end;
+            let gap = if b.start < a.end {
+                (b.start - a.tight).min(0.0)
+            } else {
+                b.start - a.end
+            };
             if key(a) == key(b)
                 && gap > -largest * 0.1
                 && gap < largest * MAX_GAP
                 && a.size.min(b.size) > largest * 0.55
             {
-                let end = b.end;
+                let (end, tight) = (b.end, b.tight);
                 let size = largest;
                 let glyphs = std::mem::take(&mut chunks[right].glyphs);
                 let into = &mut chunks[target];
                 into.glyphs.extend(glyphs);
                 into.end = into.end.max(end);
+                into.tight = into.tight.max(tight);
                 into.size = size;
                 joined_to[right] = target;
             }
@@ -218,11 +245,28 @@ impl PageContent {
         let origin = glyphs
             .first()
             .map_or([0.0; 2], |index| self.glyphs[*index].origin);
+        // Some files set letter spacing and then take it back between letters.
+        let mut spacing: Vec<bool> = glyphs
+            .windows(2)
+            .filter_map(|pair| {
+                let [a, b] = [pair[0], pair[1]].map(|index| &self.glyphs[index]);
+                let space = self.movement(a) - self.width(a);
+                let gap = dot(minus(b.origin, a.origin), direction) - self.width(a);
+                (a.inked && b.inked && space > length(a.along) * 0.02).then_some(gap > space / 2.0)
+            })
+            .collect();
+        spacing.sort_unstable();
+        let spaced = spacing.get(spacing.len() / 2).copied().unwrap_or(true);
         let mut cells: Vec<Cell> = Vec::with_capacity(glyphs.len());
         for index in glyphs {
             let glyph = &self.glyphs[index];
             let start = dot(minus(glyph.origin, origin), direction);
-            let end = start + self.movement(glyph);
+            let end = start
+                + if spaced {
+                    self.movement(glyph)
+                } else {
+                    self.width(glyph)
+                };
             let size = length(glyph.along);
             let text = match glyph.text.as_deref() {
                 // Every kind of blank reads as a space.
@@ -263,6 +307,7 @@ impl PageContent {
             cells,
             direction,
             origin,
+            spaced,
             copies: Vec::new(),
         }
     }
@@ -325,7 +370,15 @@ impl Line {
     fn anchor(&self) -> usize {
         self.cells.iter().find_map(|cell| cell.glyph).unwrap_or(0)
     }
-    /// A glyph in the middle of the line's first word: its look stands for the line.
+    /// The closest glyph to a cell, earlier ones first.
+    pub fn nearest(&self, cell: usize) -> Option<usize> {
+        let cell = cell.min(self.cells.len().saturating_sub(1));
+        (0..=cell)
+            .rev()
+            .chain(cell + 1..self.cells.len())
+            .find_map(|index| self.cells[index].glyph)
+    }
+    /// First visible glyph: its look stands for the line.
     pub fn main(&self) -> usize {
         self.cells
             .iter()

@@ -399,16 +399,16 @@ fn number(atom: &[u8]) -> Option<(f64, usize)> {
     while let Some(&byte) = atom.get(at) {
         match byte {
             b'0'..=b'9' => {
-                let digit = f64::from(byte - b'0');
                 digits += 1;
-                if scale == 0.0 {
-                    value = value * 10.0 + digit;
-                } else {
-                    value += digit * scale;
-                    scale /= 10.0;
+                // Digits beyond the precision of a number change nothing.
+                if value < 1e15 {
+                    value = value * 10.0 + f64::from(byte - b'0');
+                    scale *= 10.0;
+                } else if scale == 0.0 {
+                    value *= 10.0;
                 }
             }
-            b'.' if scale == 0.0 => scale = 0.1,
+            b'.' if scale == 0.0 => scale = 1.0,
             // A second point or sign ends the useful part.
             b'.' | b'-' => {
                 at = atom.len();
@@ -420,6 +420,9 @@ fn number(atom: &[u8]) -> Option<(f64, usize)> {
     }
     if digits == 0 && scale == 0.0 || !value.is_finite() {
         return None;
+    }
+    if scale > 1.0 {
+        value /= scale;
     }
     Some((if negative { -value } else { value }, at))
 }

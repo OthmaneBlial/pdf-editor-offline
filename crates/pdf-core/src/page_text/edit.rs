@@ -8,7 +8,7 @@
 use super::blocks::Block;
 use super::flow::Flow;
 use super::fonts::{CodeInfo, probe, resolve};
-use super::lines::{Line, dot, length, minus};
+use super::lines::{Line, length};
 use super::matrix::{Matrix, invert, then, translate};
 use super::reader::{Glyph, PageContent, Paint, Show, TextState};
 use super::tokens::{Token, write_name, write_number, write_text};
@@ -47,7 +47,7 @@ struct Look {
 }
 
 #[derive(Clone, Debug)]
-struct Item {
+pub(super) struct Item {
     bytes: Vec<u8>,
     text: Option<String>,
     /// Width for one unit of size.
@@ -59,68 +59,8 @@ struct Item {
     space: bool,
 }
 
-/// What becomes of a line: a list of kept cells and inserted text.
-#[derive(Clone, Debug, PartialEq)]
-pub(super) enum Piece {
-    Keep(usize),
-    /// New text, with the cells it stands for and the cell whose look it takes.
-    Insert {
-        text: String,
-        replaces: Range<usize>,
-        like: usize,
-    },
-}
-
-/// A line after an edit, before it is moved or enlarged.
-pub(super) struct Layout {
-    pub placed: Vec<Placed>,
-}
-
-pub(super) struct Placed {
-    what: What,
-    /// Place along the line, in points from its origin.
-    pub start: f64,
-    pub end: f64,
-    pub space: bool,
-}
-
-enum What {
-    /// A space without a glyph.
-    Gap,
-    Kept(usize),
-    /// A new glyph, written beside an existing one.
-    New {
-        item: Item,
-        host: usize,
-        before: bool,
-    },
-}
-
-impl Layout {
-    pub fn width(&self) -> f64 {
-        self.placed.last().map_or(0.0, |placed| placed.end)
-    }
-
-    /// Spread the words so that the line is as wide as its column.
-    pub fn stretch(&mut self, width: f64) {
-        let spaces = self.placed.iter().filter(|placed| placed.space).count();
-        if spaces == 0 {
-            return;
-        }
-        let extra = (width - self.width()) / spaces as f64;
-        let mut shift = 0.0;
-        for placed in &mut self.placed {
-            placed.start += shift;
-            if placed.space {
-                shift += extra;
-            }
-            placed.end += shift;
-        }
-    }
-}
-
 /// Start, end and glyph of new text. A space may have no glyph.
-type Typeset = (f64, f64, Option<Item>);
+pub(super) type Typeset = (f64, f64, Option<Item>);
 
 /// Rewritten commands of a page.
 #[derive(Default)]
@@ -139,6 +79,8 @@ pub(super) struct Editor<'a> {
     pub content: &'a PageContent,
     /// Visible page area.
     pub page: [f64; 4],
+    /// Right edges shared by several lines of the page.
+    pub edges: Vec<f64>,
     built_in: BTreeMap<Face, FontPlan<'static>>,
     /// Codes found for characters a font has not shown yet.
     codes: HashMap<(usize, char), Option<CodeInfo>>,
@@ -176,6 +118,7 @@ impl PdfDocument {
             document: &self.document,
             content: &content,
             page: crop.map(f64::from),
+            edges: edges(&content, &lines),
             built_in: BTreeMap::new(),
             codes: HashMap::new(),
             simple: BTreeMap::new(),
@@ -223,6 +166,23 @@ fn verify(content: &PageContent, expected: &[([f64; 2], Option<String>)]) -> Res
         }
     }
     Ok(())
+}
+
+impl Look {
+    fn enlarge(&mut self, factor: f64) {
+        if factor != 1.0 {
+            self.size *= factor;
+            self.character_space *= factor;
+            self.word_space *= factor;
+            self.rise *= factor;
+        }
+    }
+}
+
+impl Item {
+    pub fn shows(&self, text: &str) -> bool {
+        self.text.as_deref() == Some(text)
+    }
 }
 
 impl Glyph {
@@ -288,217 +248,108 @@ impl Editor<'_> {
             .size
             .filter(|size| (size / old_size - 1.0).abs() > 1e-3)
             .map_or(1.0, |size| size / old_size);
-        let flow = Flow::new(self, block, lines, style, factor);
-        let rows = flow.rows(self, &edit.text)?;
-        flow.place(self, &rows, edit.offset)
+        Flow::new(self, block, lines, style, factor).apply(self, &edit.text, edit.offset)
     }
 
-    /// Put the cells and new text of a line one after another, at its own size.
-    pub fn lay_out(
-        &mut self,
-        line: &Line,
-        pieces: Vec<Piece>,
-        style: TextStyle,
-        space: Option<f64>,
-    ) -> Result<Layout> {
-        let restyled = style.bold.is_some() || style.italic.is_some() || style.family.is_some();
-        let pieces = if restyled {
-            self.retyped(line, pieces)
-        } else {
-            pieces
-        };
-        let mut placed = Vec::new();
-        let mut shift = 0.0;
-        let mut previous: Option<usize> = None;
-        for piece in pieces {
-            match piece {
-                Piece::Keep(index) => {
-                    let cell = &line.cells[index];
-                    previous = Some(index);
-                    let start = cell.start + shift;
-                    if let Some(space) = space
-                        && cell.text == " "
-                    {
-                        shift += space - (cell.end - cell.start);
-                    }
-                    placed.push(Placed {
-                        what: cell.glyph.map_or(What::Gap, What::Kept),
-                        start,
-                        end: cell.end + shift,
-                        space: cell.text == " ",
-                    });
-                }
-                Piece::Insert {
-                    text,
-                    replaces,
-                    like,
-                } => {
-                    let start = match (line.cells.get(replaces.start), previous) {
-                        (Some(cell), _) if !replaces.is_empty() => cell.start,
-                        (_, Some(previous)) => line.cells[previous].end,
-                        _ => 0.0,
-                    } + shift;
-                    let (host_cell, host) = nearest(line, like).ok_or(UNEDITABLE)?;
-                    let glyph = &self.content.glyphs[host];
-                    let state = self.content.shows[glyph.show].state.clone();
-                    // Page points for one unit of text space.
-                    let unit = length(glyph.along) / (state.size * state.stretch);
-                    let face = restyled.then(|| {
-                        let font = state.font.map(|font| &self.content.fonts[font]);
-                        Face {
-                            family: style
-                                .family
-                                .unwrap_or(font.map_or_else(Default::default, |font| font.family)),
-                            bold: style.bold.unwrap_or(font.is_some_and(|font| font.bold)),
-                            italic: style.italic.unwrap_or(font.is_some_and(|font| font.italic)),
-                        }
-                    });
-                    let gap = space.or_else(|| {
-                        line.cells
-                            .iter()
-                            .filter(|cell| cell.text == " ")
-                            .map(|cell| cell.end - cell.start)
-                            .reduce(f64::min)
-                    });
-                    let before = replaces.is_empty() && host_cell >= replaces.end;
-                    let glyphs = self.typeset(&text, &state, face, gap.map(|gap| gap / unit))?;
-                    let mut end = start;
-                    for (from, to, item) in glyphs {
-                        end = start + to * unit;
-                        let blank = item.is_none()
-                            || item.as_ref().and_then(|item| item.text.as_deref()) == Some(" ");
-                        placed.push(Placed {
-                            what: item.map_or(What::Gap, |item| What::New { item, host, before }),
-                            start: start + from * unit,
-                            end,
-                            space: blank,
-                        });
-                    }
-                    // What follows keeps its distance from the end of the replaced text.
-                    let old_end = match replaces.end.checked_sub(1) {
-                        Some(last) => line.cells[last].end,
-                        None => 0.0,
-                    };
-                    shift = end - old_end;
-                    if !replaces.is_empty() {
-                        previous = Some(replaces.end - 1);
-                    }
-                }
-            }
-        }
-        Ok(Layout { placed })
+    pub fn remove(&mut self, glyph: usize) {
+        self.plan.removed.insert(glyph);
+        self.plan.shows.insert(self.content.glyphs[glyph].show);
     }
 
-    /// Record a laid out line. The line grows from its origin, then moves.
-    pub fn record(
+    /// Give a glyph of the page its place, size and color.
+    pub fn keep(&mut self, glyph: usize, target: [f64; 2], color: Option<[f32; 3]>, factor: f64) {
+        let info = &self.content.glyphs[glyph];
+        let mut item = info.item(self.content.shows[info.show].state.look());
+        item.target = target;
+        item.look.enlarge(factor);
+        item.look.color = color;
+        self.plan.shows.insert(info.show);
+        self.plan.moved.insert(glyph, item);
+    }
+
+    /// Write a new glyph after another one, or before it.
+    pub fn add(
         &mut self,
-        line: &Line,
-        layout: Layout,
+        (host, before): (usize, bool),
+        mut item: Item,
+        target: [f64; 2],
         color: Option<[f32; 3]>,
         factor: f64,
-        offset: [f64; 2],
     ) {
-        let kept = self.record_beside(line, layout, color, factor, offset);
-        for glyph in line.cells.iter().filter_map(|cell| cell.glyph) {
-            if !kept.contains(&glyph) {
-                self.plan.removed.insert(glyph);
-                self.plan.shows.insert(self.content.glyphs[glyph].show);
-            }
-        }
-    }
-
-    /// Like [`Self::record`], leaving the rest of the line in place.
-    pub fn record_beside(
-        &mut self,
-        line: &Line,
-        layout: Layout,
-        color: Option<[f32; 3]>,
-        factor: f64,
-        offset: [f64; 2],
-    ) -> BTreeSet<usize> {
-        let mut kept = BTreeSet::new();
-        for placed in layout.placed {
-            let (glyph, mut item, side) = match placed.what {
-                What::Gap => continue,
-                What::Kept(glyph) => {
-                    kept.insert(glyph);
-                    let info = &self.content.glyphs[glyph];
-                    let look = self.content.shows[info.show].state.look();
-                    (glyph, info.item(look), None)
-                }
-                What::New { item, host, before } => (host, item, Some(before)),
-            };
-            let info = &self.content.glyphs[glyph];
-            // Follow the baseline of the neighbour, whatever its height.
-            let from = dot(minus(info.origin, line.origin), line.direction);
-            for axis in 0..2 {
-                let point = info.origin[axis] + line.direction[axis] * (placed.start - from)
-                    - line.origin[axis];
-                item.target[axis] = line.origin[axis] + point * factor + offset[axis];
-            }
-            scale(&mut item.look, factor);
-            item.look.color = color;
-            self.plan.shows.insert(info.show);
-            match side {
-                None => {
-                    self.plan.moved.insert(glyph, item);
-                }
-                Some(true) => self.plan.before.entry(glyph).or_default().push(item),
-                Some(false) => self.plan.after.entry(glyph).or_default().push(item),
-            }
-        }
-        kept
-    }
-
-    /// Turn kept cells into text to type again, one piece per look.
-    fn retyped(&self, line: &Line, pieces: Vec<Piece>) -> Vec<Piece> {
-        let show =
-            |cell: usize| nearest(line, cell).map(|(_, glyph)| self.content.glyphs[glyph].show);
-        let same = |a: usize, b: usize| {
-            let (Some(a), Some(b)) = (show(a), show(b)) else {
-                return false;
-            };
-            let [a, b] = [a, b].map(|show| &self.content.shows[show].state);
-            a.font == b.font && a.look() == b.look() && a.fill == b.fill
+        item.target = target;
+        item.look.enlarge(factor);
+        item.look.color = color;
+        self.plan.shows.insert(self.content.glyphs[host].show);
+        let list = if before {
+            &mut self.plan.before
+        } else {
+            &mut self.plan.after
         };
-        let mut output: Vec<Piece> = Vec::new();
-        for piece in pieces {
-            let (new_text, new_range, new_like) = match piece {
-                // A symbol the built-in fonts lack stays as it is.
-                Piece::Keep(index) if !built_in_has(&line.cells[index].text) => {
-                    output.push(piece);
-                    continue;
-                }
-                Piece::Keep(index) => (line.cells[index].text.clone(), index..index + 1, index),
-                Piece::Insert {
-                    text,
-                    replaces,
-                    like,
-                } => (text, replaces, like),
-            };
-            if let Some(Piece::Insert {
-                text,
-                replaces,
-                like,
-            }) = output.last_mut()
-                && (same(*like, new_like) || new_text == " ")
-                && replaces.end == new_range.start
-            {
-                text.push_str(&new_text);
-                replaces.end = new_range.end;
-            } else {
-                output.push(Piece::Insert {
-                    text: new_text,
-                    replaces: new_range,
-                    like: new_like,
-                });
-            }
+        list.entry(host).or_default().push(item);
+    }
+
+    /// Whether text beside one glyph would look the same beside the other.
+    pub fn same_state(&self, a: usize, b: Option<usize>) -> bool {
+        let Some(b) = b else { return false };
+        let [a, b] = [a, b].map(|glyph| &self.content.shows[self.content.glyphs[glyph].show]);
+        a.command == b.command && a.layer == b.layer
+            || a.layer == b.layer
+                && a.state.font == b.state.font
+                && a.state.stretch == b.state.stretch
+                && a.state.mode == b.state.mode
+                && a.state.look() == b.state.look()
+                && a.state.fill == b.state.fill
+                && a.state.stroke == b.state.stroke
+                && a.page_matrix == b.page_matrix
+                && a.text_matrix[..4] == b.text_matrix[..4]
+    }
+
+    /// Whether two cells are drawn with the same font, size and color.
+    pub fn alike(&self, a: (&Line, usize), b: (&Line, usize)) -> bool {
+        let [Some(a), Some(b)] = [a, b].map(|(line, cell)| line.nearest(cell)) else {
+            return false;
+        };
+        self.same_state(a, Some(b))
+    }
+
+    /// New text that looks like a cell: start, end and glyph, in page points.
+    pub fn typeset(
+        &mut self,
+        text: &str,
+        line: &Line,
+        cell: usize,
+        style: TextStyle,
+        gap: Option<f64>,
+    ) -> Result<Vec<Typeset>> {
+        let host = line.nearest(cell).ok_or(UNEDITABLE)?;
+        let glyph = &self.content.glyphs[host];
+        let mut state = self.content.shows[glyph.show].state.clone();
+        if !line.spaced {
+            state.character_space = 0.0;
         }
-        output
+        // Page points for one unit of text space.
+        let unit = length(glyph.along) / (state.size * state.stretch);
+        let restyled = style.bold.is_some() || style.italic.is_some() || style.family.is_some();
+        let face = restyled.then(|| {
+            let font = state.font.map(|font| &self.content.fonts[font]);
+            Face {
+                family: style
+                    .family
+                    .unwrap_or(font.map_or_else(Default::default, |font| font.family)),
+                bold: style.bold.unwrap_or(font.is_some_and(|font| font.bold)),
+                italic: style.italic.unwrap_or(font.is_some_and(|font| font.italic)),
+            }
+        });
+        let mut output = self.encoded(text, &state, face, gap.map(|gap| gap / unit))?;
+        for (start, end, _) in &mut output {
+            *start *= unit;
+            *end *= unit;
+        }
+        Ok(output)
     }
 
     /// Codes for new text with their start and end in text space.
-    fn typeset(
+    fn encoded(
         &mut self,
         text: &str,
         state: &TextState,
@@ -1290,7 +1141,7 @@ impl Writer {
     }
 }
 
-fn built_in_has(text: &str) -> bool {
+pub(super) fn built_in_has(text: &str) -> bool {
     use skrifa::MetadataProvider;
     skrifa::FontRef::new(Face::default().bytes())
         .is_ok_and(|font| text.chars().all(|c| font.charmap().map(c).is_some()))
@@ -1316,15 +1167,6 @@ fn split_symbols(text: &str) -> Vec<(bool, &str)> {
     output
 }
 
-fn scale(look: &mut Look, factor: f64) {
-    if factor != 1.0 {
-        look.size *= factor;
-        look.character_space *= factor;
-        look.word_space *= factor;
-        look.rise *= factor;
-    }
-}
-
 fn apply(matrix: Matrix, point: [f64; 2]) -> [f64; 2] {
     let [a, b, c, d, e, f] = matrix;
     [
@@ -1333,126 +1175,21 @@ fn apply(matrix: Matrix, point: [f64; 2]) -> [f64; 2] {
     ]
 }
 
+/// Places where at least three upright lines end.
+fn edges(content: &PageContent, lines: &[Line]) -> Vec<f64> {
+    let mut ends: Vec<f64> = lines
+        .iter()
+        .filter(|line| line.direction[0] > 0.9999)
+        .map(|line| content.extent(line).end)
+        .collect();
+    ends.sort_by(f64::total_cmp);
+    ends.windows(3)
+        .filter(|three| three[2] - three[0] < 1.0)
+        .map(|three| three[2])
+        .collect()
+}
+
 fn code_bytes(code: u32, length: u8) -> Vec<u8> {
     let bytes = code.to_be_bytes();
     bytes[4 - usize::from(length.clamp(1, 4))..].to_vec()
-}
-
-/// The closest cell drawn by a glyph, earlier ones first.
-fn nearest(line: &Line, cell: usize) -> Option<(usize, usize)> {
-    let cell = cell.min(line.cells.len().saturating_sub(1));
-    (0..=cell)
-        .rev()
-        .chain(cell + 1..line.cells.len())
-        .find_map(|index| Some((index, line.cells[index].glyph?)))
-}
-
-/// Split cells or text into words and the spaces between them.
-fn words<'a>(cells: impl Iterator<Item = &'a str>) -> Vec<Range<usize>> {
-    let mut output: Vec<Range<usize>> = Vec::new();
-    let mut blank = true;
-    for (index, cell) in cells.enumerate() {
-        let space = cell == " ";
-        match output.last_mut() {
-            Some(last) if !space && !blank => last.end = index + 1,
-            _ => output.push(index..index + 1),
-        }
-        blank = space;
-    }
-    output
-}
-
-/// Find what stays, so that untouched words keep their glyphs.
-pub(super) fn compare(line: &Line, new: &str) -> Vec<Piece> {
-    let old: Vec<&str> = line.cells.iter().map(|cell| cell.text.as_str()).collect();
-    let characters: Vec<String> = new.chars().map(String::from).collect();
-    let characters: Vec<&str> = characters.iter().map(String::as_str).collect();
-    let old_words = words(old.iter().copied());
-    let new_words = words(characters.iter().copied());
-    let old_text: Vec<String> = old_words.iter().map(|r| old[r.clone()].concat()).collect();
-    let new_text: Vec<String> = new_words
-        .iter()
-        .map(|r| characters[r.clone()].concat())
-        .collect();
-    // Longest common list of words, preferring the start of the line.
-    let width = new_text.len() + 1;
-    let mut table = vec![0u32; (old_text.len() + 1) * width];
-    for i in (0..old_text.len()).rev() {
-        for j in (0..new_text.len()).rev() {
-            table[i * width + j] = if old_text[i] == new_text[j] {
-                table[(i + 1) * width + j + 1] + 1
-            } else {
-                table[(i + 1) * width + j].max(table[i * width + j + 1])
-            };
-        }
-    }
-    let mut output = Vec::new();
-    let (mut i, mut j) = (0, 0);
-    let (mut old_at, mut new_at) = (0, 0);
-    loop {
-        let same = i < old_text.len() && j < new_text.len() && old_text[i] == new_text[j];
-        let done = i == old_text.len() && j == new_text.len();
-        if same || done {
-            let old_end = old_words.get(i).map_or(old.len(), |word| word.start);
-            let new_end = new_words.get(j).map_or(characters.len(), |word| word.start);
-            change(
-                &old,
-                old_at..old_end,
-                &characters[new_at..new_end],
-                &mut output,
-            );
-            if done {
-                return output;
-            }
-            output.extend(old_words[i].clone().map(Piece::Keep));
-            old_at = old_words[i].end;
-            new_at = new_words[j].end;
-            i += 1;
-            j += 1;
-        } else if j == new_text.len()
-            || i < old_text.len() && table[(i + 1) * width + j] >= table[i * width + j + 1]
-        {
-            i += 1;
-        } else {
-            j += 1;
-        }
-    }
-}
-
-/// Replace cells by characters, keeping what both ends share.
-fn change(old: &[&str], range: Range<usize>, new: &[&str], output: &mut Vec<Piece>) {
-    let (mut start, mut end) = (range.start, range.end);
-    let (mut from, mut to) = (0, new.len());
-    // A cell can hold several characters, such as a joined "fi".
-    while start < end {
-        let count = old[start].chars().count();
-        if from + count > to || new[from..from + count].concat() != old[start] {
-            break;
-        }
-        output.push(Piece::Keep(start));
-        start += 1;
-        from += count;
-    }
-    let mut tail = Vec::new();
-    while start < end {
-        let count = old[end - 1].chars().count();
-        if from + count > to || new[to - count..to].concat() != old[end - 1] {
-            break;
-        }
-        end -= 1;
-        to -= count;
-        tail.push(Piece::Keep(end));
-    }
-    if start < end || from < to {
-        output.push(Piece::Insert {
-            text: new[from..to].concat(),
-            replaces: start..end,
-            like: if start < end {
-                start
-            } else {
-                start.saturating_sub(1)
-            },
-        });
-    }
-    output.extend(tail.into_iter().rev());
 }

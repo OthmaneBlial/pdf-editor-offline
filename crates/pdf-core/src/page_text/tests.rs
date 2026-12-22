@@ -2,6 +2,447 @@
 use super::reader::PageContent;
 use super::*;
 use crate::PdfDocument;
+use lopdf::{Dictionary, Document, Object, ObjectId, Stream, dictionary};
+
+/// A document with one page per content stream and the given extra resources.
+fn document(pages: &[&str], resources: impl Fn(&mut Document) -> Dictionary) -> PdfDocument {
+    let mut file = Document::with_version("1.7");
+    let tree = file.new_object_id();
+    let extra = resources(&mut file);
+    let mut kids = Vec::new();
+    for content in pages {
+        let stream = file.add_object(Stream::new(Dictionary::new(), content.as_bytes().to_vec()));
+        let mut resources = dictionary! {"Font" => dictionary! {
+            "F1" => dictionary! {"Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica", "Encoding" => "WinAnsiEncoding"},
+            "F2" => dictionary! {"Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Times-Bold", "Encoding" => "WinAnsiEncoding"},
+        }};
+        resources.extend(&extra);
+        let page = file.add_object(dictionary! {
+            "Type" => "Page", "Parent" => tree, "Contents" => stream, "Resources" => resources,
+            "MediaBox" => vec![0.into(), 0.into(), 595.into(), 842.into()],
+        });
+        kids.push(Object::Reference(page));
+    }
+    let count = kids.len() as i64;
+    file.objects.insert(
+        tree,
+        dictionary! {"Type" => "Pages", "Kids" => kids, "Count" => count}.into(),
+    );
+    let catalog = file.add_object(dictionary! {"Type" => "Catalog", "Pages" => tree});
+    file.trailer.set("Root", catalog);
+    let mut bytes = Vec::new();
+    file.save_to(&mut bytes).unwrap();
+    PdfDocument::from_bytes(&bytes, None).unwrap()
+}
+
+fn page(content: &str) -> PdfDocument {
+    document(&[content], |_| Dictionary::new())
+}
+
+fn texts(document: &PdfDocument) -> Vec<String> {
+    let text = document.page_text(1).unwrap();
+    text.blocks.iter().map(TextBlock::text).collect()
+}
+
+fn find(document: &PdfDocument, page: u32, part: &str) -> (PageText, TextBlock) {
+    let text = document.page_text(page).unwrap();
+    let block = text
+        .blocks
+        .iter()
+        .find(|block| block.text().contains(part))
+        .unwrap_or_else(|| panic!("{part:?} is not on the page"))
+        .clone();
+    (text, block)
+}
+
+fn edit_with(
+    document: &mut PdfDocument,
+    part: &str,
+    new: impl Fn(&str) -> String,
+    style: TextStyle,
+    offset: [f64; 2],
+) -> crate::Result<()> {
+    let (text, block) = find(document, 1, part);
+    let old = block.text();
+    document.edit_page_text(&PageTextEdit {
+        page: 1,
+        digest: text.digest,
+        edits: vec![TextEdit {
+            block: block.id,
+            text: new(&old),
+            expected: old,
+            style,
+            offset,
+        }],
+    })
+}
+
+/// Replace a part of a text, then save and open the document again.
+fn replace(document: &mut PdfDocument, part: &str, new: &str) {
+    edit_with(
+        document,
+        part,
+        |old| old.replacen(part, new, 1),
+        TextStyle::default(),
+        [0.0; 2],
+    )
+    .unwrap();
+    let bytes = document.verified_bytes().unwrap();
+    *document = PdfDocument::from_bytes(&bytes, None).unwrap();
+}
+
+/// Glyphs as the renderer shows them after saving.
+fn shown(document: &PdfDocument) -> Vec<(String, [f64; 2])> {
+    pdf_render::shown_glyphs(&document.verified_bytes().unwrap(), 0)
+        .unwrap()
+        .into_iter()
+        .map(|glyph| {
+            (
+                glyph.text.unwrap_or_default(),
+                [glyph.matrix[4], glyph.matrix[5]].map(|value| (value * 20.0).round() / 20.0),
+            )
+        })
+        .collect()
+}
+
+fn place(document: &PdfDocument, letter: &str) -> [f64; 2] {
+    shown(document)
+        .into_iter()
+        .find(|(text, _)| text == letter)
+        .unwrap_or_else(|| panic!("{letter:?} is not shown"))
+        .1
+}
+
+/// Whether any stream or string of the saved file holds the bytes.
+fn file_contains(document: &PdfDocument, needle: &[u8]) -> bool {
+    let bytes = document.verified_bytes().unwrap();
+    let file = Document::load_mem(&bytes).unwrap();
+    file.objects.values().any(|object| {
+        object.as_stream().is_ok_and(|stream| {
+            stream
+                .get_plain_content()
+                .unwrap()
+                .windows(needle.len())
+                .any(|window| window == needle)
+        })
+    })
+}
+
+#[test]
+fn a_word_changes_and_everything_else_stays() {
+    let mut document = page(
+        "BT /F1 12 Tf 72 700 Td (Hello big world) Tj 0 -40 Td (Zebra) Tj ET 1 0 0 rg 0 0 9 9 re f",
+    );
+    let (h, z) = (place(&document, "H"), place(&document, "Z"));
+    let w = place(&document, "w");
+    replace(&mut document, "big", "very small");
+    assert_eq!(texts(&document), ["Hello very small world", "Zebra"]);
+    assert_eq!((place(&document, "H"), place(&document, "Z")), (h, z));
+    assert!(place(&document, "w")[0] > w[0] + 20.0);
+    replace(&mut document, "very small", "big");
+    assert_eq!(place(&document, "w"), w);
+    assert!(file_contains(&document, b"0 0 9 9 re f"));
+}
+
+#[test]
+fn every_way_to_show_text_can_be_edited() {
+    for content in [
+        "BT /F1 12 Tf 72 700 Td [(He) -30 (llo) 20 ( b) 5 (ig wor) 40 (ld)] TJ (Q) Tj ET",
+        "BT /F1 12 Tf 14 TL 72 714 Td (Hello big world) ' (Q) Tj ET",
+        "BT /F1 12 Tf 14 TL 72 714 Td 3 0.5 (Hello big world) \" (Q) Tj ET",
+        "BT /F1 1 Tf 12 0 0 12 72 700 Tm (Hello big world)Tj(Q)Tj ET",
+        "q .1 0 0 .1 0 0 cm BT /F1 120 Tf 720 7000 Td <48656C6C6F2062696720776F726C64> Tj (Q) Tj ET Q",
+        "BT /F1 12 Tf 80 Tz 2 Tw 1 Tc 3 Ts 72 700 Td (Hello big world) Tj (Q) Tj ET",
+        "BT /F1 12 Tf 1 0 0 1 72 700 Tm (Hello)Tj 1 0 0 1 104 700 Tm (big)Tj 1 0 0 1 125 700 Tm (world)Tj (Q)Tj ET",
+        "BT/F1 12 Tf 72 700 Td(Hel)Tj ET BT/F1 12 Tf 91.35 700 Td(lo big)Tj ET BT/F1 12 Tf 129 700 Td(world)Tj (Q)Tj ET",
+    ] {
+        let mut document = page(content);
+        assert_eq!(texts(&document).len(), 1, "{content}");
+        let (h, q) = (place(&document, "H"), place(&document, "Q"));
+        replace(&mut document, "big", "large");
+        assert_eq!(texts(&document), ["Hello large worldQ"], "{content}");
+        assert_eq!(place(&document, "H"), h, "{content}");
+        assert!(place(&document, "Q")[0] > q[0] + 5.0, "{content}");
+        replace(&mut document, "Hello large world", "");
+        assert_eq!(texts(&document), ["Q"], "{content}");
+    }
+}
+
+#[test]
+fn following_text_keeps_its_place_after_a_deletion() {
+    let mut document =
+        page("BT /F1 12 Tf 72 700 Td (Gone) Tj 200 0 Td (Kept) Tj /F2 20 Tf (X) Tj ET");
+    let before = [place(&document, "K"), place(&document, "X")];
+    replace(&mut document, "Gone", "");
+    assert_eq!(texts(&document), ["KeptX"]);
+    assert_eq!([place(&document, "K"), place(&document, "X")], before);
+}
+
+#[test]
+fn removed_text_leaves_the_file() {
+    let mut document = page("BT /F1 12 Tf 72 700 Td (Secret name) Tj ET");
+    replace(&mut document, "Secret name", "Public");
+    assert!(!file_contains(&document, b"Secret"));
+    assert!(file_contains(&document, b"Public"));
+}
+
+#[test]
+fn a_style_change_does_not_leak_into_the_next_text() {
+    let mut document = page("0 0 1 rg BT /F1 12 Tf 72 700 Td (Title) Tj 0 -60 Td (Body) Tj ET");
+    let style = TextStyle {
+        color: Some([1.0, 0.0, 0.0]),
+        size: Some(24.0),
+        bold: Some(true),
+        ..Default::default()
+    };
+    edit_with(&mut document, "Title", str::to_owned, style, [0.0; 2]).unwrap();
+    let (_, title) = find(&document, 1, "Title");
+    assert_eq!(title.color, Some([1.0, 0.0, 0.0]));
+    assert!((title.size - 24.0).abs() < 0.01 && title.bold);
+    let (_, body) = find(&document, 1, "Body");
+    assert_eq!(body.color, Some([0.0, 0.0, 1.0]));
+    assert!((body.size - 12.0).abs() < 0.01 && !body.bold);
+    assert_eq!(body.font, "Helvetica");
+}
+
+#[test]
+fn moving_text_moves_only_that_text() {
+    let mut document =
+        page("q 2 0 0 2 0 0 cm BT /F1 12 Tf 36 300 Td (Move) Tj 0 -60 Td (Stay) Tj ET Q");
+    let (m, s) = (place(&document, "M"), place(&document, "S"));
+    edit_with(
+        &mut document,
+        "Move",
+        str::to_owned,
+        TextStyle::default(),
+        [30.0, -12.5],
+    )
+    .unwrap();
+    assert_eq!(place(&document, "M"), [m[0] + 30.0, m[1] - 12.5]);
+    assert_eq!(place(&document, "S"), s);
+}
+
+#[test]
+fn letters_missing_from_the_font_come_from_a_built_in_one() {
+    let mut document = page("BT /F1 12 Tf 72 700 Td (Price) Tj ET");
+    replace(&mut document, "Price", "Price: 5 € – Цена, Τιμή");
+    assert_eq!(texts(&document), ["Price: 5 € – Цена, Τιμή"]);
+    let size = document.verified_bytes().unwrap().len();
+    assert!(size < 60_000, "{size}");
+    let error = edit_with(
+        &mut document,
+        "Price",
+        |old| format!("{old} 漢"),
+        TextStyle::default(),
+        [0.0; 2],
+    );
+    assert!(matches!(error, Err(crate::Error::Refused(_))));
+    assert_eq!(texts(&document), ["Price: 5 € – Цена, Τιμή"]);
+}
+
+fn form(file: &mut Document, content: &str) -> ObjectId {
+    file.add_object(Stream::new(
+        dictionary! {"Type" => "XObject", "Subtype" => "Form",
+        "BBox" => vec![0.into(), 0.into(), 595.into(), 842.into()],
+        "Matrix" => vec![1.into(), 0.into(), 0.into(), 1.into(), 10.into(), 0.into()]},
+        content.as_bytes().to_vec(),
+    ))
+}
+
+#[test]
+fn a_shared_header_changes_only_where_it_is_edited() {
+    let mut document = document(&["/Header Do", "/Header Do"], |file| {
+        let inner = form(file, "BT /F1 12 Tf 72 700 Td (Company) Tj ET");
+        let outer = form(file, "q /Inner Do Q");
+        if let Ok(stream) = file.get_object_mut(outer).and_then(Object::as_stream_mut) {
+            stream.dict.set(
+                "Resources",
+                dictionary! {"XObject" => dictionary! {"Inner" => inner}},
+            );
+        }
+        if let Ok(stream) = file.get_object_mut(inner).and_then(Object::as_stream_mut) {
+            stream.dict.set("Resources", dictionary! {"Font" => dictionary! {
+                "F1" => dictionary! {"Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica"}}});
+        }
+        dictionary! {"XObject" => dictionary! {"Header" => outer}}
+    });
+    assert_eq!(place(&document, "C"), [92.0, 700.0]);
+    replace(&mut document, "Company", "Our Company");
+    assert_eq!(texts(&document), ["Our Company"]);
+    assert_eq!(find(&document, 2, "Company").1.text(), "Company");
+}
+
+#[test]
+fn a_paragraph_wraps_again() {
+    let mut document = page(
+        "BT /F1 12 Tf 14 TL 72 700 Td (The quick brown fox jumps over) Tj T* \
+         (the lazy dog and then goes back) Tj T* (to its burrow for a long exam-) Tj T* \
+         (ination of the day.) Tj ET BT /F1 12 Tf 72 600 Td (Next) Tj ET",
+    );
+    assert_eq!(texts(&document).len(), 2);
+    let next = place(&document, "N");
+    replace(&mut document, "quick", "quick and very clever");
+    let text = &texts(&document)[0];
+    assert_eq!(
+        text.replace('\n', " "),
+        "The quick and very clever brown fox jumps over the lazy dog and then goes back \
+         to its burrow for a long examination of the day."
+    );
+    assert!(text.lines().count() <= 6, "{text}");
+    let (_, block) = find(&document, 1, "quick");
+    let right = block
+        .lines
+        .iter()
+        .map(|line| line.quad[1][0])
+        .fold(0.0, f64::max);
+    assert!(right < 72.0 + 185.0, "{right}");
+    assert_eq!(place(&document, "N"), next);
+    replace(&mut document, " and very clever", "");
+    assert!(texts(&document)[0].lines().count() <= 4);
+}
+
+#[test]
+fn a_line_break_opens_a_new_line_and_words_keep_their_look() {
+    let mut document = page(
+        "BT /F1 12 Tf 14 TL 72 700 Td (One two ) Tj /F2 12 Tf (three) Tj /F1 12 Tf ( four five six) Tj T* \
+         (seven eight nine ten eleven) Tj ET",
+    );
+    replace(&mut document, "two three", "two\nthree");
+    assert_eq!(
+        texts(&document).join("\n").replace('\n', " "),
+        "One two three four five six seven eight nine ten eleven"
+    );
+    let content = PageContent::read(&document, 1).unwrap();
+    let bold: String = content
+        .glyphs
+        .iter()
+        .filter(|glyph| {
+            let font = content.shows[glyph.show].state.font.unwrap();
+            content.fonts[font].name == "Times-Bold"
+        })
+        .filter_map(|glyph| glyph.text.clone())
+        .collect();
+    assert_eq!(bold, "three");
+    let heights: std::collections::BTreeSet<i64> = content
+        .glyphs
+        .iter()
+        .map(|glyph| glyph.origin[1].round() as i64)
+        .collect();
+    assert_eq!(
+        heights.into_iter().rev().collect::<Vec<_>>(),
+        [700, 686, 672]
+    );
+}
+
+#[test]
+fn centered_and_turned_text_keep_their_axis() {
+    let mut document = page(
+        "BT /F1 12 Tf 200 700 Td (A centered title here) Tj 6 -14 Td (with a second line) Tj ET",
+    );
+    let (_, block) = find(&document, 1, "title");
+    assert_eq!(block.alignment, Alignment::Center);
+    let middle = |block: &TextBlock| (block.lines[1].quad[0][0] + block.lines[1].quad[1][0]) / 2.0;
+    let before = middle(&block);
+    replace(&mut document, "second line", "line");
+    let (_, block) = find(&document, 1, "title");
+    assert!((middle(&block) - before).abs() < 1.0);
+
+    let mut document = page("BT /F1 12 Tf 0 1 -1 0 300 200 Tm (Side note) Tj ET");
+    let s = place(&document, "S");
+    replace(&mut document, "note", "remark");
+    assert_eq!(texts(&document), ["Side remark"]);
+    assert_eq!(place(&document, "S"), s);
+    assert_eq!(place(&document, "m")[0], 300.0);
+}
+
+#[test]
+fn doubled_text_is_edited_in_both_copies() {
+    let mut document =
+        page("BT /F1 12 Tf 72 700 Td (Shadow) Tj ET BT /F1 12 Tf 72.4 699.6 Td (Shadow) Tj ET");
+    assert_eq!(texts(&document), ["Shadow"]);
+    replace(&mut document, "Shadow", "Light");
+    assert_eq!(texts(&document), ["Light"]);
+    assert_eq!(shown(&document).len(), 10);
+}
+
+#[test]
+fn replacement_text_and_tags_follow_the_edit() {
+    let mut document = page(
+        "/Span <</MCID 4/ActualText (Old words)>> BDC BT /F1 12 Tf 72 700 Td (Old words) Tj ET EMC",
+    );
+    replace(&mut document, "Old", "New");
+    assert!(!file_contains(&document, b"ActualText"));
+    assert!(file_contains(&document, b"/MCID 4"));
+}
+
+#[test]
+fn what_cannot_be_edited_says_why() {
+    let document =
+        page("BT 3 Tr /F1 12 Tf 72 700 Td (scan) Tj ET BT 7 Tr /F1 12 Tf 72 500 Td (clip) Tj ET");
+    let text = document.page_text(1).unwrap();
+    assert_eq!(text.blocks.len(), 2);
+    for block in &text.blocks {
+        assert!(!block.editable && block.reason.is_some());
+        let refused = document.clone().edit_page_text(&PageTextEdit {
+            page: 1,
+            digest: text.digest,
+            edits: vec![TextEdit {
+                block: block.id,
+                expected: block.text(),
+                ..Default::default()
+            }],
+        });
+        assert!(matches!(refused, Err(crate::Error::Refused(_))));
+    }
+}
+
+#[test]
+fn stale_and_senseless_requests_change_nothing() {
+    let document = page("BT /F1 12 Tf 72 700 Td (Hello) Tj ET");
+    let (text, block) = find(&document, 1, "Hello");
+    let good = PageTextEdit {
+        page: 1,
+        digest: text.digest,
+        edits: vec![TextEdit {
+            block: block.id,
+            expected: "Hello".into(),
+            text: "Bye".into(),
+            ..Default::default()
+        }],
+    };
+    let mut wrong: Vec<PageTextEdit> = vec![good.clone(); 8];
+    wrong[0].digest = [0; 32];
+    wrong[1].page = 2;
+    wrong[2].edits[0].block = 9;
+    wrong[3].edits[0].expected = "Hallo".into();
+    wrong[4].edits[0].text = "a\tb".into();
+    wrong[5].edits[0].offset = [f64::NAN, 0.0];
+    wrong[6].edits[0].style.size = Some(-3.0);
+    wrong[7].edits.push(good.edits[0].clone());
+    for request in &wrong {
+        let mut copy = document.clone();
+        assert!(copy.edit_page_text(request).is_err(), "{request:?}");
+        assert_eq!(texts(&copy), ["Hello"]);
+    }
+    let mut same = good.clone();
+    same.edits[0].text = "Hello".into();
+    assert!(document.clone().edit_page_text(&same).is_err());
+    assert!(document.clone().edit_page_text(&good).is_ok());
+}
+
+#[test]
+fn many_edits_do_not_pile_up() {
+    let mut document = page("BT /F1 12 Tf 72 700 Td (Count 0 of many) Tj ET");
+    for number in 0..30 {
+        replace(
+            &mut document,
+            &format!("Count {number} "),
+            &format!("Count {} ", number + 1),
+        );
+    }
+    assert_eq!(texts(&document), ["Count 30 of many"]);
+    assert!(document.verified_bytes().unwrap().len() < 1_500);
+}
 
 /// Compare every glyph with the renderer. Set `PDF_TEXT_CORPUS` to a list of files.
 #[test]

@@ -25,6 +25,7 @@ pub(super) struct Extent {
     pub down: f64,
     pub size: f64,
     first_word: f64,
+    one_word: bool,
     bold: bool,
     family: usize,
 }
@@ -47,12 +48,14 @@ impl PageContent {
             up
         };
         let (mut bold, mut all) = (0, 0);
+        let mut families = [0usize; 3];
         let mut size: f64 = 0.0;
         for glyph in line.cells.iter().filter_map(|cell| cell.glyph) {
             let glyph = &self.glyphs[glyph];
             let font = self.shows[glyph.show].state.font;
             all += 1;
             bold += usize::from(font.is_some_and(|font| self.fonts[font].bold));
+            families[font.map_or(0, |font| self.fonts[font].family as usize)] += 1;
             size = size.max(length(glyph.above));
         }
         Extent {
@@ -61,11 +64,9 @@ impl PageContent {
             down: -dot(main.origin, up),
             size,
             first_word: end_of(word.wrapping_sub(1)),
+            one_word: word == line.cells.len(),
             bold: bold * 2 > all,
-            family: self.shows[main.show]
-                .state
-                .font
-                .map_or(0, |font| self.fonts[font].family as usize),
+            family: (0..3).max_by_key(|index| families[*index]).unwrap_or(0),
         }
     }
 
@@ -158,6 +159,8 @@ fn continues(members: &[usize], extents: &[Extent], next: usize) -> bool {
     if last.size.min(next.size) < size * 0.9
         || last.bold != next.bold
         || last.family != next.family
+        // A list of numbers or names, not a sentence.
+        || last.one_word && next.one_word
         || !(size * 0.8..size * 2.1).contains(&gap)
     {
         return false;
@@ -197,7 +200,7 @@ fn continues(members: &[usize], extents: &[Extent], next: usize) -> bool {
 }
 
 /// Bullets and numbers begin a new paragraph.
-fn starts_item(text: &str) -> bool {
+pub(super) fn starts_item(text: &str) -> bool {
     let word = text.split(' ').next().unwrap_or("");
     let mut characters = word.chars();
     let Some(first) = characters.next() else {
