@@ -1,13 +1,20 @@
-use crate::{Error, ImageData, MAX_IMAGE_METADATA_BYTES, Result, dimensions};
+use crate::{
+    Error, ImageData, MAX_IMAGE_METADATA_BYTES, Result, dimensions,
+    metadata::{self, Exif, Profile},
+    sample_bytes,
+};
 use std::io::Cursor;
 
 pub(crate) fn decode(bytes: &[u8]) -> Result<ImageData> {
     let mut offset = 8usize;
     let mut size = None;
-    let mut metadata = 0usize;
     let mut ended = false;
     let mut chunks = 0usize;
     let mut srgb_intent = None;
+    let mut density = None;
+    let mut exif = Exif::default();
+    let mut gamma = None;
+    let mut profiled = false;
     while offset < bytes.len() {
         chunks += 1;
         if chunks > 100_000 {
@@ -38,12 +45,6 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<ImageData> {
         }
         let kind = &header[4..8];
         let data = &chunk[4..];
-        if kind != b"IDAT" {
-            metadata = metadata.saturating_add(length);
-            if metadata > MAX_IMAGE_METADATA_BYTES {
-                return Err(Error::Limit("PNG metadata exceeds 1 MiB"));
-            }
-        }
         match kind {
             b"IHDR" => {
                 if chunks != 1 || length != 13 {
@@ -59,22 +60,16 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<ImageData> {
                         .try_into()
                         .map_err(|_| Error::Invalid("PNG height"))?,
                 );
-                if !matches!(data[9], 0 | 2 | 3 | 4 | 6)
-                    || data[8] > 8
-                    || (!matches!(data[9], 0 | 3) && data[8] != 8)
-                    || !matches!(data[8], 1 | 2 | 4 | 8)
-                {
-                    return Err(Error::Unsupported(
-                        "PNG color type/high-bit-depth unsupported",
-                    ));
+                let depths: &[u8] = match data[9] {
+                    0 => &[1, 2, 4, 8, 16],
+                    3 => &[1, 2, 4, 8],
+                    2 | 4 | 6 => &[8, 16],
+                    _ => &[],
+                };
+                if !depths.contains(&data[8]) || data[12] > 1 {
+                    return Err(Error::Invalid("PNG color type or depth is not valid"));
                 }
-                if data[12] != 0 {
-                    return Err(Error::Unsupported(
-                        "interlaced PNG not supported by this tier",
-                    ));
-                }
-                // Expansion may introduce RGB and alpha: reserve the worst supported layout.
-                dimensions(width, height, 4)?;
+                dimensions(width, height)?;
                 size = Some((width, height));
             }
             b"PLTE" => {
@@ -99,6 +94,26 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<ImageData> {
                     _ => return Err(Error::Invalid("PNG sRGB intent outside 0..3")),
                 });
             }
+            b"pHYs" => {
+                if let [a, b, c, d, _, _, _, _, 1] = *data {
+                    density = Some(f64::from(u32::from_be_bytes([a, b, c, d])) * 0.0254);
+                }
+            }
+            b"eXIf" => exif = metadata::exif(data),
+            b"gAMA" => {
+                gamma = data.try_into().ok().map(u32::from_be_bytes);
+            }
+            b"iCCP" => {
+                if length > MAX_IMAGE_METADATA_BYTES {
+                    return Err(Error::Limit("the image color profile exceeds 1 MiB"));
+                }
+                profiled = true;
+            }
+            b"acTL" => {
+                return Err(Error::Unsupported(
+                    "animated PNG images cannot become a page",
+                ));
+            }
             b"IDAT" => {
                 if size.is_none() {
                     return Err(Error::Invalid("PNG IDAT before IHDR"));
@@ -110,11 +125,10 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<ImageData> {
                 }
                 ended = true;
             }
-            _ => {
-                return Err(Error::Unsupported(
-                    "PNG color/orientation/animation/ancillary metadata unsupported",
-                ));
-            }
+            // Lowercase first letter: optional for display. Dates, comments and
+            // other details are left out of the PDF.
+            _ if kind[0].is_ascii_lowercase() => {}
+            _ => return Err(Error::Unsupported("the PNG needs an unknown extension")),
         }
         offset = end;
     }
@@ -122,15 +136,24 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<ImageData> {
         return Err(Error::Invalid("PNG missing IEND"));
     }
     let (width, height) = size.ok_or(Error::Invalid("PNG missing IHDR"))?;
+    // A declared profile decides; otherwise only the common sRGB gamma is safe to assume.
+    if srgb_intent.is_none()
+        && !profiled
+        && gamma.is_some_and(|gamma| gamma != 0 && !(43_000..=48_000).contains(&gamma))
+    {
+        return Err(Error::Unsupported(
+            "the PNG uses an unusual gamma without a color profile",
+        ));
+    }
     let mut options = png::DecodeOptions::default();
     options.set_ignore_adler32(false);
     options.set_ignore_crc(false);
     options.set_skip_ancillary_crc_failures(false);
     let mut decoder = png::Decoder::new_with_options(Cursor::new(bytes), options);
     decoder.set_limits(png::Limits {
-        bytes: 64 * 1024 * 1024,
+        bytes: 512 * 1024 * 1024,
     });
-    decoder.set_transformations(png::Transformations::EXPAND);
+    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
     let mut reader = decoder
         .read_info()
         .map_err(|_| Error::Decode("PNG header"))?;
@@ -140,6 +163,11 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<ImageData> {
             "PNG expansion did not yield 8-bit samples",
         ));
     }
+    let embedded = reader
+        .info()
+        .icc_profile
+        .as_ref()
+        .map(|profile| profile.to_vec());
     let channels = match color {
         png::ColorType::Grayscale => 1,
         png::ColorType::Rgb => 3,
@@ -147,7 +175,7 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<ImageData> {
         png::ColorType::Rgba => 4,
         _ => return Err(Error::Unsupported("PNG expanded color type unsupported")),
     };
-    let expected = dimensions(width, height, channels)?;
+    let expected = sample_bytes(width, height, channels)?;
     if reader.output_buffer_size() != Some(expected) {
         return Err(Error::Invalid("PNG decoded size differs from header"));
     }
@@ -174,6 +202,29 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<ImageData> {
     } else {
         (samples, None)
     };
+    let mut alpha = alpha;
+    let (mut width, mut height) = (width, height);
+    if let Some(orientation) = exif.orientation.filter(|value| *value != 1) {
+        let size = (width as usize, height as usize);
+        let (turned, new_width, new_height) =
+            metadata::upright(&pixels, size, color_channels, orientation);
+        pixels = turned;
+        alpha = alpha.map(|alpha| metadata::upright(&alpha, size, 1, orientation).0);
+        (width, height) = (new_width as u32, new_height as u32);
+    }
+    let profile = match (embedded, srgb_intent) {
+        (_, Some(intent)) => Some(Profile {
+            intent: Some(intent),
+            ..crate::srgb()?
+        }),
+        (Some(bytes), None) => Some(metadata::profile(bytes, color_channels)?),
+        (None, None) if profiled => {
+            return Err(Error::Unsupported(
+                "the image has a damaged or unusual color profile",
+            ));
+        }
+        (None, None) => None,
+    };
     if srgb_intent.is_some() && color_channels == 1 {
         pixels = pixels
             .into_iter()
@@ -193,6 +244,10 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<ImageData> {
         alpha,
         format: "png",
         jpeg_transform: None,
-        srgb_intent,
+        srgb: srgb_intent.is_some(),
+        profile,
+        density: density.or(exif.density),
+        orientation: 1,
+        reencoded: false,
     })
 }

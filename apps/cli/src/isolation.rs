@@ -533,6 +533,7 @@ mod tests {
             password_stdin: false,
             command: Command::ImagesToPdf {
                 inputs: vec![std::path::PathBuf::from("not-read.png"); 20_129],
+                page_size: crate::ImagePage::Fit,
                 output: std::path::PathBuf::from("never-created.pdf"),
                 dry_run: false,
             },

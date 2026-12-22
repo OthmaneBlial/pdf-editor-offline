@@ -413,10 +413,13 @@ enum Command {
         #[arg(long)]
         dry_run: bool,
     },
-    /// Restricted PNG/JPEG pages in caller order; one source pixel equals one PDF point.
+    /// Make a PDF with one page per PNG/JPEG image, in the given order.
     ImagesToPdf {
         #[arg(required=true,num_args=1..)]
         inputs: Vec<PathBuf>,
+        /// Page size: the image's printed size, a sheet, or one point per pixel.
+        #[arg(long, value_enum, default_value_t = ImagePage::Fit)]
+        page_size: ImagePage,
         #[arg(short, long)]
         output: PathBuf,
         #[arg(long)]
@@ -1124,9 +1127,10 @@ fn run(cli: &Cli, password: Option<&str>) -> pdf_core::Result<Value> {
         } => render::render_png(input, output, *page, *scale, *dry_run, password),
         Command::ImagesToPdf {
             inputs,
+            page_size,
             output,
             dry_run,
-        } => images_to_pdf(inputs, output, *dry_run),
+        } => images_to_pdf(inputs, *page_size, output, *dry_run),
         Command::Rotate {
             input,
             pages,
@@ -1373,7 +1377,35 @@ fn read_redaction_targets(path: &PathBuf) -> pdf_core::Result<pdf_core::TextReda
     Ok(request)
 }
 
-fn images_to_pdf(inputs: &[PathBuf], output: &PathBuf, dry_run: bool) -> pdf_core::Result<Value> {
+#[derive(Clone, Copy, Debug, PartialEq, clap::ValueEnum)]
+enum ImagePage {
+    /// Printed size of the image, no wider than an A4 sheet.
+    Fit,
+    /// Centered on an A4 sheet.
+    A4,
+    /// Centered on a US Letter sheet.
+    Letter,
+    /// One pixel is one point.
+    Pixels,
+}
+
+impl From<ImagePage> for pdf_convert::PageSize {
+    fn from(size: ImagePage) -> Self {
+        match size {
+            ImagePage::Fit => Self::Fit,
+            ImagePage::A4 => Self::A4,
+            ImagePage::Letter => Self::Letter,
+            ImagePage::Pixels => Self::Pixels,
+        }
+    }
+}
+
+fn images_to_pdf(
+    inputs: &[PathBuf],
+    page_size: ImagePage,
+    output: &PathBuf,
+    dry_run: bool,
+) -> pdf_core::Result<Value> {
     if inputs.is_empty() {
         return Err(Error::Refused("select at least one image"));
     }
@@ -1418,12 +1450,13 @@ fn images_to_pdf(inputs: &[PathBuf], output: &PathBuf, dry_run: bool) -> pdf_cor
         images.push(bytes);
     }
     let slices = images.iter().map(Vec::as_slice).collect::<Vec<_>>();
-    let conversion = pdf_convert::images_to_pdf(&slices).map_err(image_error)?;
+    let conversion =
+        pdf_convert::images_to_pages(&slices, page_size.into()).map_err(image_error)?;
     if !dry_run {
         conversion.document.save_new(output)?;
     }
     Ok(
-        json!({"operation":"images-to-pdf","inputs":inputs.iter().map(|path| json_path(path)).collect::<Vec<_>>(),"input_bytes":input_bytes,"pages":conversion.pages,"page_count":conversion.document.page_count(),"sizing":"one_source_pixel_equals_one_pdf_point","scope":"restricted_png_jpeg_color_metadata_orientation_tier","output":json_path(output),"dry_run":dry_run,"metadata_sanitized":false}),
+        json!({"operation":"images-to-pdf","inputs":inputs.iter().map(|path| json_path(path)).collect::<Vec<_>>(),"input_bytes":input_bytes,"pages":conversion.pages,"page_count":conversion.document.page_count(),"page_size":pdf_convert::PageSize::from(page_size),"scope":"png_jpeg_gray_rgb","output":json_path(output),"dry_run":dry_run,"metadata_sanitized":false}),
     )
 }
 

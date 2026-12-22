@@ -650,6 +650,7 @@ fn images_use_exact_bounded_slices_and_reply_with_a_real_verified_pdf() {
     let converted = run(
         Operation::Images {
             lengths: vec![RED_PNG.len(), RED_PNG.len()],
+            size: pdf_convert::PageSize::Pixels,
         },
         &payload,
     );

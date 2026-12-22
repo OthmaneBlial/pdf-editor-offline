@@ -341,25 +341,14 @@ fn metadata_and_dimension_limits_precede_decoder_allocation() {
         images_to_pdf(&[&oversized_jpeg]),
         Err(Error::Limit(_))
     ));
-    let valid_jpeg = jpeg();
-    let metadata = vec![0; 65530];
-    let mut oversized = valid_jpeg;
-    for _ in 0..17 {
-        oversized = app1(&oversized, 0xFE, &metadata);
+    let mut part = b"ICC_PROFILE\0\x01\x11".to_vec();
+    part.resize(65_530, 0);
+    let mut oversized = jpeg();
+    for index in 1..=17 {
+        part[12] = index;
+        oversized = app1(&oversized, 0xE2, &part);
     }
     assert!(matches!(images_to_pdf(&[&oversized]), Err(Error::Limit(_))));
-    let mut header = valid[16..29].to_vec();
-    header[12] = 1;
-    let interlaced = [
-        &valid[..8],
-        chunk(b"IHDR", &header).as_slice(),
-        &valid[33..],
-    ]
-    .concat();
-    assert!(matches!(
-        images_to_pdf(&[&interlaced]),
-        Err(Error::Unsupported(_))
-    ));
 }
 fn insert_png(bytes: &[u8], kind: &[u8; 4], data: &[u8]) -> Vec<u8> {
     [&bytes[..33], chunk(kind, data).as_slice(), &bytes[33..]].concat()
@@ -397,7 +386,7 @@ fn corrupt_bombs_unsupported_color_orientation_and_late_failures_never_return_pa
         Err(Error::Decode(_))
     ));
     let mut header = valid[16..29].to_vec();
-    header[..4].copy_from_slice(&9000u32.to_be_bytes());
+    header[..4].copy_from_slice(&20_000u32.to_be_bytes());
     let bomb = [
         &valid[..8],
         chunk(b"IHDR", &header).as_slice(),
@@ -405,44 +394,19 @@ fn corrupt_bombs_unsupported_color_orientation_and_late_failures_never_return_pa
     ]
     .concat();
     assert!(matches!(images_to_pdf(&[&bomb]), Err(Error::Limit(_))));
-    let mut header = valid[16..29].to_vec();
-    header[8] = 16;
-    let depth = [
-        &valid[..8],
-        chunk(b"IHDR", &header).as_slice(),
-        &valid[33..],
-    ]
-    .concat();
-    assert!(matches!(
-        images_to_pdf(&[&depth]),
-        Err(Error::Unsupported(_))
-    ));
     for (kind, data) in [
         (b"iCCP", b"profile\0\0fake-compressed-bomb".as_slice()),
-        (b"gAMA", b"\0\0\xB1\x8F"),
-        (b"eXIf", b"orientation6"),
+        (b"gAMA", b"\0\x01\x86\xA0"),
         (b"acTL", b"\0\0\0\x02\0\0\0\0"),
     ] {
         let unsupported = insert_png(&valid, kind, data);
-        assert!(matches!(
-            images_to_pdf(&[&unsupported]),
-            Err(Error::Unsupported(_))
-        ));
+        assert!(images_to_pdf(&[&unsupported]).is_err());
     }
     let jpeg = jpeg();
-    let rotated = app1(
-        &jpeg,
-        0xE1,
-        b"Exif\0\0II*\0\x08\0\0\0\x01\0\x12\x01\x03\0\x01\0\0\0\x06\0\0\0\0\0\0\0",
-    );
-    assert!(matches!(
-        images_to_pdf(&[&rotated]),
-        Err(Error::Unsupported(_))
-    ));
     let icc = app1(&jpeg, 0xE2, b"ICC_PROFILE\0\x01\x01profile");
     assert!(matches!(images_to_pdf(&[&icc]), Err(Error::Unsupported(_))));
     assert!(images_to_pdf(&[&jpeg[..jpeg.len() - 2]]).is_err());
-    assert!(images_to_pdf(&[&valid, &rotated]).is_err());
+    assert!(images_to_pdf(&[&valid, &icc]).is_err());
     assert_eq!(valid, original);
     let conversion = images_to_pdf(&[&valid]).unwrap();
     let directory = tempfile::tempdir().unwrap();
@@ -620,4 +584,115 @@ fn independent_readers_verify_geometry_pixels_soft_masks_and_original_jpeg_data(
             }
         );
     }
+}
+
+const TURNED: &[u8] = b"Exif\0\0II*\0\x08\0\0\0\x01\0\x12\x01\x03\0\x01\0\0\0\x06\0\0\0\0\0\0\0";
+
+/// Color of a rendered point, given as fractions of the page.
+fn at(document: &pdf_core::PdfDocument, x: f32, y: f32) -> [u8; 3] {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("page.pdf");
+    document.save_new(&path).unwrap();
+    let page = pdf_render::render_page(&std::fs::read(path).unwrap(), 0, 1.0).unwrap();
+    let column = (page.width as f32 * x) as usize;
+    let row = (page.height as f32 * y) as usize;
+    let start = (row * page.width as usize + column) * 4;
+    page.rgba[start..start + 3].try_into().unwrap()
+}
+
+#[test]
+fn turned_photos_are_shown_upright_without_their_metadata() {
+    let plain = jpeg();
+    let photo = app1(
+        &app1(&plain, 0xE1, TURNED),
+        0xE1,
+        b"http://ns.adobe.com/xap/1.0/\0<gps>48.85</gps>",
+    );
+    let mut photo = app1(&photo, 0xFE, b"shot at home");
+    photo.extend_from_slice(b"second picture of a phone");
+    let conversion = images_to_pdf(&[&photo]).unwrap();
+    // Red was on top: turned clockwise it is on the right.
+    let right = at(&conversion.document, 0.75, 0.5);
+    let left = at(&conversion.document, 0.25, 0.5);
+    assert!(right[0] > 240 && right[2] < 15, "{right:?}");
+    assert!(left[2] > 240 && left[0] < 15, "{left:?}");
+    assert_eq!(conversion.pages[0].encoding, "original_dct");
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("photo.pdf");
+    conversion.document.save_new(&path).unwrap();
+    let raw = Document::load(&path).unwrap();
+    assert_eq!(image_streams(&raw)[0].1.content, plain);
+}
+
+#[test]
+fn ordinary_png_details_are_ignored_and_interlaced_or_deep_files_open() {
+    let valid = png(png::ColorType::Rgb, &[200; 24], None, None, false);
+    let detailed = insert_png(&valid, b"tEXt", b"Software\0camera");
+    let detailed = insert_png(&detailed, b"gAMA", &45_455u32.to_be_bytes());
+    let detailed = insert_png(&detailed, b"tIME", &[7, 230, 1, 1, 1, 1, 1]);
+    let first = images_to_pdf(&[&valid]).unwrap();
+    let second = images_to_pdf(&[&detailed]).unwrap();
+    assert_eq!(first.pages, second.pages);
+    assert_eq!(at(&second.document, 0.5, 0.5), [200; 3]);
+
+    let mut deep = Vec::new();
+    let mut encoder = png::Encoder::new(&mut deep, 2, 1);
+    encoder.set_color(png::ColorType::Rgb);
+    encoder.set_depth(png::BitDepth::Sixteen);
+    let mut writer = encoder.write_header().unwrap();
+    writer
+        .write_image_data(&[128, 9, 64, 9, 32, 9, 128, 9, 64, 9, 32, 9])
+        .unwrap();
+    writer.finish().unwrap();
+    let conversion = images_to_pdf(&[&deep]).unwrap();
+    assert_eq!(at(&conversion.document, 0.5, 0.5), [128, 64, 32]);
+}
+
+#[test]
+fn camera_profiles_stay_with_the_picture() {
+    let profile = moxcms::ColorProfile::new_display_p3().encode().unwrap();
+    let mut part = b"ICC_PROFILE\0\x01\x01".to_vec();
+    part.extend_from_slice(&profile);
+    let photo = app1(&jpeg(), 0xE2, &part);
+    let conversion = images_to_pdf(&[&photo, &photo]).unwrap();
+    assert_eq!(conversion.pages[0].color_space, "ICCBased");
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("p3.pdf");
+    conversion.document.save_new(&path).unwrap();
+    let raw = Document::load(&path).unwrap();
+    let kept = raw
+        .objects
+        .values()
+        .filter_map(|object| object.as_stream().ok())
+        .filter(|stream| stream.dict.has(b"N"))
+        .collect::<Vec<_>>();
+    assert_eq!(kept.len(), 1, "both pages share one profile");
+    assert_eq!(kept[0].content, profile);
+}
+
+#[test]
+fn page_sizes_fit_paper_and_center_the_picture() {
+    use pdf_convert::{PageSize, images_to_pages};
+    let mut wide = Vec::new();
+    let mut encoder = png::Encoder::new(&mut wide, 4000, 3000);
+    encoder.set_color(png::ColorType::Grayscale);
+    let mut writer = encoder.write_header().unwrap();
+    writer.write_image_data(&vec![90; 12_000_000]).unwrap();
+    writer.finish().unwrap();
+    let page = |image: &[u8], size| {
+        let conversion = images_to_pages(&[image], size).unwrap();
+        conversion.document.info().unwrap().pages[0].media_box
+    };
+    assert_eq!(page(&wide, PageSize::Fit), [0.0, 0.0, 842.0, 631.5]);
+    assert_eq!(page(&wide, PageSize::A4), [0.0, 0.0, 842.0, 595.0]);
+    assert_eq!(page(&wide, PageSize::Letter), [0.0, 0.0, 792.0, 612.0]);
+    assert_eq!(page(&wide, PageSize::Pixels), [0.0, 0.0, 4000.0, 3000.0]);
+    let small = png(png::ColorType::Rgb, &[200; 24], None, None, false);
+    let mut density = 11_811u32.to_be_bytes().to_vec();
+    density.extend_from_slice(&11_811u32.to_be_bytes());
+    density.push(1);
+    let _ = page(&insert_png(&small, b"pHYs", &density), PageSize::Fit);
+    let conversion = images_to_pages(&[&wide], PageSize::A4).unwrap();
+    assert_eq!(at(&conversion.document, 0.01, 0.5), [255; 3]);
+    assert_eq!(at(&conversion.document, 0.5, 0.5), [90; 3]);
 }

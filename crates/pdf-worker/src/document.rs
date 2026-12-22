@@ -1,5 +1,6 @@
 //! Typed, path-free document operations executed by the resource-limited child.
 use crate::{PayloadKind, Reply, Request};
+pub use pdf_convert::PageSize as ImagePageSize;
 use pdf_core::{DocumentInfo, DocumentMetadata, PageInfo, PdfDocument};
 use serde::{Deserialize, Serialize};
 
@@ -96,6 +97,8 @@ pub enum Operation {
     },
     Images {
         lengths: Vec<usize>,
+        #[serde(default)]
+        size: ImagePageSize,
     },
     Merge {
         lengths: Vec<usize>,
@@ -580,8 +583,8 @@ fn execute(request: Request) -> Result<Reply, String> {
         }
         return read_reply(&document, read.clone(), None);
     }
-    if let Operation::Images { lengths } = operation {
-        return images(&request.payload, &lengths);
+    if let Operation::Images { lengths, size } = operation {
+        return images(&request.payload, &lengths, size);
     }
     if let Operation::Merge { lengths } = operation {
         return merge(&request.payload, &lengths);
@@ -1462,7 +1465,7 @@ fn merge(payload: &[u8], lengths: &[usize]) -> Result<Reply, String> {
     document_reply(merged, Some(0))
 }
 
-fn images(payload: &[u8], lengths: &[usize]) -> Result<Reply, String> {
+fn images(payload: &[u8], lengths: &[usize], size: ImagePageSize) -> Result<Reply, String> {
     if lengths.is_empty() || lengths.len() > pdf_core::MAX_PAGES {
         return Err("Select 1–20,000 image pages".into());
     }
@@ -1482,7 +1485,8 @@ fn images(payload: &[u8], lengths: &[usize]) -> Result<Reply, String> {
     if position != payload.len() {
         return Err("Image payload contains unclaimed bytes".into());
     }
-    let converted = pdf_convert::images_to_pdf(&sources).map_err(|error| error.to_string())?;
+    let converted =
+        pdf_convert::images_to_pages(&sources, size).map_err(|error| error.to_string())?;
     document_reply(converted.document, Some(0))
 }
 

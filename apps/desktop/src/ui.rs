@@ -1710,6 +1710,86 @@ mod tests {
         assert!(!app.thumbnail_is_current(first));
     }
 
+    /// Drawing for ever drains batteries: with nothing happening, every tool must rest.
+    #[test]
+    fn the_window_rests_when_nothing_happens() {
+        for action in [
+            None,
+            Some(Action::TextOverlay),
+            Some(Action::VectorOverlay),
+            Some(Action::ImageOverlay),
+            Some(Action::Notes),
+            Some(Action::NumberPages),
+            Some(Action::Merge),
+            Some(Action::Split),
+            Some(Action::InsertBlank),
+            Some(Action::Crop),
+            Some(Action::DuplicatePages),
+            Some(Action::Sanitize),
+        ] {
+            let creation = eframe::CreationContext::_new_kittest(egui::Context::default());
+            crate::fonts::configure(&creation.egui_ctx);
+            let mut app = EditorApp::new(&creation);
+            app.tabs.push(Tab::new(
+                1,
+                "resting.pdf".into(),
+                DocumentStatus {
+                    info: DocumentInfo {
+                        version: "1.7".into(),
+                        page_count: 3,
+                        object_count: 5,
+                        encrypted: false,
+                        signature_fields: 0,
+                        pages: (1..=3)
+                            .map(|number| pdf_core::PageInfo {
+                                number,
+                                media_box: [0.0, 0.0, 612.0, 792.0],
+                                crop_box: [0.0, 0.0, 612.0, 792.0],
+                                rotation: 0,
+                            })
+                            .collect(),
+                    },
+                    revision: 0,
+                    dirty: false,
+                    can_undo: false,
+                    can_redo: false,
+                },
+            ));
+            app.active = Some(1);
+            if let Some(action) = action {
+                app.perform(action, &creation.egui_ctx);
+            }
+            // Requests sent to the worker are not answered here.
+            app.busy = false;
+            let mut frame = eframe::Frame::_new_kittest();
+            let mut rests = false;
+            // A blinking text cursor may wake the window twice a second.
+            for step in 0..240 {
+                let mut output = creation.egui_ctx.run_ui(
+                    egui::RawInput {
+                        time: Some(f64::from(step) / 20.0),
+                        screen_rect: Some(egui::Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            egui::vec2(1400.0, 900.0),
+                        )),
+                        ..Default::default()
+                    },
+                    |ui| eframe::App::ui(&mut app, ui, &mut frame),
+                );
+                output.textures_delta.clear();
+                rests = (step >= 216 && rests)
+                    || output.viewport_output.values().all(|viewport| {
+                        viewport.repaint_delay > std::time::Duration::from_millis(400)
+                    });
+            }
+            assert!(
+                rests,
+                "{action:?} keeps drawing: {:?}",
+                creation.egui_ctx.repaint_causes()
+            );
+        }
+    }
+
     #[test]
     fn search_action_focuses_the_real_query_and_keeps_it_for_typing() {
         let context = eframe::CreationContext::_new_kittest(egui::Context::default());

@@ -44,7 +44,7 @@ impl Dialog {
     fn ratio(&self) -> Option<f64> {
         let [width, height] = self.preview.as_ref()?.size();
         let ratio = width as f64 / height as f64;
-        Some(if self.request.rotation % 180 == 0 {
+        Some(if self.request.rotation.is_multiple_of(180) {
             ratio
         } else {
             1.0 / ratio

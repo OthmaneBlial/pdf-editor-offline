@@ -716,7 +716,7 @@ impl WorkingDocument {
                 || preflight > pdf_core::MAX_INPUT_BYTES as u64
             {
                 return Err(format!(
-                    "{}: Image inputs allow 32 MiB per file and 128 MiB total.",
+                    "{}: Pictures can be up to 32 MiB each and 128 MiB together.",
                     path.display()
                 ));
             }
@@ -727,14 +727,20 @@ impl WorkingDocument {
             let bound = pdf_core::MAX_STREAM_BYTES.min(pdf_core::MAX_INPUT_BYTES - bytes.len());
             let image = pdf_core::read_input_bytes(path, bound).map_err(|error| {
                 format!(
-                    "{}: {error}. Image inputs allow 32 MiB per file and 128 MiB total.",
+                    "{}: {error}. Pictures can be up to 32 MiB each and 128 MiB together.",
                     path.display()
                 )
             })?;
             lengths.push(image.len());
             bytes.extend_from_slice(&image);
         }
-        let (result, reply) = execute(Operation::Images { lengths }, &bytes).map_err(|error| format!("{error}. Images to PDF supports PNG/JPEG; unsupported orientation or color metadata must be resolved before importing."))?;
+        let (result, reply) = execute(
+            Operation::Images {
+                lengths,
+                size: pdf_worker::document::ImagePageSize::Fit,
+            },
+            &bytes,
+        )?;
         let DocumentResult::Document {
             info,
             selected_page: _,

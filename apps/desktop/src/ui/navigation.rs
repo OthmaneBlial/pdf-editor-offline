@@ -302,7 +302,14 @@ impl EditorApp {
                             activate = Some(tab.id);
                         }
                         if selected {
-                            response.scroll_to_me(None);
+                            // Only when it changes: a request in every frame would keep
+                            // the window drawing for ever.
+                            let id = egui::Id::new("shown-document-tab");
+                            let shown = (tab.id, self.tabs.len(), width.to_bits());
+                            if ui.data(|data| data.get_temp(id)) != Some(shown) {
+                                ui.data_mut(|data| data.insert_temp(id, shown));
+                                response.scroll_to_me(None);
+                            }
                         } else {
                             response.on_hover_text(format!(
                                 "{}{}",

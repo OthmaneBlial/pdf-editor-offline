@@ -12,6 +12,7 @@ repository.workspace = true
 pdf-core = { path = "../pdf-core" }
 lopdf.workspace = true
 serde.workspace = true
+image = { version = "=0.25.10", default-features = false, features = ["jpeg"] }
 thiserror.workspace = true
 png = "=0.18.1"
 crc32fast = "=1.5.2"
@@ -21,7 +22,6 @@ moxcms = { version = "=0.8.1", default-features = false }
 
 [dev-dependencies]
 pdf-render = { path = "../pdf-render" }
-image = { version = "=0.25.10", default-features = false, features = ["jpeg"] }
 tempfile.workspace = true
 serde_json.workspace = true
 

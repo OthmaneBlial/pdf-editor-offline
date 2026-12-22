@@ -39,6 +39,10 @@ use std::path::Path;
 
 pub const MAX_INPUT_BYTES: usize = 128 * 1024 * 1024;
 pub const MAX_STREAM_BYTES: usize = 32 * 1024 * 1024;
+/// Longest side of an image added to a document.
+pub const MAX_IMAGE_DIMENSION: u32 = 16_384;
+/// Pixels of an image added to a document.
+pub const MAX_IMAGE_PIXELS: usize = 64 * 1024 * 1024;
 pub const MAX_PAGES: usize = 20_000;
 pub const MAX_OBJECTS: usize = 1_000_000;
 

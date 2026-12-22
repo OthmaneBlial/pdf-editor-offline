@@ -51,7 +51,7 @@ fn jpeg() -> Vec<u8> {
 fn convert(inputs: &[&Path], output: &Path, dry_run: bool) -> Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_pdf-editor-offline"));
     command
-        .arg("images-to-pdf")
+        .args(["images-to-pdf", "--page-size", "pixels"])
         .args(inputs)
         .arg("-o")
         .arg(output)
@@ -191,9 +191,11 @@ fn unsupported_decode_io_and_nonregular_inputs_have_typed_errors() {
     error(&convert(&[&input], &output, false), 4, "refused");
     std::fs::write(&input, b"\x89PNG\r\n\x1a\n").unwrap();
     error(&convert(&[&input], &output, true), 1, "document");
-    let mut exif = jpeg();
-    exif.splice(2..2, [0xff, 0xe1, 0, 8, b'E', b'x', b'i', b'f', 0, 0]);
-    std::fs::write(&input, &exif).unwrap();
+    let mut print = jpeg();
+    let mut adobe = vec![0xff, 0xee, 0, 14];
+    adobe.extend(b"Adobe\0\x64\0\0\0\0\x02");
+    print.splice(2..2, adobe);
+    std::fs::write(&input, &print).unwrap();
     error(&convert(&[&input], &output, false), 4, "refused");
     error(
         &convert(&[&dir.path().join("missing")], &output, false),
@@ -249,7 +251,7 @@ fn limits_preflight_all_files_before_decoding_and_reject_large_dimensions() {
         5,
         "resource_limit",
     );
-    std::fs::write(&oversized, png(8193, 1, &vec![0; 8193 * 4])).unwrap();
+    std::fs::write(&oversized, png(16_385, 1, &vec![0; 16_385 * 4])).unwrap();
     error(&convert(&[&oversized], &output, false), 5, "resource_limit");
     assert!(!output.exists());
 }
