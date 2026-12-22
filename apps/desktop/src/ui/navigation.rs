@@ -423,7 +423,7 @@ impl EditorApp {
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
-                let save = crate::style::primary("Save As…", dark).min_size(egui::vec2(0.0, 30.0));
+                let save = crate::style::primary("Save as…", dark).min_size(egui::vec2(0.0, 30.0));
                 if ui
                     .add_enabled(free && self.available(Action::Save), save)
                     .on_hover_text("Save a checked copy. The original file is never overwritten.")

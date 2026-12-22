@@ -110,10 +110,7 @@ impl EditorApp {
             revision: d.revision,
             request,
         };
-        if self.send(
-            command,
-            "Creating and verifying a separate redacted copy locally…",
-        ) {
+        if self.send(command, "Redacting the text and checking the result…") {
             if let Some(d) = self.redaction_dialog.as_mut() {
                 d.expected_id = Some(self.next_id);
                 d.error = None;
@@ -158,10 +155,9 @@ impl EditorApp {
                 d.confirmed = false;
                 d.report = Some(report);
             }
-            self.message="Verified redacted copy created in a new unsaved tab. Original tabs, files, history and recovery copies remain.".into();
+            self.message = "The redacted copy is in a new tab. Save it to keep it.".into();
         } else {
-            self.message =
-                "Unexpected or stale redaction result ignored; existing tabs retained.".into();
+            self.message = "The text could not be redacted. Your documents are unchanged.".into();
             if let Some(d) = self
                 .redaction_dialog
                 .as_mut()
@@ -221,7 +217,7 @@ impl EditorApp {
                         egui::TextEdit::multiline(&mut d.targets)
                             .id(egui::Id::new("redaction-targets"))
                             .desired_rows(5)
-                            .desired_width(f32::INFINITY),
+                            .desired_width(f32::INFINITY).margin(crate::style::FIELD),
                     )
                 });
                 if d.targets.len() > 65536 {

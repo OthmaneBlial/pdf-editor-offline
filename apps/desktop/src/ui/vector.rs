@@ -228,7 +228,7 @@ impl EditorApp {
                 id: key.tab,
                 edit: Edit::VectorOverlay { key, overlay },
             },
-            "Adding vector artwork locally…",
+            "Adding the drawing…",
         ) {
             return false;
         }
@@ -433,7 +433,11 @@ impl EditorApp {
                 }
                 d.error = Some("Drawing cancelled because the page view changed.".into());
             }
-            let response=ui.interact(image,egui::Id::new(("vector-drawing",id,d.key.generation)),egui::Sense::click_and_drag()).on_hover_text("Drag to create a new shape. Focus the canvas and use arrows to move the draft; Shift moves 10 PDF units, Alt moves 0.1.");
+            let response = ui.interact(
+                image,
+                egui::Id::new(("vector-drawing", id, d.key.generation)),
+                egui::Sense::click_and_drag(),
+            );
             response.widget_info(|| {
                 egui::WidgetInfo::labeled(
                     egui::WidgetType::Other,
@@ -1424,7 +1428,7 @@ mod tests {
             frame(app, vec![pointer(pos, false)]);
         };
         click(&mut app, "Sign");
-        click(&mut app, "Draw visual signature…");
+        click(&mut app, "Draw a signature…");
         assert!(app.vector_dialog.as_ref().unwrap().visual_signature);
         app.vector_dialog
             .as_mut()

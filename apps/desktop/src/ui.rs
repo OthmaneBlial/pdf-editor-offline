@@ -42,7 +42,7 @@ enum CloseTarget {
     Exit,
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum Action {
     Open,
     Images,
@@ -135,6 +135,8 @@ pub struct EditorApp {
     settings: crate::settings::Settings,
     settings_file: Option<std::path::PathBuf>,
     open_queue: std::collections::VecDeque<std::path::PathBuf>,
+    /// Tool to open once the document chosen for it is ready, with further files.
+    task: Option<(u64, Action, Vec<std::path::PathBuf>)>,
     shortcuts_open: bool,
     notice: Option<home::Notice>,
     last_message: String,
@@ -207,6 +209,7 @@ impl EditorApp {
             settings,
             settings_file,
             open_queue: Default::default(),
+            task: None,
             shortcuts_open: false,
             notice: None,
             last_message: START_MESSAGE.into(),
@@ -366,12 +369,11 @@ impl EditorApp {
                         self.tabs.push(tab);
                         self.active = Some(id);
                         self.pages_dialog = None;
-                        self.message =
-                            "Pages extracted into a new unsaved PDF. Source document preserved."
-                                .into();
+                        self.message = "The pages are in a new tab. Save it to keep it.".into();
                     } else {
                         self.message =
-                            "Unexpected extraction result ignored. Existing PDFs retained.".into();
+                            "The pages could not be extracted. Your documents are unchanged."
+                                .into();
                     }
                 }
                 Event::Loaded { id, path, status } => {
@@ -510,9 +512,9 @@ impl EditorApp {
                         tab.error = None;
                     }
                     self.message = if save_cancelled {
-                        "Recorded save attempt cancelled. Destination files preserved."
+                        "Save given up. The document keeps its unsaved changes."
                     } else {
-                        "Edit applied. Save As creates a new PDF."
+                        "Change applied."
                     }
                     .into();
                 }
@@ -525,8 +527,7 @@ impl EditorApp {
                     }
                     self.settings.remember(&path);
                     self.save_settings();
-                    self.message =
-                        "Saved and reopened successfully. Original file preserved.".into();
+                    self.message = "Saved, and read back without errors.".into();
                     if self.close_after_save.take() == Some(id) {
                         self.close_target = None;
                         self.send(Command::Close(id), "Closing saved PDF…");
@@ -661,7 +662,7 @@ impl EditorApp {
                     if self.active == Some(id) {
                         self.active = self.tabs.last().map(|tab| tab.id);
                     }
-                    self.message = "PDF closed.".into();
+                    self.message = "".into();
                 }
                 Event::Error { id, task, message } => {
                     if task.is_none()
@@ -1025,18 +1026,17 @@ impl EditorApp {
             return false;
         }
         if paths.len() > pdf_core::MAX_PAGES {
-            self.message = "Select at most 20,000 image pages.".into();
+            self.message = "Choose at most 20,000 images.".into();
             return false;
         }
         let id = self.next_id;
         let Some(next) = id.checked_add(1) else {
-            self.message =
-                "Document identifier limit reached. Restart after saving your work.".into();
+            self.message = "Save your work and restart the app to open more documents.".into();
             return false;
         };
         if self.send(
             Command::Images { id, paths },
-            "Converting PNG/JPEG images locally…",
+            "Making a PDF from the images…",
         ) {
             self.next_id = next;
             true
@@ -1063,7 +1063,7 @@ impl EditorApp {
             dialog = dialog.set_directory(parent);
         }
         if let Some(path) = dialog.save_file()
-            && self.send(Command::Save { id, path }, "Saving and verifying new PDF…")
+            && self.send(Command::Save { id, path }, "Saving and checking the file…")
             && close_after
         {
             self.close_after_save = Some(id);
@@ -1077,6 +1077,33 @@ impl EditorApp {
             || self.image_dialog.is_some()
             || self.content_dialog.is_some()
     }
+    /// Escape leaves a tool that holds no draft and is not at work.
+    fn can_leave_tool(&self, context: &egui::Context) -> bool {
+        self.tool_open()
+            && !self.busy
+            && !self.active.is_some_and(|id| self.has_tab_draft(id))
+            && !self.palette_open
+            && !egui::Popup::is_any_open(context)
+            && context.input(|input| input.key_pressed(egui::Key::Escape))
+    }
+
+    fn leave_tool(&mut self) {
+        self.organizer_dialog = None;
+        self.metadata_dialog = None;
+        self.notes_dialog = None;
+        self.numbering_dialog = None;
+        self.content_dialog = None;
+        self.forms_dialog = None;
+        self.pages_dialog = None;
+        self.sanitize_dialog = None;
+        self.redaction_dialog = None;
+        self.merge_dialog = None;
+        self.split_dialog = None;
+        self.overlay_dialog = None;
+        self.vector_dialog = None;
+        self.image_dialog = None;
+    }
+
     fn has_tab_draft(&self, id: u64) -> bool {
         self.numbering_dialog
             .as_ref()
@@ -1253,7 +1280,7 @@ impl EditorApp {
                             id: tab.id,
                             edit: Edit::Rotate(tab.page as u32 + 1, degrees),
                         },
-                        "Rotating current page…",
+                        "Rotating the page…",
                     );
                 }
             }
@@ -1305,7 +1332,7 @@ impl EditorApp {
                             id: tab.id,
                             edit: Edit::Undo,
                         },
-                        "Undoing edit…",
+                        "Undoing…",
                     );
                 }
             }
@@ -1316,7 +1343,7 @@ impl EditorApp {
                             id: tab.id,
                             edit: Edit::Redo,
                         },
-                        "Redoing edit…",
+                        "Redoing…",
                     );
                 }
             }
@@ -1387,11 +1414,20 @@ impl eframe::App for EditorApp {
         {
             self.request_exit(&context);
         }
-        ui.add_enabled_ui(!blocked && !self.palette_open, |ui| self.workstation(ui));
+        let leave_tool = !blocked && self.can_leave_tool(&context);
+        ui.scope(|ui| {
+            if blocked || self.palette_open || self.shortcuts_open {
+                // The dimmed backdrop already sets the page back; fading it too would hide it.
+                ui.visuals_mut().disabled_alpha = 1.0;
+                ui.disable();
+            }
+            self.workstation(ui);
+        });
         self.command_palette(&context);
         self.shortcuts_window(&context);
         self.dropped_files(&context);
         self.open_queued();
+        self.continue_task(&context);
         self.notices(&context);
         self.close_dialog(&context);
         self.organizer_dialog_ui(&context);
@@ -1411,6 +1447,9 @@ impl eframe::App for EditorApp {
         self.notes_dialog_ui(&context);
         self.merge_dialog(&context);
         self.password_dialog_ui(&context);
+        if leave_tool {
+            self.leave_tool();
+        }
     }
 }
 

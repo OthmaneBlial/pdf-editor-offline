@@ -130,9 +130,9 @@ impl EditorApp {
         if !self.send(
             command,
             match mode {
-                Mode::Extract => "Extracting selected pages into a new PDF…",
-                Mode::Delete => "Deleting selected pages…",
-                Mode::Duplicate => "Duplicating selected pages…",
+                Mode::Extract => "Extracting the pages…",
+                Mode::Delete => "Deleting the pages…",
+                Mode::Duplicate => "Duplicating the pages…",
             },
         ) {
             return false;
@@ -172,7 +172,7 @@ impl EditorApp {
                     !dialog.submitting,
                     egui::TextEdit::singleline(&mut dialog.text)
                         .char_limit(4096)
-                        .desired_width(f32::INFINITY),
+                        .desired_width(f32::INFINITY).margin(crate::style::FIELD),
                 );
                 if std::mem::take(&mut dialog.focus) {
                     entry.request_focus();
@@ -188,7 +188,7 @@ impl EditorApp {
                     let (selected, count) = (pages.len(), dialog.count);
                     ui.label(match dialog.mode {
                         Mode::Extract => format!("{selected} of {count} pages, copied to a new tab."),
-                        Mode::Delete => format!("Removes {selected} of {count} pages. {} remain.", count - selected),
+                        Mode::Delete => format!("Removes {selected} of {count} pages and keeps {}.", count - selected),
                         Mode::Duplicate => format!("Copies {selected} pages, each right after its original. {} pages in total.", count + selected),
                     });
                 }

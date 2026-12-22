@@ -251,7 +251,7 @@ impl EditorApp {
             target_face: None,
             font_file: None,
         });
-        self.send(Command::ContentText(key), "Inspecting existing page text…");
+        self.send(Command::ContentText(key), "Reading the text of this page…");
     }
     fn content_current(&self, key: ContentTextKey) -> bool {
         self.selected().is_some_and(|tab| {
@@ -301,10 +301,8 @@ impl EditorApp {
             generation: self.content_generation,
             ..dialog.key
         };
-        if self.send(
-            Command::ContentText(key),
-            "Inspecting another batch of existing runs…",
-        ) && let Some(dialog) = &mut self.content_dialog
+        if self.send(Command::ContentText(key), "Reading more text…")
+            && let Some(dialog) = &mut self.content_dialog
         {
             dialog.key = key;
             dialog.inventory = None;
@@ -350,7 +348,7 @@ impl EditorApp {
                 },
             },
         };
-        if self.send(command, "Replacing existing text in document history…") {
+        if self.send(command, "Replacing the text…") {
             if let Some(dialog) = &mut self.content_dialog {
                 dialog.submitting = true;
                 dialog.error = None;
@@ -389,7 +387,7 @@ impl EditorApp {
                     change,
                 },
             },
-            "Updating original text properties in document history…",
+            "Changing the style…",
         ) {
             if let Some(dialog) = &mut self.content_dialog {
                 dialog.submitting = true;
@@ -437,10 +435,7 @@ impl EditorApp {
                 change,
             }
         };
-        if self.send(
-            Command::Edit { id: key.tab, edit },
-            "Changing the original text font in document history…",
-        ) {
+        if self.send(Command::Edit { id: key.tab, edit }, "Changing the font…") {
             if let Some(dialog) = &mut self.content_dialog {
                 dialog.submitting = true;
                 dialog.error = None;
@@ -615,7 +610,7 @@ impl EditorApp {
                         };
                         egui::ComboBox::from_id_salt("existing-font-face")
                             .selected_text(chosen)
-                            .width(ui.available_width() - 8.0)
+                            .width(ui.available_width())
                             .show_ui(ui, |ui| {
                                 for font in pdf_core::ContentTextFont::ALL {
                                     let current = dialog.font_file.is_none() && dialog.target_face == Some(font);

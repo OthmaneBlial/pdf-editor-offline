@@ -63,16 +63,11 @@ impl EditorApp {
             dialog.error = Some("Placement cancelled because the page view changed.".into());
         }
         let response = if allowed && dialog.canvas_mode {
-            Some(
-                ui.interact(
-                    image,
-                    egui::Id::new(("image-placement", tab, dialog.key.generation)),
-                    egui::Sense::click_and_drag(),
-                )
-                .on_hover_text(
-                    "Drag to place or move the new image frame; corners resize. Arrow keys nudge.",
-                ),
-            )
+            Some(ui.interact(
+                image,
+                egui::Id::new(("image-placement", tab, dialog.key.generation)),
+                egui::Sense::click_and_drag(),
+            ))
         } else {
             dialog.gesture = None;
             None
@@ -118,33 +113,23 @@ impl EditorApp {
                     });
                 }
             }
+            let ratio = dialog.ratio().filter(|_| dialog.keep_ratio);
             if response.dragged()
                 && let Some(gesture) = &dialog.gesture
                 && let Some(pointer) = response.interact_pointer_pos()
                 && let Some(point) = map.inverse(pointer, false)
             {
                 dialog.request.rectangle = match gesture.kind {
-                    Kind::Create => [
-                        gesture.origin[0].min(point[0]),
-                        gesture.origin[1].min(point[1]),
-                        gesture.origin[0].max(point[0]),
-                        gesture.origin[1].max(point[1]),
-                    ],
+                    Kind::Create => spanned(gesture.origin, point, ratio),
                     Kind::Move => moved(
                         gesture.original,
                         [point[0] - gesture.origin[0], point[1] - gesture.origin[1]],
                         dialog.bounds,
                     ),
                     Kind::Resize(x, y) => {
-                        let mut rectangle = gesture.original;
-                        rectangle[x] = point[0];
-                        rectangle[y] = point[1];
-                        [
-                            rectangle[0].min(rectangle[2]),
-                            rectangle[1].min(rectangle[3]),
-                            rectangle[0].max(rectangle[2]),
-                            rectangle[1].max(rectangle[3]),
-                        ]
+                        // The corner opposite to the dragged one stays in place.
+                        let fixed = [gesture.original[2 - x], gesture.original[4 - y]];
+                        spanned(fixed, point, ratio)
                     }
                 };
             }
@@ -194,18 +179,28 @@ impl EditorApp {
         if let Some(rectangle) = map.rectangle(dialog.request.rectangle) {
             let painter = ui.painter().with_clip_rect(ui.clip_rect().intersect(image));
             let color = crate::style::palette(ui.visuals().dark_mode).selection;
+            if let Some(preview) = &dialog.preview {
+                let [x0, y0, x1, y1] = dialog.request.rectangle;
+                let mut mesh = egui::Mesh::with_texture(preview.id());
+                let corners = [[x0, y1], [x1, y1], [x1, y0], [x0, y0]];
+                let turns = usize::from(dialog.request.rotation / 90);
+                for (index, corner) in corners.into_iter().enumerate() {
+                    let uv = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]][(index + turns) % 4];
+                    mesh.vertices.push(egui::epaint::Vertex {
+                        pos: map.point(corner),
+                        uv: uv.into(),
+                        color: egui::Color32::WHITE,
+                    });
+                }
+                mesh.add_triangle(0, 1, 2);
+                mesh.add_triangle(0, 2, 3);
+                painter.add(mesh);
+            }
             painter.rect_stroke(
                 rectangle,
                 0.0,
                 egui::Stroke::new(2.0, color),
                 egui::StrokeKind::Inside,
-            );
-            painter.text(
-                rectangle.min + egui::vec2(5.0, 5.0),
-                egui::Align2::LEFT_TOP,
-                format!("New image · {}°", dialog.request.rotation),
-                egui::FontId::proportional(12.0),
-                color,
             );
             if dialog.canvas_mode && allowed {
                 for (x, y) in [(0, 1), (2, 1), (0, 3), (2, 3)] {
@@ -220,6 +215,23 @@ impl EditorApp {
             }
         }
     }
+}
+
+/// Frame between a fixed corner and the pointer, held to the picture's proportions.
+fn spanned(from: [f64; 2], to: [f64; 2], ratio: Option<f64>) -> [f64; 4] {
+    let (mut width, mut height) = ((to[0] - from[0]).abs(), (to[1] - from[1]).abs());
+    if let Some(ratio) = ratio {
+        // The smaller fit stays inside the page whenever the pointer does.
+        (width, height) = (width.min(height * ratio), height.min(width / ratio));
+    }
+    let x = from[0] + width.copysign(to[0] - from[0]);
+    let y = from[1] + height.copysign(to[1] - from[1]);
+    [
+        from[0].min(x),
+        from[1].min(y),
+        from[0].max(x),
+        from[1].max(y),
+    ]
 }
 #[cfg(test)]
 mod tests {

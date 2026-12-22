@@ -188,6 +188,7 @@ impl EditorApp {
                     .char_limit(MAX_QUERY_CHARS)
                     .hint_text("Search this document…")
                     .desired_width(f32::INFINITY)
+                    .margin(crate::style::FIELD)
                     .id_salt(("search-query", tab.id)),
             );
             if request_focus {
@@ -376,6 +377,7 @@ fn page_text(ui: &mut egui::Ui, tab: &Tab) {
                         egui::TextEdit::multiline(&mut text)
                             .font(egui::TextStyle::Monospace)
                             .desired_width(f32::INFINITY)
+                            .margin(crate::style::FIELD)
                             .desired_rows(16)
                             .id_salt(("accessible-page-text", tab.id, tab.page)),
                     );

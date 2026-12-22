@@ -730,7 +730,7 @@ fn content_edit_stale_readonly_pending_save_and_draft_cleanup_guards() {
     app.open_recovery();
     assert!(!app.recovery.open);
     assert!(app.content_dialog.is_some());
-    assert!(app.message.contains("existing-text draft"));
+    assert!(app.message.contains("text edit"));
     app.request_close(key.tab);
     assert!(app.close_target.is_some());
     app.close_target = None;

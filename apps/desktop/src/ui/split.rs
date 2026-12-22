@@ -70,7 +70,7 @@ impl EditorApp {
                 every: dialog.every,
                 new_ids: ids.clone(),
             },
-            "Creating verified split tabs…",
+            "Splitting the document…",
         ) {
             self.next_id = next;
             if let Some(dialog) = self.split_dialog.as_mut() {
@@ -114,7 +114,7 @@ impl EditorApp {
                     && document.status.revision == 0
             });
         if !valid {
-            self.message = "Unexpected split result ignored; existing tabs retained.".into();
+            self.message = "The document could not be split. Your documents are unchanged.".into();
             if let Some(dialog) = self.split_dialog.as_mut() {
                 dialog.expected = None;
                 dialog.error = Some(self.message.clone());
@@ -130,7 +130,7 @@ impl EditorApp {
         }
         self.active = Some(first);
         self.split_dialog = None;
-        self.message="Split tabs created and journaled together. Source unchanged. Save each copy as a new file; other pages' unreachable data may remain.".into();
+        self.message = "The parts are in new tabs. Save each one to keep it.".into();
     }
     pub(super) fn split_dialog_ui(&mut self, context: &egui::Context) {
         if self.split_dialog.is_none() || self.close_target.is_some() {

@@ -200,47 +200,46 @@ impl EditorApp {
         if !self.shortcuts_open {
             return;
         }
-        let mut open = true;
-        egui::Window::new("Keyboard shortcuts")
-            .open(&mut open)
-            .collapsible(false)
-            .resizable(false)
-            .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
-            .show(context, |ui| {
-                ui.columns(2, |columns| {
-                    for (index, group) in [FILE, READ, EDIT, VIEW].into_iter().enumerate() {
-                        let ui = &mut columns[index % 2];
-                        ui.label(egui::RichText::new(group).font(crate::style::medium(14.0)));
-                        egui::Grid::new(("shortcuts", group))
-                            .num_columns(2)
-                            .min_col_width(130.0)
-                            .spacing([12.0, 4.0])
-                            .show(ui, |ui| {
-                                for shortcut in
-                                    SHORTCUTS.iter().filter(|shortcut| shortcut.group == group)
-                                {
-                                    ui.label(shortcut.label);
-                                    ui.label(
-                                        egui::RichText::new(context.format_shortcut(
-                                            &egui::KeyboardShortcut::new(
-                                                shortcut.modifiers,
-                                                shortcut.key,
-                                            ),
-                                        ))
-                                        .weak(),
-                                    );
-                                    ui.end_row();
+        let mut close = false;
+        let dismissed = crate::style::modal(context, "Keyboard shortcuts", 620.0, |ui| {
+            ui.columns(2, |columns| {
+                for (index, group) in [FILE, READ, EDIT, VIEW].into_iter().enumerate() {
+                    let ui = &mut columns[index % 2];
+                    ui.label(egui::RichText::new(group).font(crate::style::medium(14.0)));
+                    egui::Grid::new(("shortcuts", group))
+                        .num_columns(2)
+                        .min_col_width(130.0)
+                        .spacing([12.0, 4.0])
+                        .show(ui, |ui| {
+                            let mut listed = Vec::new();
+                            for shortcut in SHORTCUTS.iter().filter(|entry| entry.group == group) {
+                                if listed.contains(&shortcut.label) {
+                                    continue;
                                 }
-                            });
-                        ui.add_space(12.0);
-                    }
-                });
-                ui.weak("Hold Command/Ctrl and turn the mouse wheel to zoom. Drag with the middle button to move the page.");
+                                listed.push(shortcut.label);
+                                let keys = SHORTCUTS
+                                    .iter()
+                                    .filter(|entry| entry.label == shortcut.label)
+                                    .map(|entry| {
+                                        context.format_shortcut(&egui::KeyboardShortcut::new(
+                                            entry.modifiers,
+                                            entry.key,
+                                        ))
+                                    })
+                                    .collect::<Vec<_>>();
+                                ui.label(shortcut.label);
+                                ui.label(egui::RichText::new(keys.join(" or ")).weak());
+                                ui.end_row();
+                            }
+                        });
+                    ui.add_space(12.0);
+                }
             });
-        if context.input(|input| input.key_pressed(Key::Escape)) {
-            open = false;
-        }
-        self.shortcuts_open = open;
+            ui.weak("Hold Command/Ctrl and turn the mouse wheel to zoom. Drag with the middle button to move the page.");
+            ui.add_space(10.0);
+            close = ui.button("Close").clicked();
+        });
+        self.shortcuts_open = !close && !dismissed;
     }
 }
 

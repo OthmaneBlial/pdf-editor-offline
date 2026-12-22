@@ -91,7 +91,7 @@ impl EditorApp {
             initial_rectangle: [left + 12.0, top - 36.0, left + 36.0, top - 12.0],
             confirm_remove: false,
         });
-        if !self.send(Command::Notes(key), "Reading sticky notes locally…")
+        if !self.send(Command::Notes(key), "Reading the notes…")
             && let Some(dialog) = self.notes_dialog.as_mut()
         {
             dialog.error = Some("Cannot request notes".into());
@@ -183,9 +183,9 @@ impl EditorApp {
                 edit: Edit::Note { key, change },
             },
             if remove {
-                "Removing note occurrence…"
+                "Removing the note…"
             } else {
-                "Saving note to document history…"
+                "Saving the note…"
             },
         ) {
             if let Some(dialog) = self.notes_dialog.as_mut() {
@@ -267,12 +267,12 @@ impl EditorApp {
                     ui.add(
                         egui::TextEdit::multiline(&mut dialog.contents)
                             .desired_rows(5)
-                            .desired_width(f32::INFINITY),
+                            .desired_width(f32::INFINITY).margin(crate::style::FIELD),
                     )
                 });
                 crate::style::field(ui, "Author", |ui| {
                     ui.add(
-                        egui::TextEdit::singleline(&mut dialog.author).desired_width(f32::INFINITY),
+                        egui::TextEdit::singleline(&mut dialog.author).desired_width(f32::INFINITY).margin(crate::style::FIELD),
                     )
                 });
                 if dialog.selected.is_none() {
@@ -353,7 +353,7 @@ impl EditorApp {
             dialog.entries = None;
             dialog.selected = None;
             let key = dialog.key;
-            self.send(Command::Notes(key), "Reading next notes…");
+            self.send(Command::Notes(key), "Reading more notes…");
         }
         if apply {
             self.apply_note(false);

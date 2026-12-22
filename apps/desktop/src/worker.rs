@@ -556,6 +556,7 @@ mod numbering_tests;
 mod overlay_tests;
 #[cfg(test)]
 pub(crate) mod password_tests;
+pub mod picture;
 mod recovery;
 #[cfg(test)]
 pub(crate) mod redaction_tests;

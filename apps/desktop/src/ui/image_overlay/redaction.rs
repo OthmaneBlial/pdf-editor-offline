@@ -41,10 +41,7 @@ impl EditorApp {
             new_id: self.next_id,
             selections: d.removal_selections.clone(),
         };
-        if !self.send(
-            command,
-            "Removing and verifying complete selected image assets in a separate copy…",
-        ) {
+        if !self.send(command, "Removing the images and checking the result…") {
             return false;
         }
         if let Some(d) = self.image_dialog.as_mut() {
@@ -80,8 +77,7 @@ impl EditorApp {
             || !report.full_rewrite
             || report.removed_image_objects == 0
         {
-            self.message =
-                "Unexpected or stale image-removal result ignored; existing tabs retained.".into();
+            self.message = "The images could not be removed. Your documents are unchanged.".into();
             if let Some(d) = self.image_dialog.as_mut().filter(|d| d.key == key) {
                 d.submitting = false;
                 d.expected_copy = None;
@@ -101,7 +97,7 @@ impl EditorApp {
             d.expected_copy = None;
             d.submitting = false;
         }
-        self.message="Verified image-removed copy created in an unsaved tab. Original files, tabs and recovery copies remain.".into();
+        self.message = "The redacted copy is in a new tab. Save it to keep it.".into();
     }
     pub(super) fn image_redaction_dialog(&mut self, context: &egui::Context) {
         if self.close_target.is_some() {
@@ -248,7 +244,7 @@ impl EditorApp {
             }
             self.send(
                 Command::ImageInstances { key, page },
-                "Reading image instances on the selected page…",
+                "Looking for the images of this page…",
             );
         }
         if apply {

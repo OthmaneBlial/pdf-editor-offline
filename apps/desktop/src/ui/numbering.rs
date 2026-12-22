@@ -12,13 +12,20 @@ pub(super) struct Dialog {
     first_number: String,
     pub request: PageNumbering,
     font_file: Option<PathBuf>,
+    initial: String,
     pub submitting: bool,
     pub stale: bool,
     pub error: Option<String>,
 }
 impl Dialog {
     pub fn has_changes(&self) -> bool {
-        true
+        self.settings() != self.initial
+    }
+    fn settings(&self) -> String {
+        format!(
+            "{} {} {:?} {:?}",
+            self.range, self.first_number, self.request, self.font_file
+        )
     }
     fn selected(&self, count: usize) -> Result<Vec<u32>, String> {
         if self.range.len() > 8192 {
@@ -49,7 +56,7 @@ impl EditorApp {
             return;
         };
         self.forms_generation = generation;
-        self.numbering_dialog = Some(Dialog {
+        let mut dialog = Dialog {
             key: FormsReadKey {
                 tab: id,
                 revision,
@@ -68,10 +75,13 @@ impl EditorApp {
                 alignment: TextAlignment::Center,
             },
             font_file: Some(crate::fonts::built_in()),
+            initial: String::new(),
             submitting: false,
             stale: false,
             error: None,
-        });
+        };
+        dialog.initial = dialog.settings();
+        self.numbering_dialog = Some(dialog);
     }
     fn numbering_current(&self) -> bool {
         self.numbering_dialog.as_ref().is_some_and(|d| {
@@ -114,7 +124,7 @@ impl EditorApp {
                     font_file,
                 },
             },
-            "Adding page numbers locally…",
+            "Adding page numbers…",
         ) {
             return false;
         }
@@ -154,14 +164,14 @@ impl EditorApp {
                     ui.add(
                         egui::TextEdit::singleline(&mut d.range)
                             .char_limit(8192)
-                            .desired_width(f32::INFINITY),
+                            .desired_width(f32::INFINITY).margin(crate::style::FIELD),
                     )
                 });
                 crate::style::field(ui, "First number", |ui| {
                     ui.add(
                         egui::TextEdit::singleline(&mut d.first_number)
                             .char_limit(20)
-                            .desired_width(120.0),
+                            .desired_width(120.0).margin(crate::style::FIELD),
                     )
                 });
                 ui.label(egui::RichText::new("Position").weak());
@@ -194,11 +204,12 @@ impl EditorApp {
             match d.selected(count) {
                 Ok(pages) => {
                     let first = d.first_number.parse::<u64>().unwrap_or(0);
-                    ui.label(format!(
-                        "{} pages, numbered {first} to {}",
-                        pages.len(),
-                        first.saturating_add(pages.len() as u64).saturating_sub(1)
-                    ));
+                    let last = first.saturating_add(pages.len() as u64).saturating_sub(1);
+                    ui.label(if pages.len() == 1 {
+                        format!("1 page, numbered {first}")
+                    } else {
+                        format!("{} pages, numbered {first} to {last}", pages.len())
+                    });
                 }
                 Err(error) => {
                     ui.colored_label(danger, error);
@@ -302,6 +313,7 @@ mod tests {
     fn stale_numbering_draft_is_retained_readonly_and_protects_quit() {
         let ctx = egui::Context::default();
         let mut app = app(&ctx);
+        assert!(!app.has_tab_draft(1), "an untouched panel holds no draft");
         app.numbering_dialog.as_mut().unwrap().first_number = "42".into();
         app.tabs[0].status.revision += 1;
         draw(&mut app, &ctx, vec![]);

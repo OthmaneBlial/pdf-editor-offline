@@ -112,10 +112,10 @@ impl EditorApp {
             return;
         }
         let rectangle = [
-            bounds[0] + w * 0.1,
-            bounds[1] + h * 0.55,
-            bounds[2] - w * 0.1,
-            bounds[3] - h * 0.1,
+            bounds[0] + w * 0.25,
+            bounds[1] + h * 0.45,
+            bounds[2] - w * 0.25,
+            bounds[1] + (h * 0.45 + 60.0).max(h * 0.55).min(h),
         ];
         let id = tab.id;
         let revision = tab.status.revision;
@@ -186,9 +186,9 @@ impl EditorApp {
             },
         };
         let message = if dialog.visual_signature {
-            "Adding typed visual signature locally…"
+            "Adding the signature…"
         } else {
-            "Adding text overlay locally…"
+            "Adding the text…"
         };
         if !self.send(command, message) {
             return false;
@@ -231,7 +231,7 @@ impl EditorApp {
                     enabled,
                     egui::TextEdit::multiline(&mut dialog.request.value)
                         .desired_rows(if signature { 2 } else { 5 })
-                        .desired_width(f32::INFINITY)
+                        .desired_width(f32::INFINITY).margin(crate::style::FIELD)
                         .id_salt("overlay-value"),
                 );
                 if std::mem::take(&mut dialog.focus) {

@@ -221,7 +221,7 @@ impl EditorApp {
             generation,
         };
         self.forms_generation = generation;
-        if self.send(Command::Forms(key), "Reading PDF form fields…") {
+        if self.send(Command::Forms(key), "Reading the form…") {
             self.forms_dialog = Some(Dialog::loading(key));
         }
     }
@@ -242,9 +242,7 @@ impl EditorApp {
                 .filter(|dialog| dialog.key == key && !dialog.stale)
         {
             dialog.loaded(fields, choices);
-            self.message =
-                "Form fields loaded. Eligible text fields require an explicit covering font."
-                    .into();
+            self.message = "".into();
         }
     }
     fn apply_forms(&mut self) -> bool {
@@ -288,10 +286,7 @@ impl EditorApp {
                 font_file,
             }
         };
-        if !self.send(
-            Command::Edit { id: tab.id, edit },
-            "Applying PDF form changes…",
-        ) {
+        if !self.send(Command::Edit { id: tab.id, edit }, "Filling in the form…") {
             return false;
         }
         if let Some(dialog) = self.forms_dialog.as_mut() {
@@ -392,8 +387,8 @@ impl EditorApp {
                         let value=&mut dialog.text_drafts[dialog.selected];
                         let multiline=field.flags&(1<<12)!=0;
                         let input=if multiline {
-                            egui::TextEdit::multiline(value).desired_rows(4).desired_width(f32::INFINITY)
-                        } else {egui::TextEdit::singleline(value).desired_width(f32::INFINITY)};
+                            egui::TextEdit::multiline(value).desired_rows(4).desired_width(f32::INFINITY).margin(crate::style::FIELD)
+                        } else {egui::TextEdit::singleline(value).desired_width(f32::INFINITY).margin(crate::style::FIELD)};
                         ui.add_enabled(editable && unique && field.flags&1==0, input.id_salt(("form-text",field.object_id)));
                         if value.len()>65_536 { ui.colored_label(ui.visuals().error_fg_color,"This text is longer than 64 KiB."); }
                         if ui.button("Copy text").clicked(){context.copy_text(value.clone());}

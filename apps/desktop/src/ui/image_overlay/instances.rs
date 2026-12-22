@@ -19,7 +19,7 @@ pub(super) fn controls(d: &mut Dialog, ui: &mut egui::Ui, enabled: bool) {
         .and_then(|i| Some(title(i, d.instances.get(i)?)));
     ui.add_enabled_ui(enabled, |ui| {
         egui::ComboBox::from_id_salt("page-images")
-            .width(ui.available_width() - 8.0)
+            .width(ui.available_width())
             .selected_text(current.unwrap_or_else(|| "Choose an image".into()))
             .show_ui(ui, |ui| {
                 for (index, image) in d.instances.iter().enumerate() {
@@ -49,7 +49,7 @@ impl EditorApp {
         let page = d.request.page;
         self.send(
             Command::ImageInstances { key, page },
-            "Reading source-bound image instances locally…",
+            "Looking for the images of this page…",
         );
     }
     pub(in crate::ui) fn accept_image_instances(

@@ -106,7 +106,7 @@ impl EditorApp {
             key: dialog.key,
             changes: dialog.changes(),
         };
-        if !self.send(Command::Edit { id, edit }, "Updating document properties…") {
+        if !self.send(Command::Edit { id, edit }, "Saving the properties…") {
             return false;
         }
         if let Some(dialog) = self.metadata_dialog.as_mut() {
@@ -127,7 +127,7 @@ impl EditorApp {
                 .filter(|dialog| dialog.key == key && !dialog.stale)
         {
             dialog.loaded(values);
-            self.message = "Document properties loaded locally.".into();
+            self.message = "".into();
         }
     }
     pub(super) fn open_metadata(&mut self) {
@@ -145,7 +145,7 @@ impl EditorApp {
             revision,
             generation: self.metadata_generation,
         };
-        if self.send(Command::Metadata(key), "Reading document properties…") {
+        if self.send(Command::Metadata(key), "Reading the properties…") {
             self.metadata_dialog = Some(Dialog::loading(key));
         }
     }
@@ -202,7 +202,7 @@ impl EditorApp {
                             egui::TextEdit::multiline(&mut dialog.drafts[index])
                                 .char_limit(MAX_METADATA_VALUE_BYTES)
                                 .desired_rows(1)
-                                .desired_width(f32::INFINITY)
+                                .desired_width(f32::INFINITY).margin(crate::style::FIELD)
                                 .id_salt(id),
                         )
                     } else {
@@ -210,7 +210,7 @@ impl EditorApp {
                         ui.add(
                             egui::TextEdit::multiline(&mut value)
                                 .desired_rows(1)
-                                .desired_width(f32::INFINITY)
+                                .desired_width(f32::INFINITY).margin(crate::style::FIELD)
                                 .id_salt(id),
                         )
                     }

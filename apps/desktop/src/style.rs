@@ -231,6 +231,46 @@ pub fn body(ui: &mut egui::Ui, content: impl FnOnce(&mut egui::Ui)) {
     ui.add_space(8.0);
 }
 
+/// A question or panel over the whole window. Returns true when the reader dismisses it
+/// with Escape or a click outside; the caller decides whether that is allowed.
+pub fn modal(
+    context: &egui::Context,
+    title: &str,
+    width: f32,
+    content: impl FnOnce(&mut egui::Ui),
+) -> bool {
+    let colors = palette(context.global_style().visuals.dark_mode);
+    let screen = context.content_rect();
+    egui::Modal::new(egui::Id::new(("modal", title)))
+        .backdrop_color(egui::Color32::from_black_alpha(110))
+        .frame(
+            egui::Frame::new()
+                .fill(colors.panel)
+                .corner_radius(8)
+                .inner_margin(24),
+        )
+        .show(context, |ui| {
+            ui.set_width(width.min(screen.width() - 80.0));
+            ui.label(
+                egui::RichText::new(title)
+                    .text_style(egui::TextStyle::Button)
+                    .size(18.0),
+            );
+            ui.add_space(8.0);
+            let height = (screen.height() - 150.0).max(80.0);
+            egui::ScrollArea::vertical()
+                .max_height(height)
+                // The first layout pass offers too little room and would keep it.
+                .min_scrolled_height(height)
+                .auto_shrink([false, true])
+                .show(ui, content);
+        })
+        .should_close()
+}
+
+/// Room around typed text.
+pub const FIELD: egui::Margin = egui::Margin::symmetric(8, 6);
+
 /// Width of the open tool in a window this wide.
 pub fn tool_width(window: f32) -> f32 {
     TOOL_PANEL.min(window * 0.6)
@@ -259,7 +299,7 @@ pub fn font_picker(ui: &mut egui::Ui, font: &mut Option<std::path::PathBuf>, ext
         .map_or_else(|| "Choose a font".into(), crate::fonts::title);
     egui::ComboBox::from_id_salt("text-font")
         .selected_text(name)
-        .width(ui.available_width() - 8.0)
+        .width(ui.available_width())
         .show_ui(ui, |ui| {
             let built_in = crate::fonts::built_in();
             if ui
@@ -356,6 +396,8 @@ pub fn configure(context: &egui::Context, dark: bool) {
     }
     context.set_visuals(visuals);
     context.global_style_mut(|style| {
+        // Scroll handles stay in the surface tones instead of looking like a border.
+        style.spacing.scroll.foreground_color = false;
         style.spacing.item_spacing = egui::vec2(8.0, 7.0);
         style.spacing.button_padding = egui::vec2(10.0, 5.0);
         style.spacing.interact_size = egui::vec2(36.0, 28.0);

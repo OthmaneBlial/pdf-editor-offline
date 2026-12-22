@@ -1,10 +1,23 @@
 //! Starting points: the welcome page, recent files, dropped files and notices.
 
-use super::EditorApp;
+use super::{Action, EditorApp};
+use crate::icons;
 use eframe::egui;
 use std::path::PathBuf;
 
 const NOTICE_SECONDS: f64 = 4.0;
+const ROW: f32 = 44.0;
+
+/// What people come to do, each leading from the file dialog to the right tool.
+const TASKS: [(char, &str, Action); 7] = [
+    (icons::TYPE, "Add text to a PDF", Action::TextOverlay),
+    (icons::PEN_LINE, "Fill in a form", Action::Forms),
+    (icons::SIGNATURE, "Sign a document", Action::VisualSignature),
+    (icons::COMBINE, "Merge several PDF files", Action::Merge),
+    (icons::FILE_OUTPUT, "Extract pages", Action::ExtractPages),
+    (icons::IMAGES, "Make a PDF from images", Action::Images),
+    (icons::SHIELD, "Remove hidden data", Action::Sanitize),
+];
 
 /// A short confirmation shown over the canvas.
 pub(super) struct Notice {
@@ -111,93 +124,187 @@ impl EditorApp {
     pub(super) fn welcome(&mut self, ui: &mut egui::Ui) {
         let mut open = None;
         let mut clear = false;
+        let mut task = None;
+        let mut browse = false;
         let dark = ui.visuals().dark_mode;
         let colors = crate::style::palette(dark);
+        let recent = self.settings.recent.clone();
+        let available = ui.available_size();
+        let wide = !recent.is_empty() && available.x > 860.0;
+        let column = 380.0_f32.min(available.x - 48.0);
+        let gap = 56.0;
+        let width = if wide { column * 2.0 + gap } else { column };
+        let rows = |count: usize| count as f32 * ROW;
+        let tasks = rows(TASKS.len()) + 34.0;
+        let files = rows(recent.len()) + 34.0;
+        let content = 176.0 + if wide { tasks.max(files) } else { tasks };
         egui::ScrollArea::vertical()
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                let width = 520.0_f32.min(ui.available_width() - 48.0);
-                let recent = self.settings.recent.clone();
-                let rows = recent.len() as f32;
-                let content = 210.0 + if recent.is_empty() { 0.0 } else { 60.0 + rows * 52.0 };
-                ui.add_space(((ui.available_height() - content) / 2.0).max(32.0));
-                ui.vertical_centered(|ui| {
-                    ui.set_max_width(width);
-                    ui.heading("Open a PDF to start");
-                    ui.add_space(6.0);
-                    ui.label(
-                        egui::RichText::new(
-                            "Read, edit, sign and organize documents. Everything stays on this computer.",
-                        )
-                        .color(colors.muted),
-                    );
-                    ui.add_space(20.0);
-                    if ui
-                        .add_enabled(
-                            !self.busy,
-                            crate::style::primary("Open PDF", dark)
-                                .min_size(egui::vec2(180.0, 40.0)),
-                        )
-                        .clicked()
-                    {
-                        self.open();
-                    }
-                    ui.add_space(8.0);
-                    if ui
-                        .add_enabled(
-                            !self.busy,
-                            egui::Button::new("Make a PDF from images").frame(false),
-                        )
-                        .clicked()
-                    {
-                        self.import_images();
-                    }
-                    ui.add_space(4.0);
-                    ui.label(
-                        egui::RichText::new("You can also drop files anywhere in this window.")
-                            .small()
-                            .color(colors.muted),
-                    );
-                });
-                if recent.is_empty() {
-                    return;
-                }
-                ui.add_space(28.0);
-                let left = ((ui.available_width() - width) / 2.0).max(0.0);
+                ui.add_space(((available.y - content) * 0.42).max(32.0));
                 ui.horizontal(|ui| {
-                    ui.add_space(left);
+                    ui.add_space(((available.x - width) / 2.0).max(16.0));
                     ui.vertical(|ui| {
                         ui.set_width(width);
+                        ui.heading("Open a PDF to start");
+                        ui.add_space(2.0);
+                        ui.label(
+                            egui::RichText::new("Everything stays on this computer.")
+                                .size(15.0)
+                                .color(colors.muted),
+                        );
+                        ui.add_space(18.0);
                         ui.horizontal(|ui| {
+                            browse = ui
+                                .add_enabled(
+                                    !self.busy,
+                                    crate::style::primary("Open PDF", dark)
+                                        .min_size(egui::vec2(150.0, 40.0)),
+                                )
+                                .clicked();
+                            ui.add_space(8.0);
                             ui.label(
-                                egui::RichText::new("Recent").font(crate::style::medium(14.0)),
-                            );
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    clear = ui
-                                        .add(egui::Button::new("Clear list").small().frame(false))
-                                        .on_hover_text(
-                                            "Forget these names. The files are not touched.",
-                                        )
-                                        .clicked();
-                                },
+                                egui::RichText::new("or drop files in this window")
+                                    .color(colors.muted),
                             );
                         });
-                        for path in &recent {
-                            if recent_row(ui, path, width, !self.busy) {
-                                open = Some(path.clone());
+                        ui.add_space(30.0);
+                        let list = |ui: &mut egui::Ui, task: &mut Option<Action>| {
+                            ui.vertical(|ui| {
+                                ui.set_width(column);
+                                ui.spacing_mut().item_spacing.y = 0.0;
+                                ui.horizontal(|ui| {
+                                    ui.label(
+                                        egui::RichText::new("Or start with a task")
+                                            .font(crate::style::medium(14.0)),
+                                    );
+                                });
+                                ui.add_space(8.0);
+                                for (icon, label, action) in TASKS {
+                                    if task_row(ui, icon, label, column, !self.busy) {
+                                        *task = Some(action);
+                                    }
+                                }
+                            });
+                        };
+                        let documents = |ui: &mut egui::Ui, open: &mut Option<PathBuf>| {
+                            let mut clear = false;
+                            ui.vertical(|ui| {
+                                ui.set_width(column);
+                                ui.spacing_mut().item_spacing.y = 0.0;
+                                ui.horizontal(|ui| {
+                                    ui.label(
+                                        egui::RichText::new("Recent").font(crate::style::medium(14.0)),
+                                    );
+                                    ui.with_layout(
+                                        egui::Layout::right_to_left(egui::Align::Center),
+                                        |ui| {
+                                            clear = ui
+                                                .add(
+                                                    egui::Button::new(
+                                                        egui::RichText::new("Clear list")
+                                                            .small()
+                                                            .color(colors.muted),
+                                                    )
+                                                    .small()
+                                                    .frame(false),
+                                                )
+                                                .on_hover_text(
+                                                    "Forget these names. The files are not touched.",
+                                                )
+                                                .clicked();
+                                        },
+                                    );
+                                });
+                                ui.add_space(8.0);
+                                for path in &recent {
+                                    if recent_row(ui, path, column, !self.busy) {
+                                        *open = Some(path.clone());
+                                    }
+                                }
+                            });
+                            clear
+                        };
+                        if wide {
+                            ui.horizontal_top(|ui| {
+                                clear = documents(ui, &mut open);
+                                ui.add_space(gap - 8.0);
+                                list(ui, &mut task);
+                            });
+                        } else {
+                            if !recent.is_empty() {
+                                clear = documents(ui, &mut open);
+                                ui.add_space(26.0);
                             }
+                            list(ui, &mut task);
                         }
                     });
                 });
-                ui.add_space(24.0);
+                ui.add_space(32.0);
             });
         if clear {
             self.settings.recent.clear();
             self.save_settings();
         }
+        if browse {
+            self.open();
+        }
+        if let Some(task) = task {
+            self.start_task(task);
+        }
         self.open_files(open);
+    }
+
+    /// Ask for the files a task needs, then go straight to its tool.
+    fn start_task(&mut self, task: Action) {
+        if task == Action::Images {
+            self.import_images();
+            return;
+        }
+        if self.busy || self.tabs.len() >= crate::worker::MAX_TABS {
+            return;
+        }
+        let dialog = rfd::FileDialog::new().add_filter("PDF document", &["pdf"]);
+        let mut paths = if task == Action::Merge {
+            dialog
+                .set_title("Choose the PDF files to merge")
+                .pick_files()
+                .unwrap_or_default()
+        } else {
+            dialog.pick_file().into_iter().collect()
+        };
+        if paths.is_empty() {
+            return;
+        }
+        let first = paths.remove(0);
+        let id = self.next_id;
+        if self.begin_open(first) {
+            self.task = Some((id, task, paths));
+        }
+    }
+
+    /// Continue the chosen task once its document is open.
+    pub(super) fn continue_task(&mut self, context: &egui::Context) {
+        let Some((id, action, _)) = self.task else {
+            return;
+        };
+        if self.busy || self.password_dialog.is_some() || self.pending_open.is_some() {
+            return;
+        }
+        let Some((_, _, files)) = self.task.take() else {
+            return;
+        };
+        if self.active != Some(id) {
+            return;
+        }
+        if !self.available(action) {
+            self.message = "This document is read only, so this task cannot be done here.".into();
+            return;
+        }
+        self.perform(action, context);
+        if action == Action::Merge {
+            self.add_merge_files(files);
+        }
     }
 
     /// Show each finished operation briefly, without covering progress text.
@@ -237,6 +344,73 @@ impl EditorApp {
     }
 }
 
+/// One clickable line of the welcome page: a picture, a name and an optional detail.
+fn line(
+    ui: &mut egui::Ui,
+    icon: char,
+    (name, detail): (&str, &str),
+    width: f32,
+    enabled: bool,
+) -> egui::Response {
+    let sense = if enabled {
+        egui::Sense::click()
+    } else {
+        egui::Sense::hover()
+    };
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, ROW), sense);
+    let colors = crate::style::palette(ui.visuals().dark_mode);
+    let hot = enabled && (response.hovered() || response.has_focus());
+    let painter = ui.painter();
+    if hot {
+        painter.rect_filled(rect, 5.0, colors.tint);
+    } else {
+        painter.hline(
+            rect.x_range(),
+            rect.bottom(),
+            egui::Stroke::new(1.0, colors.border),
+        );
+    }
+    painter.text(
+        egui::pos2(rect.left() + 20.0, rect.center().y),
+        egui::Align2::CENTER_CENTER,
+        icon,
+        crate::style::icon_font(18.0),
+        if hot || ui.visuals().dark_mode {
+            colors.on_tint
+        } else {
+            colors.selection
+        },
+    );
+    let left = 46.0;
+    let text = |text: &str, center: f32, font: egui::FontId, color: egui::Color32| {
+        let mut job = egui::text::LayoutJob::simple_singleline(text.into(), font, color);
+        job.wrap = egui::text::TextWrapping::truncate_at_width(width - left - 12.0);
+        let galley = painter.layout_job(job);
+        let top = center - galley.size().y / 2.0;
+        painter.galley(egui::pos2(rect.left() + left, top), galley, color);
+    };
+    let color = if hot { colors.on_tint } else { colors.text };
+    let name_font = egui::FontId::proportional(14.5);
+    if detail.is_empty() {
+        text(name, rect.center().y, name_font, color);
+    } else {
+        text(name, rect.top() + 15.0, name_font, color);
+        text(
+            detail,
+            rect.top() + 32.0,
+            egui::FontId::proportional(11.5),
+            colors.muted,
+        );
+    }
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+fn task_row(ui: &mut egui::Ui, icon: char, label: &str, width: f32, enabled: bool) -> bool {
+    let response = line(ui, icon, (label, ""), width, enabled);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, label));
+    response.clicked()
+}
+
 fn recent_row(ui: &mut egui::Ui, path: &std::path::Path, width: f32, enabled: bool) -> bool {
     let name = path
         .file_name()
@@ -244,41 +418,9 @@ fn recent_row(ui: &mut egui::Ui, path: &std::path::Path, width: f32, enabled: bo
     let folder = path
         .parent()
         .map_or_else(String::new, |parent| parent.display().to_string());
-    let sense = if enabled {
-        egui::Sense::click()
-    } else {
-        egui::Sense::hover()
-    };
-    let (rectangle, response) = ui.allocate_exact_size(egui::vec2(width, 44.0), sense);
+    let response = line(ui, icons::FILE_TEXT, (&name, &folder), width, enabled);
     response.widget_info(|| {
         egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, format!("Open {name}"))
     });
-    let visuals = ui.visuals();
-    if response.hovered() || response.has_focus() {
-        ui.painter()
-            .rect_filled(rectangle, 5.0, visuals.widgets.hovered.bg_fill);
-    }
-    let text = |text: String, top: f32, font: egui::FontId, color: egui::Color32| {
-        let mut job = egui::text::LayoutJob::simple_singleline(text, font, color);
-        job.wrap = egui::text::TextWrapping::truncate_at_width(width - 24.0);
-        let galley = ui.painter().layout_job(job);
-        ui.painter()
-            .galley(rectangle.min + egui::vec2(12.0, top), galley, color);
-    };
-    text(
-        name.into_owned(),
-        5.0,
-        crate::style::medium(14.0),
-        visuals.text_color(),
-    );
-    text(
-        folder,
-        24.0,
-        egui::FontId::proportional(12.0),
-        visuals.weak_text_color(),
-    );
-    response
-        .on_hover_cursor(egui::CursorIcon::PointingHand)
-        .on_hover_text(path.display().to_string())
-        .clicked()
+    response.on_hover_text(path.display().to_string()).clicked()
 }

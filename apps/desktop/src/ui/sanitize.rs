@@ -67,7 +67,7 @@ impl EditorApp {
                 new_id,
                 revision: dialog.revision,
             },
-            "Creating a verified targeted copy…",
+            "Making the cleaned copy…",
         ) {
             self.next_id += 1;
             if let Some(dialog) = self.sanitize_dialog.as_mut() {
@@ -107,10 +107,9 @@ impl EditorApp {
                 dialog.expected_id = None;
                 dialog.report = Some(report);
             }
-            self.message="Targeted copy created in a new unsaved tab. Original document retained; private data may remain.".into();
+            self.message = "The cleaned copy is in a new tab. Save it to keep it.".into();
         } else {
-            self.message =
-                "Unexpected targeted-copy result ignored. Existing PDFs retained.".into();
+            self.message = "The copy could not be made. Your documents are unchanged.".into();
             if let Some(dialog) = self
                 .sanitize_dialog
                 .as_mut()
@@ -289,7 +288,8 @@ mod tests {
         assert_eq!(app.active, Some(2));
         assert!(app.tabs[1].status.dirty);
         assert!(app.sanitize_dialog.as_ref().unwrap().report.is_some());
-        assert!(app.message.contains("private data may remain"));
+        assert!(app.message.contains("cleaned copy"));
+        assert!(LIMITATION.contains("not a privacy certificate"));
     }
 
     #[test]

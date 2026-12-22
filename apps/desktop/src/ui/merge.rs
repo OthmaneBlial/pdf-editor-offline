@@ -32,6 +32,17 @@ impl EditorApp {
             error: None,
         });
     }
+    pub(super) fn add_merge_files(&mut self, paths: Vec<PathBuf>) {
+        let Some(dialog) = self.merge_dialog.as_mut() else {
+            return;
+        };
+        if dialog.paths.len().saturating_add(paths.len()) >= pdf_core::MAX_PAGES {
+            dialog.error = Some("Choose at most 19,999 files to add.".into());
+        } else {
+            dialog.paths.extend(paths);
+            dialog.error = None;
+        }
+    }
     fn merge_current(&self) -> bool {
         self.merge_dialog.as_ref().is_some_and(|dialog| {
             self.active == Some(dialog.source)
@@ -67,7 +78,7 @@ impl EditorApp {
                 revision: dialog.revision,
                 paths: dialog.paths.clone(),
             },
-            "Merging into a separate verified document…",
+            "Merging the files…",
         ) {
             self.next_id += 1;
             if let Some(dialog) = self.merge_dialog.as_mut() {
@@ -103,9 +114,9 @@ impl EditorApp {
             self.active = Some(id);
             self.next_id = self.next_id.max(id + 1);
             self.merge_dialog = None;
-            self.message="Merged copy created in a separate unsaved tab. Save As creates a new file; originals are unchanged.".into();
+            self.message = "The merged document is in a new tab. Save it to keep it.".into();
         } else {
-            self.message = "Unexpected merge result ignored; existing documents retained.".into();
+            self.message = "The files could not be merged. Your documents are unchanged.".into();
             if let Some(dialog) = self
                 .merge_dialog
                 .as_mut()
@@ -217,14 +228,8 @@ impl EditorApp {
             && let Some(paths) = rfd::FileDialog::new()
                 .add_filter("PDF", &["pdf"])
                 .pick_files()
-            && let Some(dialog) = self.merge_dialog.as_mut()
         {
-            if dialog.paths.len().saturating_add(paths.len()) >= pdf_core::MAX_PAGES {
-                dialog.error = Some("Select at most 19,999 additional PDF files".into());
-            } else {
-                dialog.paths.extend(paths);
-                dialog.error = None;
-            }
+            self.add_merge_files(paths);
         }
         if apply {
             self.apply_merge();

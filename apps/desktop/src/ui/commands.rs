@@ -46,6 +46,121 @@ impl Entry {
     }
 }
 
+impl Entry {
+    /// Picture for the palette, when one says more than the words.
+    pub fn icon(&self) -> Option<char> {
+        use crate::icons as i;
+        Some(match self.action {
+            Action::Open => i::FOLDER_OPEN,
+            Action::Images => i::IMAGES,
+            Action::Save => i::SAVE,
+            Action::Merge => i::COMBINE,
+            Action::Split => i::SPLIT,
+            Action::Metadata => i::INFO,
+            Action::Recovery => i::HISTORY,
+            Action::Undo => i::UNDO_2,
+            Action::Redo => i::REDO_2,
+            Action::ContentText => i::TEXT_CURSOR_INPUT,
+            Action::ReplaceImage | Action::ImageOverlay => i::IMAGE,
+            Action::Forms => i::PEN_LINE,
+            Action::Search => i::SEARCH,
+            Action::PageText => i::FILE_TEXT,
+            Action::TextOverlay => i::TYPE,
+            Action::VectorOverlay => i::PENCIL,
+            Action::Notes => i::MESSAGE_SQUARE_TEXT,
+            Action::NumberPages => i::HASH,
+            Action::Rotate(-90) => i::ROTATE_CCW,
+            Action::Rotate(_) => i::ROTATE_CW,
+            Action::Crop => i::CROP,
+            Action::Move(true) => i::ARROW_UP,
+            Action::Move(false) => i::ARROW_DOWN,
+            Action::InsertBlank => i::FILE,
+            Action::DuplicatePages => i::COPY,
+            Action::ExtractPages => i::FILE_OUTPUT,
+            Action::DeletePages => i::TRASH_2,
+            Action::VisualSignature | Action::TypedSignature | Action::ImageSignature => {
+                i::SIGNATURE
+            }
+            Action::RedactText | Action::RedactImages => i::ERASER,
+            Action::Sanitize => i::SHIELD,
+            Action::View(ViewMode::Continuous) => i::GALLERY_VERTICAL,
+            Action::View(ViewMode::Single) => i::SQUARE,
+            Action::View(ViewMode::Spread) => i::BOOK_OPEN,
+            Action::Fit(Fit::Width) => i::MOVE_HORIZONTAL,
+            Action::Fit(_) | Action::Fullscreen => i::MAXIMIZE,
+            Action::ZoomBy(factor) if factor > 1.0 => i::ZOOM_IN,
+            Action::ZoomBy(_) => i::ZOOM_OUT,
+            Action::ToggleSidebar => i::PANEL_LEFT,
+            Action::ToggleInspector => i::PANEL_RIGHT,
+            Action::Theme => i::MOON,
+            Action::Shortcuts => i::KEYBOARD,
+            Action::Close | Action::Quit => i::X,
+            _ => return None,
+        })
+    }
+
+    /// Other words people use for the same thing.
+    fn words(&self) -> &'static str {
+        match self.action {
+            Action::Images => "convert photo picture jpg png scan import",
+            Action::Save => "export download write copy",
+            Action::Merge => "combine join append",
+            Action::Split => "separate divide cut",
+            Action::Metadata => "metadata title author keywords info",
+            Action::Recovery => "restore crash session",
+            Action::ContentText => "change modify correct font size color replace",
+            Action::ReplaceImage => "change picture photo swap",
+            Action::ImageOverlay => "add picture photo logo stamp",
+            Action::Forms => "fields checkbox answer acroform",
+            Action::Search => "find look for word",
+            Action::PageText => "copy select read extract",
+            Action::TextOverlay => "write type insert box",
+            Action::VectorOverlay => "shape rectangle circle ellipse line pen freehand arrow",
+            Action::Notes => "comment sticky annotation remark",
+            Action::NumberPages => "numbering footer header count",
+            Action::Rotate(_) => "turn orientation",
+            Action::Crop => "trim margins cut",
+            Action::InsertBlank => "add empty new",
+            Action::DuplicatePages => "copy repeat",
+            Action::ExtractPages => "separate export split keep",
+            Action::DeletePages => "remove",
+            Action::VisualSignature | Action::TypedSignature | Action::ImageSignature => {
+                "sign autograph initials name image"
+            }
+            Action::RedactText | Action::RedactImages => "remove black out hide censor private",
+            Action::Sanitize => "metadata privacy clean sanitize attachments scripts",
+            Action::Theme => "light night mode color",
+            Action::Shortcuts => "help keys",
+            _ => "",
+        }
+    }
+}
+
+/// Commands that hold every word of the query, in any order. A match in the label
+/// comes before a match in the related words.
+pub(super) fn find(query: &str) -> Vec<&'static Entry> {
+    let query = query.to_lowercase();
+    // Small words never tell two commands apart.
+    let words = query
+        .split_whitespace()
+        .filter(|word| !["a", "an", "the", "to", "of", "my"].contains(word))
+        .collect::<Vec<_>>();
+    let mut found = COMMANDS
+        .iter()
+        .filter_map(|entry| {
+            let label = entry.label.to_lowercase();
+            let direct = words.iter().all(|word| label.contains(word));
+            (direct
+                || words
+                    .iter()
+                    .all(|word| label.contains(word) || entry.words().contains(word)))
+            .then_some((!direct, entry))
+        })
+        .collect::<Vec<_>>();
+    found.sort_by_key(|(related, _)| *related);
+    found.into_iter().map(|(_, entry)| entry).collect()
+}
+
 pub(super) const MENUS: [(Menu, &str); 7] = [
     (Menu::File, "File"),
     (Menu::Edit, "Edit"),
@@ -58,32 +173,32 @@ pub(super) const MENUS: [(Menu, &str); 7] = [
 
 pub(super) const COMMANDS: &[Entry] = &[
     entry(Menu::File, "Open PDF…", Action::Open),
-    entry(Menu::File, "Images to PDF…", Action::Images)
-        .help("Create an unsaved PDF from PNG/JPEG images. Unsupported orientation/color metadata is refused. One pixel becomes one PDF point."),
-    entry(Menu::File, "Save As new PDF…", Action::Save)
+    entry(Menu::File, "Make a PDF from images…", Action::Images)
+        .help("One page for each PNG or JPEG image, in the order you choose them."),
+    entry(Menu::File, "Save as…", Action::Save)
         .group()
-        .help("Save a new verified PDF. Originals are never overwritten."),
-    entry(Menu::File, "Merge PDF files…", Action::Merge),
-    entry(Menu::File, "Split into new tabs…", Action::Split),
+        .help("Write a new file, then read it back to check it. The original stays as it is."),
+    entry(Menu::File, "Merge with other PDF files…", Action::Merge),
+    entry(Menu::File, "Split into several documents…", Action::Split),
     entry(Menu::File, "Document properties…", Action::Metadata).group(),
-    entry(Menu::File, "Recover previous session…", Action::Recovery),
+    entry(Menu::File, "Recover unsaved work…", Action::Recovery),
     entry(Menu::File, "Close document", Action::Close).group(),
     entry(Menu::File, "Quit", Action::Quit),
     entry(Menu::Edit, "Undo", Action::Undo),
     entry(Menu::Edit, "Redo", Action::Redo),
     entry(Menu::Edit, "Edit existing text…", Action::ContentText).group(),
-    entry(Menu::Edit, "Replace existing image…", Action::ReplaceImage),
-    entry(Menu::Edit, "Fill form fields…", Action::Forms),
+    entry(Menu::Edit, "Replace an image…", Action::ReplaceImage),
+    entry(Menu::Edit, "Fill in the form…", Action::Forms),
     entry(Menu::Edit, "Search text", Action::Search).group(),
-    entry(Menu::Edit, "Read page text", Action::PageText),
+    entry(Menu::Edit, "Text of this page", Action::PageText),
     entry(Menu::Insert, "Add text…", Action::TextOverlay),
-    entry(Menu::Insert, "Draw shapes and freehand…", Action::VectorOverlay),
+    entry(Menu::Insert, "Draw on the page…", Action::VectorOverlay),
     entry(Menu::Insert, "Insert image…", Action::ImageOverlay),
-    entry(Menu::Insert, "Sticky notes on this page…", Action::Notes).group(),
+    entry(Menu::Insert, "Notes on this page…", Action::Notes).group(),
     entry(Menu::Insert, "Number pages…", Action::NumberPages),
     entry(Menu::Pages, "Rotate page left", Action::Rotate(-90)),
     entry(Menu::Pages, "Rotate page right", Action::Rotate(90)),
-    entry(Menu::Pages, "Crop page…", Action::Crop),
+    entry(Menu::Pages, "Crop this page…", Action::Crop),
     entry(Menu::Pages, "Move page earlier", Action::Move(true)).group(),
     entry(Menu::Pages, "Move page later", Action::Move(false)),
     entry(Menu::Pages, "Reverse all pages", Action::Reverse),
@@ -91,18 +206,23 @@ pub(super) const COMMANDS: &[Entry] = &[
     entry(Menu::Pages, "Duplicate pages…", Action::DuplicatePages),
     entry(Menu::Pages, "Extract pages…", Action::ExtractPages),
     entry(Menu::Pages, "Delete pages…", Action::DeletePages),
-    entry(Menu::Sign, "Draw visual signature…", Action::VisualSignature)
-        .help("Drawn artwork only; no cryptographic signing or verification."),
-    entry(Menu::Sign, "Type a visual signature…", Action::TypedSignature)
-        .help("Typed artwork only; no cryptographic signing or verification."),
-    entry(Menu::Sign, "Add a visual signature image…", Action::ImageSignature)
-        .help("Image artwork only; no cryptographic signing or verification."),
-    entry(Menu::Protect, "Redact text into a new copy…", Action::RedactText)
-        .help("Permanently removes the text from a separate copy."),
-    entry(Menu::Protect, "Remove images into a new copy…", Action::RedactImages)
-        .help("Permanently removes complete images from a separate copy."),
-    entry(Menu::Protect, "Create targeted sanitized copy…", Action::Sanitize),
-    entry(Menu::View, "Continuous pages", Action::View(ViewMode::Continuous)),
+    entry(Menu::Sign, "Draw a signature…", Action::VisualSignature),
+    entry(Menu::Sign, "Type a signature…", Action::TypedSignature),
+    entry(
+        Menu::Sign,
+        "Signature from a picture…",
+        Action::ImageSignature,
+    ),
+    entry(Menu::Protect, "Redact text…", Action::RedactText)
+        .help("Removes the text for good, in a separate copy."),
+    entry(Menu::Protect, "Redact images…", Action::RedactImages)
+        .help("Removes whole images for good, in a separate copy."),
+    entry(Menu::Protect, "Remove hidden data…", Action::Sanitize),
+    entry(
+        Menu::View,
+        "Continuous pages",
+        Action::View(ViewMode::Continuous),
+    ),
     entry(Menu::View, "One page", Action::View(ViewMode::Single)),
     entry(Menu::View, "Two pages", Action::View(ViewMode::Spread)),
     entry(Menu::View, "Fit width", Action::Fit(Fit::Width)).group(),
@@ -112,7 +232,7 @@ pub(super) const COMMANDS: &[Entry] = &[
     entry(Menu::View, "Zoom out", Action::ZoomBy(0.8)),
     entry(Menu::View, "Sidebar", Action::ToggleSidebar).group(),
     entry(Menu::View, "Page details", Action::ToggleInspector)
-        .help("Hidden automatically below a 960-point window width."),
+        .help("Shown when the window is wide enough."),
     entry(Menu::View, "Dark theme", Action::Theme),
     entry(Menu::View, "Full screen", Action::Fullscreen),
     entry(Menu::View, "Keyboard shortcuts", Action::Shortcuts).group(),
@@ -241,7 +361,7 @@ impl EditorApp {
                 }
                 if menu == Menu::Sign {
                     ui.separator();
-                    ui.small("Visual artwork only. Certificate signing is unavailable.");
+                    ui.small("These add a picture of your signature, not a certificate.");
                 }
             });
         }
@@ -253,6 +373,26 @@ impl EditorApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn people_find_commands_by_their_own_words() {
+        for (query, action) in [
+            ("insert an image", Action::ImageOverlay),
+            ("combine", Action::Merge),
+            ("page delete", Action::DeletePages),
+            ("comment", Action::Notes),
+            ("black out text", Action::RedactText),
+            ("photo to pdf", Action::Images),
+        ] {
+            assert_eq!(
+                find(query).first().map(|entry| entry.action),
+                Some(action),
+                "{query}"
+            );
+        }
+        assert_eq!(find("").len(), COMMANDS.len());
+        assert!(find("zzz").is_empty());
+    }
 
     #[test]
     fn each_menu_has_entries_and_no_command_is_listed_twice() {

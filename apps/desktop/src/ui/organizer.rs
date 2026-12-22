@@ -112,7 +112,7 @@ impl EditorApp {
             tab.id == dialog.tab && tab.status.revision == dialog.revision && tab.editable()
         }) {
             self.organizer_dialog = None;
-            self.message = "Document changed. Open the page settings again.".into();
+            self.message = "The document changed. Open the tool again.".into();
             return;
         }
         let title = match dialog.kind {
@@ -197,7 +197,7 @@ impl EditorApp {
         if apply {
             let id = dialog.tab;
             let edit = dialog.edit();
-            if self.send(Command::Edit { id, edit }, "Applying page settings…") {
+            if self.send(Command::Edit { id, edit }, "Changing the page…") {
                 self.organizer_dialog = None;
             }
         } else if !open {

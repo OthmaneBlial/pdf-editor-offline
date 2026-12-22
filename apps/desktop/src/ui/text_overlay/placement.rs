@@ -206,7 +206,11 @@ impl EditorApp {
             }
             d.error = Some("Placement cancelled because the page view changed.".into());
         }
-        let response=ui.interact(image,egui::Id::new(("overlay-placement",tab,d.key.generation)),egui::Sense::click_and_drag()).on_hover_text("Drag outside the rectangle to place it; drag inside to move; drag a handle to resize. Focus this canvas and use arrow keys to nudge.");
+        let response = ui.interact(
+            image,
+            egui::Id::new(("overlay-placement", tab, d.key.generation)),
+            egui::Sense::click_and_drag(),
+        );
         response.widget_info(|| {
             egui::WidgetInfo::labeled(
                 egui::WidgetType::Other,
@@ -347,6 +351,7 @@ impl EditorApp {
         }
         if let Some(rect) = map.rectangle(d.request.rectangle) {
             let colors = crate::style::palette(ui.visuals().dark_mode);
+            preview(ui, d, &map, rect);
             ui.painter().rect_stroke(
                 rect,
                 2.0,
@@ -362,6 +367,47 @@ impl EditorApp {
             }
         }
     }
+}
+
+/// Draw the typed text where it will land. Line breaks can differ slightly from the
+/// saved page, which is always measured with the chosen font itself.
+fn preview(ui: &egui::Ui, d: &super::Dialog, map: &PageMap, rect: egui::Rect) {
+    let [x0, _, x1, y1] = d.request.rectangle;
+    let width = map.point([x0, y1]).distance(map.point([x1, y1]));
+    let scale = width / (x1 - x0) as f32;
+    let size = d.request.size as f32 * scale;
+    if d.request.value.is_empty() || !size.is_finite() || !(1.0..=400.0).contains(&size) {
+        return;
+    }
+    let color = egui::Rgba::from_rgb(
+        d.request.color[0] as f32,
+        d.request.color[1] as f32,
+        d.request.color[2] as f32,
+    );
+    let mut job = egui::text::LayoutJob::simple(
+        d.request.value.clone(),
+        egui::FontId::proportional(size),
+        color.into(),
+        width,
+    );
+    job.halign = match d.request.alignment {
+        pdf_core::TextAlignment::Left => egui::Align::LEFT,
+        pdf_core::TextAlignment::Center => egui::Align::Center,
+        pdf_core::TextAlignment::Right => egui::Align::RIGHT,
+    };
+    let anchor = match d.request.alignment {
+        pdf_core::TextAlignment::Left => x0,
+        pdf_core::TextAlignment::Center => (x0 + x1) / 2.0,
+        pdf_core::TextAlignment::Right => x1,
+    };
+    let galley = ui.painter().layout_job(job);
+    let angle = (map.rotation as f32).to_radians();
+    ui.painter()
+        .with_clip_rect(rect.intersect(ui.clip_rect()))
+        .add(
+            egui::epaint::TextShape::new(map.point([anchor, y1]), galley, egui::Color32::BLACK)
+                .with_angle(angle),
+        );
 }
 
 #[cfg(test)]

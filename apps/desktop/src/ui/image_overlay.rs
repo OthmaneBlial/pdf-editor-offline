@@ -28,13 +28,71 @@ pub(super) struct Dialog {
     pub error: Option<String>,
     pub canvas_mode: bool,
     gesture: Option<placement::Gesture>,
+    keep_ratio: bool,
+    loading: Option<std::sync::mpsc::Receiver<Result<pdf_render::RenderedPage, String>>>,
+    preview: Option<egui::TextureHandle>,
+    initial_rotation: u16,
 }
 impl Dialog {
     pub fn has_changes(&self) -> bool {
         !self.removal_selections.is_empty()
             || self.image_file.is_some()
             || self.request.rectangle != self.initial
-            || self.request.rotation != 0
+            || self.request.rotation != self.initial_rotation
+    }
+    /// Width over height of the picture as it stands on the unrotated page.
+    fn ratio(&self) -> Option<f64> {
+        let [width, height] = self.preview.as_ref()?.size();
+        let ratio = width as f64 / height as f64;
+        Some(if self.request.rotation % 180 == 0 {
+            ratio
+        } else {
+            1.0 / ratio
+        })
+    }
+    /// Largest frame with the picture's proportions in the middle of the current one.
+    fn fit_ratio(&mut self) {
+        let Some(ratio) = self.ratio().filter(|_| self.keep_ratio) else {
+            return;
+        };
+        let [x0, y0, x1, y1] = self.request.rectangle;
+        let (width, height) = (x1 - x0, y1 - y0);
+        let (width, height) = if width / height > ratio {
+            (height * ratio, height)
+        } else {
+            (width, width / ratio)
+        };
+        let (x, y) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
+        self.request.rectangle = [
+            x - width / 2.0,
+            y - height / 2.0,
+            x + width / 2.0,
+            y + height / 2.0,
+        ];
+    }
+    fn receive(&mut self, context: &egui::Context) {
+        let Some(answer) = self
+            .loading
+            .as_ref()
+            .and_then(|loading| loading.try_recv().ok())
+        else {
+            return;
+        };
+        self.loading = None;
+        match answer {
+            Ok(image) => {
+                self.preview = Some(context.load_texture(
+                    "picture",
+                    egui::ColorImage::from_rgba_unmultiplied(
+                        [image.width as usize, image.height as usize],
+                        &image.rgba,
+                    ),
+                    egui::TextureOptions::LINEAR,
+                ));
+                self.fit_ratio();
+            }
+            Err(error) => self.error = Some(error),
+        }
     }
     fn validate(&self) -> Result<(), &'static str> {
         if self.image_file.is_none() {
@@ -110,6 +168,8 @@ impl EditorApp {
         ];
         let id = tab.id;
         let revision = tab.status.revision;
+        // A picture on a turned page stands upright for the reader.
+        let initial_rotation = page.rotation.rem_euclid(360) as u16;
         let page = page.number;
         let Some(generation) = self.forms_generation.checked_add(1) else {
             self.message = "Draft counter exhausted".into();
@@ -125,7 +185,7 @@ impl EditorApp {
             request: pdf_core::ImageOverlay {
                 page,
                 rectangle: initial,
-                rotation: 0,
+                rotation: initial_rotation,
             },
             replacement_mode: false,
             redaction_mode: false,
@@ -144,6 +204,10 @@ impl EditorApp {
             error: None,
             canvas_mode: true,
             gesture: None,
+            keep_ratio: true,
+            loading: None,
+            preview: None,
+            initial_rotation,
         });
     }
     pub(super) fn image_current(&self) -> bool {
@@ -195,11 +259,11 @@ impl EditorApp {
             },
         };
         let message = if dialog.replacement_mode {
-            "Decoding and replacing selected image locally…"
+            "Replacing the image…"
         } else if dialog.visual_signature {
-            "Decoding and adding visual signature image locally…"
+            "Adding the signature…"
         } else {
-            "Decoding and inserting image locally…"
+            "Inserting the image…"
         };
         if !self.send(command, message) {
             return false;
@@ -228,6 +292,7 @@ impl EditorApp {
         let Some(dialog) = self.image_dialog.as_mut() else {
             return;
         };
+        dialog.receive(context);
         let enabled =
             !dialog.submitting && !dialog.stale && !self.busy && self.pending_saves.is_empty();
         let mut pick = false;
@@ -267,6 +332,7 @@ impl EditorApp {
                 ui.add_enabled_ui(enabled, |ui| {
                     ui.horizontal(|ui| {
                         ui.label(egui::RichText::new("Rotation").weak());
+                        let before = dialog.request.rotation;
                         for rotation in [0, 90, 180, 270] {
                             ui.selectable_value(
                                 &mut dialog.request.rotation,
@@ -274,7 +340,16 @@ impl EditorApp {
                                 format!("{rotation}°"),
                             );
                         }
+                        if (before + dialog.request.rotation) % 180 != 0 {
+                            dialog.fit_ratio();
+                        }
                     });
+                    if ui
+                        .checkbox(&mut dialog.keep_ratio, "Keep the picture's proportions")
+                        .changed()
+                    {
+                        dialog.fit_ratio();
+                    }
                     egui::CollapsingHeader::new("Exact position")
                         .id_salt("image-position")
                         .show(ui, |ui| {
@@ -335,6 +410,8 @@ impl EditorApp {
                 .pick_file()
             && let Some(dialog) = self.image_dialog.as_mut()
         {
+            dialog.loading = Some(crate::worker::picture::load(path.clone(), context));
+            dialog.preview = None;
             dialog.image_file = Some(path);
             dialog.error = None;
         }
