@@ -11,9 +11,11 @@ mod fonts;
 mod lines;
 mod matrix;
 mod reader;
+mod replace;
 mod tokens;
 
 pub use fonts::Family;
+pub use replace::{SkippedText, TextReplacement, TextReplacementReport};
 use serde::{Deserialize, Serialize};
 
 /// Text of one page, with a digest that ties edits to it.

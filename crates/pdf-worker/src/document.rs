@@ -10,6 +10,10 @@ pub const MAX_PASSWORD_BYTES: usize = 4096;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ReadOperation {
+    /// Paragraphs, titles and other editable text of a page.
+    PageText {
+        page: u32,
+    },
     ContentText {
         page: u32,
         offset: u32,
@@ -41,6 +45,12 @@ pub enum ReadOperation {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "operation", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Operation {
+    PageText {
+        page: u32,
+    },
+    ReplaceText {
+        request: pdf_core::TextReplacement,
+    },
     ContentText {
         page: u32,
         offset: u32,
@@ -108,6 +118,9 @@ pub enum Operation {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "mutation", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Mutation {
+    PageText {
+        edit: pdf_core::PageTextEdit,
+    },
     ContentTextEmbeddedFont {
         page: u32,
         source_fingerprint: [u8; 32],
@@ -255,6 +268,13 @@ pub struct RasterResult {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "result", rename_all = "snake_case", deny_unknown_fields)]
 pub enum DocumentResult {
+    PageText {
+        text: pdf_core::PageText,
+    },
+    TextReplaced {
+        info: DocumentInfo,
+        report: pdf_core::TextReplacementReport,
+    },
     ContentText {
         inventory: ContentTextPage,
     },
@@ -815,6 +835,35 @@ fn execute(request: Request) -> Result<Reply, String> {
                 payload,
             )
         }
+        Operation::PageText { page } => read_reply(
+            &document,
+            ReadOperation::PageText { page },
+            Some(&request.payload),
+        ),
+        Operation::ReplaceText { request } => {
+            let report = document
+                .replace_text(&request)
+                .map_err(|error| error.to_string())?;
+            if report.replaced == 0 {
+                let info = document.info().map_err(|error| error.to_string())?;
+                return reply(
+                    DocumentResult::TextReplaced { info, report },
+                    PayloadKind::None,
+                    vec![],
+                );
+            }
+            let payload = document
+                .verified_bytes()
+                .map_err(|error| error.to_string())?;
+            let info = PdfDocument::from_bytes(&payload, None)
+                .and_then(|document| document.info())
+                .map_err(|error| error.to_string())?;
+            reply(
+                DocumentResult::TextReplaced { info, report },
+                PayloadKind::Pdf,
+                payload,
+            )
+        }
         Operation::ContentText { page, offset } => read_reply(
             &document,
             ReadOperation::ContentText { page, offset },
@@ -1010,6 +1059,15 @@ fn read_reply(
     original: Option<&[u8]>,
 ) -> Result<Reply, String> {
     match operation {
+        ReadOperation::PageText { page } => reply(
+            DocumentResult::PageText {
+                text: document
+                    .page_text(page)
+                    .map_err(|error| error.to_string())?,
+            },
+            PayloadKind::None,
+            vec![],
+        ),
         ReadOperation::ContentText { page, offset } => {
             let source =
                 original.ok_or("Encrypted content inventory requires its ciphertext binding")?;
@@ -1224,6 +1282,12 @@ fn document_reply(document: PdfDocument, selected_page: Option<usize>) -> Result
 
 fn apply(document: &mut PdfDocument, mutation: Mutation) -> Result<Option<usize>, String> {
     let selected = match mutation {
+        Mutation::PageText { edit } => {
+            document
+                .edit_page_text(&edit)
+                .map_err(|error| error.to_string())?;
+            Some(edit.page as usize - 1)
+        }
         Mutation::ContentTextFace {
             page,
             source_fingerprint: _,

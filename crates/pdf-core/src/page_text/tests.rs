@@ -431,6 +431,42 @@ fn stale_and_senseless_requests_change_nothing() {
 }
 
 #[test]
+fn a_text_is_replaced_on_every_page() {
+    let first =
+        "BT /F1 12 Tf 14 TL 72 700 Td (The Old name is an old) Tj T* (name of the company) Tj ET";
+    let mut document = document(
+        &[
+            first,
+            "BT /F1 12 Tf 72 700 Td (nothing) Tj ET",
+            "BT /F1 12 Tf 72 700 Td (Old name) Tj 3 Tr 0 -50 Td (old name) Tj ET",
+        ],
+        |_| Dictionary::new(),
+    );
+    let mut request = TextReplacement {
+        find: "old name".into(),
+        replace: "brand".into(),
+        ..Default::default()
+    };
+    let mut copy = document.clone();
+    let report = copy.replace_text(&request).unwrap();
+    assert_eq!((report.replaced, report.skipped), (3, 1));
+    assert_eq!(report.pages, [1, 3]);
+    assert_eq!(report.reasons[0].page, 3);
+    let text = texts(&copy).join(" ").replace('\n', " ");
+    assert_eq!(text, "The brand is an brand of the company");
+
+    request.replace = "漢".into();
+    let report = document.clone().replace_text(&request).unwrap();
+    assert_eq!((report.replaced, report.skipped), (0, 4));
+
+    request.pages = vec![4];
+    assert!(document.replace_text(&request).is_err());
+    request.pages.clear();
+    request.find = " ".into();
+    assert!(document.replace_text(&request).is_err());
+}
+
+#[test]
 fn many_edits_do_not_pile_up() {
     let mut document = page("BT /F1 12 Tf 72 700 Td (Count 0 of many) Tj ET");
     for number in 0..30 {
