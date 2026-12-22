@@ -46,6 +46,8 @@ pub type Result<T> = std::result::Result<T, JournalError>;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionSummary {
     pub document_count: usize,
+    /// Documents whose current revision was never saved to a file.
+    pub unsaved_documents: usize,
     /// Combined current/undo/redo snapshot occurrences, not resident memory.
     pub bytes: usize,
     pub save_intents: usize,
@@ -352,6 +354,12 @@ impl Journal {
     pub fn summary(&self) -> SessionSummary {
         SessionSummary {
             document_count: self.manifest.documents.len(),
+            unsaved_documents: self
+                .manifest
+                .documents
+                .iter()
+                .filter(|document| document.saved_revision != Some(document.current.revision))
+                .count(),
             bytes: self
                 .manifest
                 .documents

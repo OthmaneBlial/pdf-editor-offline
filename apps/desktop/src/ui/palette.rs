@@ -1,5 +1,4 @@
 use super::{Action, EditorApp};
-use crate::state::Tab;
 use eframe::egui;
 
 impl EditorApp {
@@ -7,235 +6,85 @@ impl EditorApp {
         if !self.palette_open || self.close_target.is_some() {
             return;
         }
-        let mut execute = None;
+        let mut execute: Option<Action> = None;
         let mut open = true;
-        egui::Window::new("Commands · Command/Ctrl+K")
+        let (up, down, enter, escape) = context.input_mut(|input| {
+            let none = egui::Modifiers::NONE;
+            (
+                input.consume_key(none, egui::Key::ArrowUp),
+                input.consume_key(none, egui::Key::ArrowDown),
+                input.key_pressed(egui::Key::Enter),
+                input.key_pressed(egui::Key::Escape),
+            )
+        });
+        egui::Window::new("Commands")
             .open(&mut open)
             .collapsible(false)
             .resizable(false)
             .anchor(egui::Align2::CENTER_TOP, egui::vec2(0.0, 80.0))
-            .default_width(420.0)
+            .default_width(460.0)
             .show(context, |ui| {
                 let query = ui.add(
                     egui::TextEdit::singleline(&mut self.palette_query)
                         .hint_text("Find a command…")
+                        .desired_width(f32::INFINITY)
                         .char_limit(128),
                 );
                 if self.palette_focus {
                     query.request_focus();
                     self.palette_focus = false;
+                    self.palette_choice = 0;
+                }
+                if query.changed() {
+                    self.palette_choice = 0;
                 }
                 let needle = self.palette_query.to_lowercase();
-                let selected = self.selected();
-                let has_document = selected.is_some();
-                let editable = !self.busy && selected.is_some_and(Tab::editable);
-                let commands = [
-                    (
-                        "Number pages",
-                        Action::NumberPages,
-                        editable && self.pending_saves.is_empty(),
-                    ),
-                    (
-                        "Edit existing text",
-                        Action::ContentText,
-                        !self.busy && has_document && self.pending_saves.is_empty(),
-                    ),
-                    (
-                        "Add text overlay",
-                        Action::TextOverlay,
-                        editable && self.pending_saves.is_empty(),
-                    ),
-                    (
-                        "Sticky notes on this page",
-                        Action::Notes,
-                        !self.busy && has_document,
-                    ),
-                    (
-                        "Draw shapes and freehand",
-                        Action::VectorOverlay,
-                        editable && self.pending_saves.is_empty(),
-                    ),
-                    (
-                        "Draw visual signature (visual only)",
-                        Action::VisualSignature,
-                        editable && self.pending_saves.is_empty(),
-                    ),
-                    (
-                        "Type a visual signature (visual only)",
-                        Action::TypedSignature,
-                        editable && self.pending_saves.is_empty(),
-                    ),
-                    (
-                        "Add a visual signature image (visual only)",
-                        Action::ImageSignature,
-                        editable && self.pending_saves.is_empty(),
-                    ),
-                    (
-                        "Replace existing image instance",
-                        Action::ReplaceImage,
-                        editable && self.pending_saves.is_empty(),
-                    ),
-                    (
-                        "Permanently remove complete images into a separate copy",
-                        Action::RedactImages,
-                        editable
-                            && self.pending_saves.is_empty()
-                            && self.tabs.len() < crate::worker::MAX_TABS,
-                    ),
-                    ("PDF form fields", Action::Forms, !self.busy && has_document),
-                    ("Recover previous session", Action::Recovery, true),
-                    ("Open PDF", Action::Open, !self.busy && self.tabs.len() < 16),
-                    (
-                        "Images to PDF",
-                        Action::Images,
-                        !self.busy && self.tabs.len() < crate::worker::MAX_TABS,
-                    ),
-                    ("Save As new PDF", Action::Save, editable),
-                    (
-                        "Document properties",
-                        Action::Metadata,
-                        !self.busy && has_document,
-                    ),
-                    ("Search document text", Action::Search, has_document),
-                    ("Read extracted page text", Action::PageText, has_document),
-                    (
-                        "Extract page range",
-                        Action::ExtractPages,
-                        editable && self.tabs.len() < crate::worker::MAX_TABS,
-                    ),
-                    (
-                        "Insert image content",
-                        Action::ImageOverlay,
-                        editable && self.pending_saves.is_empty(),
-                    ),
-                    (
-                        "Split into new tabs",
-                        Action::Split,
-                        editable
-                            && self.pending_saves.is_empty()
-                            && self.tabs.len() < crate::worker::MAX_TABS,
-                    ),
-                    (
-                        "Merge PDF files",
-                        Action::Merge,
-                        editable
-                            && self.pending_saves.is_empty()
-                            && self.tabs.len() < crate::worker::MAX_TABS,
-                    ),
-                    (
-                        "Create targeted sanitized copy",
-                        Action::Sanitize,
-                        editable
-                            && self.pending_saves.is_empty()
-                            && self.tabs.len() < crate::worker::MAX_TABS,
-                    ),
-                    (
-                        "Create permanent text redacted copy",
-                        Action::RedactText,
-                        editable
-                            && self.pending_saves.is_empty()
-                            && self.tabs.len() < crate::worker::MAX_TABS,
-                    ),
-                    (
-                        "Delete page range",
-                        Action::DeletePages,
-                        editable && selected.is_some_and(|tab| tab.status.info.page_count > 1),
-                    ),
-                    (
-                        "Duplicate page range",
-                        Action::DuplicatePages,
-                        editable
-                            && self.pending_saves.is_empty()
-                            && selected.is_some_and(|tab| {
-                                tab.status.info.page_count < pdf_core::MAX_PAGES
-                            }),
-                    ),
-                    ("Rotate current page left", Action::Rotate(-90), editable),
-                    ("Rotate current page right", Action::Rotate(90), editable),
-                    (
-                        "Move current page earlier",
-                        Action::Move(true),
-                        editable && selected.is_some_and(|tab| tab.page > 0),
-                    ),
-                    (
-                        "Move current page later",
-                        Action::Move(false),
-                        editable
-                            && selected
-                                .is_some_and(|tab| tab.page + 1 < tab.status.info.page_count),
-                    ),
-                    (
-                        "Reverse all pages",
-                        Action::Reverse,
-                        editable && selected.is_some_and(|tab| tab.status.info.page_count > 1),
-                    ),
-                    (
-                        "Insert blank page",
-                        Action::InsertBlank,
-                        editable
-                            && selected.is_some_and(|tab| {
-                                tab.status.info.page_count < pdf_core::MAX_PAGES
-                            }),
-                    ),
-                    ("Crop current page", Action::Crop, editable),
-                    (
-                        "Undo",
-                        Action::Undo,
-                        !self.busy && selected.is_some_and(|tab| tab.status.can_undo),
-                    ),
-                    (
-                        "Redo",
-                        Action::Redo,
-                        !self.busy && selected.is_some_and(|tab| tab.status.can_redo),
-                    ),
-                    (
-                        "Previous page",
-                        Action::Previous,
-                        selected.is_some_and(|tab| tab.page > 0),
-                    ),
-                    (
-                        "Next page",
-                        Action::Next,
-                        selected.is_some_and(|tab| tab.page + 1 < tab.status.info.page_count),
-                    ),
-                    ("Restore actual size", Action::Zoom(1.0), has_document),
-                    ("Show or hide sidebar", Action::ToggleSidebar, true),
-                    ("Show or hide inspector", Action::ToggleInspector, true),
-                    ("Switch dark or light theme", Action::Theme, true),
-                    (
-                        "Close current PDF",
-                        Action::Close,
-                        !self.busy && has_document,
-                    ),
-                    ("Quit application", Action::Quit, true),
-                ];
-                let mut first = None;
+                // Words may come in any order: "page delete" finds "Delete pages…".
+                let found = super::commands::COMMANDS
+                    .iter()
+                    .filter(|entry| {
+                        let label = entry.label.to_lowercase();
+                        needle.split_whitespace().all(|word| label.contains(word))
+                    })
+                    .map(|entry| (entry, self.available(entry.action)))
+                    .collect::<Vec<_>>();
+                let ready = found.iter().filter(|(_, enabled)| *enabled).count();
+                if down && ready > 0 {
+                    self.palette_choice = (self.palette_choice + 1) % ready;
+                }
+                if up && ready > 0 {
+                    self.palette_choice = (self.palette_choice + ready - 1) % ready;
+                }
+                self.palette_choice = self.palette_choice.min(ready.saturating_sub(1));
+                if found.is_empty() {
+                    ui.weak("No command matches these words.");
+                }
+                let mut position = 0;
                 egui::ScrollArea::vertical()
                     .max_height(380.0)
                     .show(ui, |ui| {
-                        for (label, action, enabled) in commands {
-                            if label.to_lowercase().contains(&needle) {
-                                if enabled && first.is_none() {
-                                    first = Some(action);
-                                }
-                                if ui
-                                    .add_enabled(
-                                        enabled,
-                                        egui::Button::new(label)
-                                            .min_size(egui::vec2(ui.available_width(), 28.0)),
-                                    )
-                                    .clicked()
-                                {
-                                    execute = Some(action);
-                                }
+                        ui.spacing_mut().item_spacing.y = 2.0;
+                        for (entry, enabled) in found {
+                            let current = enabled && position == self.palette_choice;
+                            position += usize::from(enabled);
+                            let mut button = egui::Button::new(entry.label)
+                                .selected(current)
+                                .stroke(egui::Stroke::NONE)
+                                .min_size(egui::vec2(ui.available_width(), 28.0));
+                            if let Some(hint) = super::shortcuts::hint(context, entry.action) {
+                                button = button.shortcut_text(hint);
+                            }
+                            let response = ui.add_enabled(enabled, button);
+                            if current && (up || down) {
+                                response.scroll_to_me(None);
+                            }
+                            if response.clicked() || (current && enter) {
+                                execute = Some(entry.action);
                             }
                         }
                     });
-                if ui.input(|input| input.key_pressed(egui::Key::Enter)) {
-                    execute = first;
-                }
             });
-        if context.input(|input| input.key_pressed(egui::Key::Escape)) {
+        if escape {
             open = false;
         }
         self.palette_open = open;

@@ -1,6 +1,7 @@
 use eframe::egui::{self, Color32, Rect, Sense, Stroke, vec2};
 
-/// Native vector counterpart of docs/assets/logo.svg; no bitmap or network loader.
+/// The folded sheets of docs/assets/logo.svg in the shell's colors, drawn without
+/// a bitmap or network loader.
 pub fn logo(ui: &mut egui::Ui) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(vec2(28.0, 28.0), Sense::hover());
     let painter = ui.painter_at(rect);
@@ -9,14 +10,13 @@ pub fn logo(ui: &mut egui::Ui) -> egui::Response {
     let bounds = |x: f32, y: f32, width: f32, height: f32| {
         Rect::from_min_size(point(x, y), vec2(width, height) * scale)
     };
-    let forest = Color32::from_rgb(6, 62, 50);
-    let copper = Color32::from_rgb(173, 91, 47);
-    painter.rect_filled(rect, 58.0 * scale, forest);
-    painter.rect_filled(bounds(43.0, 83.0, 143.0, 136.0), 12.0 * scale, copper);
+    let line = Color32::from_rgb(30, 46, 104);
+    let signal = Color32::from_rgb(255, 201, 23);
+    painter.rect_filled(bounds(43.0, 83.0, 143.0, 136.0), 12.0 * scale, signal);
     painter.rect_filled(
         bounds(56.0, 66.0, 140.0, 146.0),
         12.0 * scale,
-        Color32::from_rgb(216, 211, 189),
+        Color32::from_rgb(172, 184, 222),
     );
     painter.add(egui::Shape::convex_polygon(
         [
@@ -35,7 +35,7 @@ pub fn logo(ui: &mut egui::Ui) -> egui::Response {
         .into_iter()
         .map(|(x, y)| point(x, y))
         .collect(),
-        Color32::from_rgb(250, 246, 234),
+        Color32::WHITE,
         Stroke::NONE,
     ));
     painter.add(egui::Shape::convex_polygon(
@@ -47,23 +47,23 @@ pub fn logo(ui: &mut egui::Ui) -> egui::Response {
             point(150.0, 78.0),
         ]
         .into(),
-        Color32::from_rgb(200, 217, 203),
+        Color32::from_rgb(206, 214, 238),
         Stroke::NONE,
     ));
     painter.line_segment(
         [point(88.0, 112.0), point(88.0, 164.0)],
-        Stroke::new(3.0 * scale, copper),
+        Stroke::new(3.0 * scale, signal),
     );
     for y in [112.0, 164.0] {
-        painter.circle_filled(point(88.0, y), 6.0 * scale, copper);
+        painter.circle_filled(point(88.0, y), 6.0 * scale, signal);
     }
     for (y, length) in [(112.0, 48.0), (138.0, 36.0), (164.0, 25.0)] {
         painter.line_segment(
             [point(107.0, y), point(107.0 + length, y)],
-            Stroke::new(10.0 * scale, forest),
+            Stroke::new(10.0 * scale, line),
         );
         for x in [107.0, 107.0 + length] {
-            painter.circle_filled(point(x, y), 5.0 * scale, forest);
+            painter.circle_filled(point(x, y), 5.0 * scale, line);
         }
     }
     response.widget_info(|| {

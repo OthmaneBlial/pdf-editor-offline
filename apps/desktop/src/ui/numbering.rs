@@ -67,7 +67,7 @@ impl EditorApp {
                 color: [0.0; 3],
                 alignment: TextAlignment::Center,
             },
-            font_file: None,
+            font_file: Some(crate::fonts::built_in()),
             submitting: false,
             stale: false,
             error: None,
@@ -143,27 +143,82 @@ impl EditorApp {
         let enabled = !self.busy && !d.stale && !d.submitting;
         let mut apply = false;
         let mut discard = false;
-        egui::Window::new("Number pages").collapsible(false).default_width(390.0).max_width((context.content_rect().width()-32.0).max(220.0)).max_height((context.content_rect().height()-32.0).max(180.0)).show(context,|ui|{
-            ui.label("Add upright page numbers as new text. All selected pages form one undoable edit.");
-            if d.stale{ui.colored_label(ui.visuals().error_fg_color,"The document changed. Copy your settings, then discard and reopen this dialog.");}
-            egui::ScrollArea::vertical().max_height((ui.available_height()-76.0).max(60.0)).show(ui,|ui|{
-                ui.add_enabled_ui(enabled,|ui|{
-                    let label=ui.label("Pages to number");ui.add(egui::TextEdit::singleline(&mut d.range).char_limit(8192).desired_width(f32::INFINITY)).labelled_by(label.id);
-                    let label=ui.label("First number");ui.add(egui::TextEdit::singleline(&mut d.first_number).char_limit(20).desired_width(150.0)).labelled_by(label.id);
-                    ui.horizontal(|ui|{ui.selectable_value(&mut d.request.position,NumberPosition::Header,"Header");ui.selectable_value(&mut d.request.position,NumberPosition::Footer,"Footer");});
-                    for (name,value) in [("Edge margin (PDF units)",&mut d.request.margin),("Number band height (PDF units)",&mut d.request.height),("Font size (PDF units)",&mut d.request.size)] {ui.horizontal(|ui|{ui.label(name);ui.add(egui::DragValue::new(value).speed(0.5));});}
-                    egui::ComboBox::from_label("Alignment").selected_text(match d.request.alignment{TextAlignment::Left=>"Left",TextAlignment::Center=>"Center",TextAlignment::Right=>"Right"}).show_ui(ui,|ui|{for (name,value) in [("Left",TextAlignment::Left),("Center",TextAlignment::Center),("Right",TextAlignment::Right)]{if ui.selectable_label(std::mem::discriminant(&d.request.alignment)==std::mem::discriminant(&value),name).clicked(){d.request.alignment=value;}}});
-                    ui.horizontal(|ui|{ui.label("Number color");let mut rgb=d.request.color.map(|v|v as f32);ui.color_edit_button_rgb(&mut rgb);d.request.color=rgb.map(f64::from);});
-                    if ui.button("Choose covering font…").clicked(){d.font_file=rfd::FileDialog::new().add_filter("TrueType / OpenType",&["ttf","otf"]).pick_file().or_else(||d.font_file.clone());}
-                    if let Some(font)=&d.font_file{ui.label(font.file_name().unwrap_or_default().to_string_lossy());}
+        crate::style::tool_panel(context, "Number pages").show(context, |ui| {
+            let danger = ui.visuals().error_fg_color;
+            if d.stale {
+                ui.colored_label(danger, "The document changed. Close this panel and start again.");
+            }
+            ui.add_enabled_ui(enabled, |ui| {
+                crate::style::field(ui, "Pages, such as 1-3, 5", |ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut d.range)
+                            .char_limit(8192)
+                            .desired_width(f32::INFINITY),
+                    )
                 });
-                match d.selected(count){Ok(pages)=>{ui.label(format!("{} pages · document order · numbers {}–{}",pages.len(),d.first_number,d.first_number.parse::<u64>().unwrap_or(0)+pages.len() as u64-1));},Err(error)=>{ui.colored_label(ui.visuals().error_fg_color,error);}}
-                ui.small("Numbers are added inside the visible page edges. Existing text is preserved. Font coverage and fit are checked before any page is changed.");
+                crate::style::field(ui, "First number", |ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut d.first_number)
+                            .char_limit(20)
+                            .desired_width(120.0),
+                    )
+                });
+                ui.label(egui::RichText::new("Position").weak());
+                ui.horizontal(|ui| {
+                    ui.selectable_value(&mut d.request.position, NumberPosition::Header, "Header");
+                    ui.selectable_value(&mut d.request.position, NumberPosition::Footer, "Footer");
+                });
+                crate::style::alignment(ui, &mut d.request.alignment);
+                ui.label(egui::RichText::new("Font").weak());
+                crate::style::font_picker(ui, &mut d.font_file, &["ttf", "otf"]);
+                egui::Grid::new("numbering-style").num_columns(2).spacing([12.0, 8.0]).show(ui, |ui| {
+                    for (name, value) in [
+                        ("Size", &mut d.request.size),
+                        ("Distance from the edge", &mut d.request.margin),
+                        ("Line height", &mut d.request.height),
+                    ] {
+                        let label = ui.label(egui::RichText::new(name).weak());
+                        ui.add(egui::DragValue::new(value).speed(0.5).suffix(" pt"))
+                            .labelled_by(label.id);
+                        ui.end_row();
+                    }
+                    ui.label(egui::RichText::new("Color").weak());
+                    let mut rgb = d.request.color.map(|v| v as f32);
+                    if ui.color_edit_button_rgb(&mut rgb).changed() {
+                        d.request.color = rgb.map(f64::from);
+                    }
+                    ui.end_row();
+                });
             });
-            if let Some(error)=&d.error{ui.colored_label(ui.visuals().error_fg_color,error);}
-            ui.horizontal_wrapped(|ui|{
-                if ui.button("Copy settings").clicked(){context.copy_text(format!("Pages: {}\nFirst number: {}\n{}",d.range,d.first_number,serde_json::to_string_pretty(&serde_json::json!({"position":d.request.position,"margin":d.request.margin,"height":d.request.height,"size":d.request.size,"color":d.request.color,"alignment":d.request.alignment})).unwrap_or_default()));}
-                apply=ui.add_enabled(enabled&&d.font_file.is_some()&&d.selected(count).is_ok(),crate::style::primary("Add page numbers",ui.visuals().dark_mode)).clicked();discard=ui.add_enabled(!d.submitting,egui::Button::new("Discard numbering draft")).clicked();});
+            match d.selected(count) {
+                Ok(pages) => {
+                    let first = d.first_number.parse::<u64>().unwrap_or(0);
+                    ui.label(format!(
+                        "{} pages, numbered {first} to {}",
+                        pages.len(),
+                        first.saturating_add(pages.len() as u64).saturating_sub(1)
+                    ));
+                }
+                Err(error) => {
+                    ui.colored_label(danger, error);
+                }
+            }
+            crate::style::limits(ui, "Numbers are added inside the visible page and can be undone together. Existing text stays unchanged. If a number does not fit, no page is changed.");
+            if let Some(error) = &d.error {
+                ui.colored_label(danger, error);
+            }
+            ui.add_space(6.0);
+            ui.horizontal_wrapped(|ui| {
+                apply = ui
+                    .add_enabled(
+                        enabled && d.font_file.is_some() && d.selected(count).is_ok(),
+                        crate::style::primary("Add page numbers", ui.visuals().dark_mode),
+                    )
+                    .clicked();
+                discard = ui
+                    .add_enabled(!d.submitting, egui::Button::new("Cancel"))
+                    .clicked();
+            });
         });
         if discard {
             self.numbering_dialog = None;

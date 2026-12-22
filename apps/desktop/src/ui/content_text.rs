@@ -75,23 +75,21 @@ impl Dialog {
     }
     fn validate(&self) -> Result<(), &'static str> {
         if self.face_draft() {
-            return Err("Apply or reset the font draft before replacing text.");
+            return Err("Apply or reset the font change first.");
         }
         if self.property_draft() {
-            return Err("Apply or reset the property draft before replacing text.");
+            return Err("Apply or reset the style change first.");
         }
         let run = self
             .selected
             .and_then(|index| self.inventory.as_ref()?.runs.get(index))
-            .ok_or("Select a text run.")?;
+            .ok_or("Choose a line of text.")?;
         if !run.writable {
-            return Err("This run is outside the supported editing tier.");
+            return Err("This text cannot be edited in place.");
         }
         if run.embedded_font.is_some() {
             if !self.allow_width_change {
-                return Err(
-                    "Editing embedded-font text requires explicit width-change acknowledgement.",
-                );
+                return Err("Allow the line to get longer or shorter first.");
             }
             if self.replacement.len() > 64 * 1024 {
                 return Err("Text must fit within 64 KiB; it has not been truncated.");
@@ -100,7 +98,7 @@ impl Dialog {
                 return Err("Bounded embedded-font layout is unavailable.");
             }
             if !self.text_changed() {
-                return Err("Enter a changed value.");
+                return Err("Change the text first.");
             }
             // Font coverage and positioned shaping require the real PDF font
             // program, so the existing child validates them before mutation.
@@ -116,11 +114,11 @@ impl Dialog {
                 return Err("StandardEncoding quote codes are ambiguous; no value was truncated.");
             }
             return Err(
-                "Preserve word advances or explicitly allow bounded width change. Text must be covered by this run's supported font and encoding; no value was truncated or substituted.",
+                "This changes the line width: allow it below. If it is already allowed, the font of this line lacks one of these characters.",
             );
         }
         if !self.text_changed() {
-            return Err("Enter a changed value.");
+            return Err("Change the text first.");
         }
         Ok(())
     }
@@ -133,15 +131,15 @@ impl Dialog {
     }
     fn property_change(&self) -> Result<pdf_core::ContentTextPropertyChange, &'static str> {
         if self.face_draft() {
-            return Err("Apply or reset the font draft before applying properties.");
+            return Err("Apply or reset the font change first.");
         }
         if self.text_changed() {
-            return Err("Replace or reset the text draft before applying properties.");
+            return Err("Apply or reset the text change first.");
         }
         let run = self
             .selected
             .and_then(|index| self.inventory.as_ref()?.runs.get(index))
-            .ok_or("Select a text run.")?;
+            .ok_or("Choose a line of text.")?;
         let layout = run
             .layout
             .as_ref()
@@ -156,24 +154,25 @@ impl Dialog {
             .then_some(self.position),
             fill_rgb: self.rgb_enabled.then_some(self.rgb),
         };
-        run.property_position(&change).map_err(|_|"Choose a supported run and finite bounded properties; RGB must be between zero and one.")?;
+        run.property_position(&change)
+            .map_err(|_| "Choose a size between 1 and 1000 and a position on the page.")?;
         Ok(change)
     }
     fn face_change(&self) -> Result<pdf_core::ContentTextFaceChange, &'static str> {
         if self.font_file.is_some() {
-            return Err("Apply or reset the chosen-font draft first.");
+            return Err("Apply or reset the chosen font first.");
         }
         if self.text_changed() || self.property_draft() {
-            return Err("Apply or reset other drafts before changing the font face.");
+            return Err("Apply or reset the other change first.");
         }
         let run = self
             .selected
             .and_then(|index| self.inventory.as_ref()?.runs.get(index))
-            .ok_or("Select a text run.")?;
+            .ok_or("Choose a line of text.")?;
         let font = self
             .target_face
             .filter(|font| Some(*font) != run.standard_font)
-            .ok_or("Choose a different font face.")?;
+            .ok_or("Choose another font.")?;
         let change = pdf_core::ContentTextFaceChange {
             identity: run.identity.clone(),
             expected: run.text.clone().ok_or("Text is unavailable.")?,
@@ -181,7 +180,8 @@ impl Dialog {
             replacement: None,
             layout_policy: self.layout_policy(),
         };
-        run.face_position(&change).map_err(|_|"Choose a supported run and explicitly allow width changes if the new face changes word or space advances.")?;
+        run.face_position(&change)
+            .map_err(|_| "Allow the line to get longer or shorter first.")?;
         Ok(change)
     }
     fn embedded_change(&self) -> Result<pdf_core::ContentTextEmbeddedChange, &'static str> {
@@ -189,17 +189,17 @@ impl Dialog {
             return Err("Choose a TrueType font.");
         }
         if self.property_draft() {
-            return Err("Apply or reset property drafts before changing the font.");
+            return Err("Apply or reset the style change first.");
         }
         if !self.allow_width_change {
-            return Err("Explicitly allow font width change before applying a chosen font.");
+            return Err("Allow the line to get longer or shorter first.");
         }
         let run = self
             .selected
             .and_then(|index| self.inventory.as_ref()?.runs.get(index))
-            .ok_or("Select a text run.")?;
+            .ok_or("Choose a line of text.")?;
         if !run.properties_writable {
-            return Err("This run is outside the supported embedded-font tier.");
+            return Err("The font of this text cannot be changed.");
         }
         if self.replacement.len() > 64 * 1024 {
             return Err("Text must fit within 64 KiB; it has not been truncated.");
@@ -473,97 +473,258 @@ impl EditorApp {
         let mut apply_face = false;
         let mut discard = false;
         let mut next = None;
-        egui::Window::new("Edit existing text").default_width(540.0).max_width((context.content_rect().width()-32.0).max(220.0)).max_height((context.content_rect().height()-32.0).max(180.0)).collapsible(false).anchor(egui::Align2::CENTER_CENTER,egui::Vec2::ZERO).show(context,|ui|{
-            ui.label(format!("Page {} · original text operands",dialog.key.page));
-            ui.small("Guarded direct text runs and recognized generated Tj/TJ. Default: preserve word advances. A chosen TrueType font requires explicit width change. No wrapping or fitting. Old bytes remain recoverable.");
-            if !editable {ui.colored_label(ui.visuals().error_fg_color,"This document is read-only.");}
-            if dialog.stale {ui.colored_label(ui.visuals().error_fg_color,"The document or page changed. Copy your draft, then discard and reopen.");}
-            if let Some(inventory)=&dialog.inventory {
-                    if inventory.runs.is_empty(){ui.label("No supported direct text runs; arbitrary TJ arrays and Form XObjects remain outside this tier.");}
-                    else {ui.label(format!("Runs {}–{} of {}",inventory.offset+1,inventory.offset as usize+inventory.runs.len(),inventory.total_runs));}
-                    let mut selected=None;
-                    let select_enabled=enabled&&!dialog.has_changes();
-                    let run_label=|index:usize,run:&pdf_core::ContentTextRun|{let preview=run.text.as_ref().map(|text|{let mut preview=text.chars().take(40).collect::<String>();if text.len()>40{preview.push('…');}preview}).unwrap_or_else(||"unsupported".into());format!("Run {} · {}",inventory.offset as usize+index+1,preview)};
-                    let draw_runs=|ui:&mut egui::Ui|{
-                    for (index,run) in inventory.runs.iter().enumerate() {
-                        let label=run_label(index,run);
-                        if ui.add_enabled(select_enabled,egui::Button::new(label).selected(dialog.selected==Some(index))).clicked(){selected=Some(index);}
+        crate::style::tool_panel(context, "Edit existing text").show(context, |ui| {
+            let danger = ui.visuals().error_fg_color;
+            if !editable {
+                ui.colored_label(danger, "This document is read only.");
+            }
+            if dialog.stale {
+                ui.colored_label(danger, "The document changed. Copy your text, then close and start again.");
+            }
+            let Some(inventory) = &dialog.inventory else {
+                if dialog.error.is_none() {
+                    ui.weak("Reading the text of this page…");
+                }
+                if let Some(error) = &dialog.error {
+                    ui.colored_label(danger, error);
+                }
+                discard = ui
+                    .add_enabled(!dialog.submitting, egui::Button::new("Close"))
+                    .clicked();
+                return;
+            };
+            let free = enabled && !dialog.has_changes();
+            if inventory.runs.is_empty() {
+                ui.label("No text on this page can be edited in place.");
+            }
+            let mut selected = None;
+            let width = ui.available_width();
+            egui::ScrollArea::vertical()
+                .id_salt("existing-text-runs")
+                .max_height(if dialog.selected.is_some() { 150.0 } else { 320.0 })
+                .show(ui, |ui| {
+                    for (index, run) in inventory.runs.iter().enumerate() {
+                        let text = run.text.as_deref().unwrap_or("Text that cannot be read");
+                        let button = egui::Button::new(text)
+                            .selected(dialog.selected == Some(index))
+                            .frame_when_inactive(dialog.selected == Some(index))
+                            .min_size(egui::vec2(width - 12.0, 0.0))
+                            .truncate();
+                        if ui.add_enabled(free, button).clicked() {
+                            selected = Some(index);
+                        }
                     }
-                    };
-                    if dialog.properties_mode || dialog.face_mode {let title=dialog.selected.and_then(|index|inventory.runs.get(index).map(|run|run_label(index,run))).unwrap_or_else(||"Select a run".into());egui::ComboBox::from_id_salt("existing-property-run").selected_text(title).show_ui(ui,draw_runs);}
-                    else {egui::ScrollArea::vertical().id_salt("existing-text-runs").max_height(120.0).show(ui,draw_runs);}
-                    if let Some(index)=selected {dialog.select(index);}
-            }else {ui.label("Loading bounded inventory…");}
-            ui.add_enabled_ui(enabled,|ui|{ui.horizontal(|ui|{
-                if ui.selectable_label(!dialog.properties_mode&&!dialog.face_mode,"Text value").clicked(){dialog.properties_mode=false;dialog.face_mode=false;}
-                if ui.selectable_label(dialog.properties_mode,"Text properties").clicked(){dialog.properties_mode=true;dialog.face_mode=false;}
-                if ui.selectable_label(dialog.face_mode,"Font face").clicked(){if !dialog.face_mode {dialog.allow_width_change=false;}dialog.properties_mode=false;dialog.face_mode=true;}
-            });});
-            if dialog.properties_mode {ui.label("Original text properties · same font and text");}
-            if !dialog.properties_mode && !dialog.face_mode && let Some(run)=dialog.selected.and_then(|index|dialog.inventory.as_ref()?.runs.get(index)) {
-                ui.add_enabled(enabled&&editable&&run.writable&&run.layout.is_some(),egui::Checkbox::new(&mut dialog.allow_width_change,"Allow line width change"));
-                if let Some(expected)=&run.text && let (Ok(before),Ok(after))=(run.replacement_position(expected),run.replacement_position(&dialog.replacement)) {
-                    ui.label(format!("Nominal advance: {:.3} → {:.3} content-space units",before.nominal_advance,after.nominal_advance));
+                });
+            if dialog.key.offset > 0 || inventory.next_offset.is_some() {
+                ui.horizontal(|ui| {
+                    if ui
+                        .add_enabled(free && dialog.key.offset > 0, egui::Button::new("First texts"))
+                        .clicked()
+                    {
+                        next = Some(0);
+                    }
+                    if let Some(offset) = inventory.next_offset
+                        && ui.add_enabled(free, egui::Button::new("Next texts")).clicked()
+                    {
+                        next = Some(offset);
+                    }
+                    ui.weak(format!(
+                        "{} to {} of {}",
+                        inventory.offset + 1,
+                        inventory.offset as usize + inventory.runs.len(),
+                        inventory.total_runs
+                    ));
+                });
+            }
+            if let Some(index) = selected {
+                dialog.select(index);
+            }
+            let run = dialog
+                .selected
+                .and_then(|index| dialog.inventory.as_ref()?.runs.get(index));
+            if let Some(run) = run {
+                ui.separator();
+                ui.add_enabled_ui(enabled, |ui| {
+                    ui.horizontal(|ui| {
+                        let text = !dialog.properties_mode && !dialog.face_mode;
+                        if ui.selectable_label(text, "Text").clicked() {
+                            dialog.properties_mode = false;
+                            dialog.face_mode = false;
+                        }
+                        if ui.selectable_label(dialog.properties_mode, "Size and color").clicked() {
+                            dialog.properties_mode = true;
+                            dialog.face_mode = false;
+                        }
+                        if ui.selectable_label(dialog.face_mode, "Font").clicked() && !dialog.face_mode {
+                            dialog.allow_width_change = false;
+                            dialog.properties_mode = false;
+                            dialog.face_mode = true;
+                        }
+                    });
+                });
+                let writable = enabled && editable && run.properties_writable;
+                let reason = if dialog.properties_mode || dialog.face_mode {
+                    &run.properties_refusal_reason
+                } else {
+                    &run.refusal_reason
+                };
+                if let Some(reason) = reason {
+                    ui.label(reason);
+                }
+                if dialog.properties_mode {
+                    ui.add_enabled_ui(writable, |ui| {
+                        egui::Grid::new("existing-style").num_columns(2).spacing([12.0, 8.0]).show(ui, |ui| {
+                            ui.checkbox(&mut dialog.size_enabled, "Size");
+                            ui.add_enabled(
+                                dialog.size_enabled,
+                                egui::DragValue::new(&mut dialog.size).speed(0.25).suffix(" pt"),
+                            );
+                            ui.end_row();
+                            ui.checkbox(&mut dialog.rgb_enabled, "Color");
+                            ui.add_enabled_ui(dialog.rgb_enabled, |ui| {
+                                ui.color_edit_button_rgb(&mut dialog.rgb);
+                            });
+                            ui.end_row();
+                            ui.checkbox(&mut dialog.position_enabled, "Position");
+                            ui.add_enabled_ui(dialog.position_enabled, |ui| {
+                                ui.horizontal(|ui| {
+                                    ui.add(egui::DragValue::new(&mut dialog.position[0]).speed(0.5).prefix("X "));
+                                    ui.add(egui::DragValue::new(&mut dialog.position[1]).speed(0.5).prefix("Y "));
+                                });
+                            });
+                            ui.end_row();
+                        });
+                    });
+                } else if dialog.face_mode {
+                    let current = run
+                        .standard_font
+                        .map(|font| font.pdf_name().to_owned())
+                        .or_else(|| run.embedded_font.as_ref().map(|font| font.postscript_name.clone()));
+                    if let Some(current) = current {
+                        ui.label(format!("Current font: {current}"));
+                    }
+                    ui.add_enabled_ui(writable, |ui| {
+                        let chosen = match (&dialog.font_file, dialog.target_face) {
+                            (Some(path), _) => crate::fonts::title(path),
+                            (None, Some(face)) => face.pdf_name().into(),
+                            (None, None) => "Choose a font".into(),
+                        };
+                        egui::ComboBox::from_id_salt("existing-font-face")
+                            .selected_text(chosen)
+                            .width(ui.available_width() - 8.0)
+                            .show_ui(ui, |ui| {
+                                for font in pdf_core::ContentTextFont::ALL {
+                                    let current = dialog.font_file.is_none() && dialog.target_face == Some(font);
+                                    if ui.selectable_label(current, font.pdf_name()).clicked() {
+                                        dialog.target_face = Some(font);
+                                        dialog.font_file = None;
+                                    }
+                                }
+                                if ui.selectable_label(false, "IBM Plex Sans (built in)").clicked() {
+                                    dialog.font_file = Some(crate::fonts::built_in());
+                                    dialog.target_face = None;
+                                }
+                                if ui.selectable_label(false, "Choose a font file…").clicked()
+                                    && let Some(path) = rfd::FileDialog::new()
+                                        .add_filter("TrueType font", &["ttf"])
+                                        .pick_file()
+                                {
+                                    dialog.font_file = Some(path);
+                                    dialog.target_face = None;
+                                }
+                            });
+                        if dialog.font_file.is_some() {
+                            crate::style::field(ui, "Text", |ui| {
+                                ui.add(
+                                    egui::TextEdit::multiline(&mut dialog.replacement)
+                                        .desired_rows(2)
+                                        .desired_width(f32::INFINITY)
+                                        .id_salt("chosen-font-text"),
+                                )
+                            });
+                        }
+                        ui.checkbox(&mut dialog.allow_width_change, "Let the line get longer or shorter");
+                    });
+                } else if run.text.is_some() {
+                    crate::style::field(ui, "New text", |ui| {
+                        let response = ui.add_enabled(
+                            enabled && editable && run.writable,
+                            egui::TextEdit::singleline(&mut dialog.replacement)
+                                .desired_width(f32::INFINITY)
+                                .id_salt(("existing-text-value", dialog.key.generation)),
+                        );
+                        if std::mem::take(&mut dialog.focus) {
+                            response.request_focus();
+                        }
+                        apply = (response.has_focus() || response.lost_focus())
+                            && ui.input(|input| input.key_pressed(egui::Key::Enter));
+                        response
+                    });
+                    ui.add_enabled(
+                        enabled && editable && run.writable && run.layout.is_some(),
+                        egui::Checkbox::new(&mut dialog.allow_width_change, "Let the line get longer or shorter"),
+                    );
                 }
             }
-            egui::ScrollArea::vertical().id_salt("existing-text-controls").max_height((ui.available_height()-86.0).max(90.0)).show(ui,|ui|{
-                if let Some(run)=dialog.selected.and_then(|index|dialog.inventory.as_ref()?.runs.get(index)) {
-                    if let Some(reason)=&run.refusal_reason {ui.label(reason);}
-                    if !dialog.properties_mode && !dialog.face_mode && let Some(expected)=&run.text {
-                        let mut original=expected.clone();let label=ui.label("Current text");
-                        ui.add(egui::TextEdit::singleline(&mut original).interactive(false).desired_width(f32::INFINITY)).labelled_by(label.id);
-                        let label=ui.label("Replacement text");
-                        let response=ui.add_enabled(enabled&&editable&&run.writable,egui::TextEdit::singleline(&mut dialog.replacement).desired_width(f32::INFINITY).id_salt(("existing-text-value",dialog.key.generation))).labelled_by(label.id);
-                        if std::mem::take(&mut dialog.focus){response.request_focus();}
-                        if let Some(font)=run.standard_font {ui.label(format!("Original font: {}",font.pdf_name()));}
-                        if let (Ok(before),Ok(after))=(run.replacement_position(expected),run.replacement_position(&dialog.replacement)) {
-                            ui.label(format!("Baseline start: ({:.3}, {:.3}); endpoint: ({:.3}, {:.3}) → ({:.3}, {:.3})",before.baseline_start[0],before.baseline_start[1],before.baseline_end[0],before.baseline_end[1],after.baseline_end[0],after.baseline_end[1]));
-                        }
-                        if dialog.allow_width_change {ui.label("Width changes can overlap nearby artwork or leave the page. Font and baseline stay fixed; there is no wrapping, fitting or old-ink clipping.");}
-                        apply=(response.has_focus()||response.lost_focus())&&ui.input(|input|input.key_pressed(egui::Key::Enter));
-                    }
-                    if dialog.properties_mode {
-                    if let Some(reason)=&run.properties_refusal_reason {ui.label(reason);}
-                    ui.add_enabled_ui(enabled&&editable&&run.properties_writable,|ui|{
-                        ui.horizontal(|ui|{ui.checkbox(&mut dialog.size_enabled,"Change font size");let label=ui.label("Font size");ui.add_enabled(dialog.size_enabled,egui::DragValue::new(&mut dialog.size).speed(0.25).prefix("Size ")).labelled_by(label.id);});
-                        ui.horizontal(|ui|{ui.checkbox(&mut dialog.position_enabled,"Move text matrix");let x=ui.label("Matrix X");ui.add_enabled(dialog.position_enabled,egui::DragValue::new(&mut dialog.position[0]).speed(0.5).prefix("X ")).labelled_by(x.id);let y=ui.label("Matrix Y");ui.add_enabled(dialog.position_enabled,egui::DragValue::new(&mut dialog.position[1]).speed(0.5).prefix("Y ")).labelled_by(y.id);});
-                        ui.horizontal(|ui|{ui.checkbox(&mut dialog.rgb_enabled,"Set RGB fill");let label=ui.label("Desired RGB");ui.add_enabled_ui(dialog.rgb_enabled,|ui|{ui.color_edit_button_rgb(&mut dialog.rgb).labelled_by(label.id);});});
-                        ui.add_enabled_ui(dialog.rgb_enabled,|ui|{ui.horizontal(|ui|{for (index,name) in ["Red","Green","Blue"].into_iter().enumerate(){let label=ui.label(name);ui.add(egui::DragValue::new(&mut dialog.rgb[index]).speed(0.01).range(0.0..=1.0).prefix(["R ","G ","B "][index])).labelled_by(label.id);}});});
-                    });
-                    ui.small("Matrix X/Y replace e/f in the original PDF text matrix. Size and width can overlap artwork or leave the page; there is no wrapping or fitting. RGB is an explicit new fill, not a guessed current color.");
-                    }
-                    if dialog.face_mode {
-                        if let Some(reason)=&run.properties_refusal_reason {ui.label(reason);}
-                        if let Some(font)=run.standard_font {ui.label(format!("Original font: {}",font.pdf_name()));}
-                        if let Some(font)=&run.embedded_font {ui.label(format!("Original embedded font: {}",font.postscript_name));}
-                        let label=ui.label("New standard font face");
-                        ui.add_enabled_ui(enabled&&editable&&run.properties_writable,|ui|{
-                            ui.checkbox(&mut dialog.allow_width_change,"Allow font width change");
-                            if ui.button("Choose TrueType font…").clicked() && let Some(path)=rfd::FileDialog::new().add_filter("TrueType font",&["ttf"]).pick_file(){dialog.font_file=Some(path);dialog.target_face=None;}
-                            if let Some(path)=&dialog.font_file{ui.label(path.file_name().unwrap_or(path.as_os_str()).to_string_lossy());let label=ui.label("Text with chosen font");ui.add(egui::TextEdit::multiline(&mut dialog.replacement).desired_rows(2).desired_width(f32::INFINITY).id_salt("chosen-font-text")).labelled_by(label.id);}
-                            ui.add_enabled_ui(dialog.font_file.is_none(),|ui|{
-                            egui::ComboBox::from_id_salt("existing-font-face").selected_text(dialog.target_face.map(|font|font.pdf_name()).unwrap_or("Choose a face")).show_ui(ui,|ui|{for font in pdf_core::ContentTextFont::ALL {ui.selectable_value(&mut dialog.target_face,Some(font),font.pdf_name());}}).response.labelled_by(label.id);
-                            });
-                        });
-                        if let (Some(expected),Ok(change))=(&run.text,dialog.face_change()) && let (Ok(before),Ok(after))=(run.replacement_position(expected),run.face_position(&change)) {
-                            ui.label(format!("Nominal advance: {:.3} → {:.3} content-space units",before.nominal_advance,after.nominal_advance));
-                        }
-                        ui.small("Keeps the original size and matrix. Chosen static TrueType fonts can encode covered Unicode and positioned kerning; unsupported fonts, scripts, missing glyphs or source structures are refused. No CFF, RTL, wrapping, fitting or old-ink clipping. New ink and width may overlap artwork or leave the page.");
-                    }
+            crate::style::limits(ui, "Edits one line at a time, in its own place. Lines do not wrap and nothing around them moves, so a longer line can cover its neighbor. Characters missing from the font are refused, never replaced. The earlier text can remain recoverable in the file: this is not redaction.");
+            let problem = if dialog.face_draft() {
+                if dialog.font_file.is_some() {
+                    dialog.embedded_change().err()
+                } else {
+                    dialog.face_change().err()
                 }
-                if !dialog.face_mode && dialog.text_changed() && let Err(reason)=dialog.validate(){ui.colored_label(ui.visuals().error_fg_color,reason);}
-                if dialog.property_draft() && let Err(reason)=dialog.property_change(){ui.colored_label(ui.visuals().error_fg_color,reason);}
-                if dialog.face_draft(){let reason=if dialog.font_file.is_some(){dialog.embedded_change().err()}else{dialog.face_change().err()};if let Some(reason)=reason{ui.colored_label(ui.visuals().error_fg_color,reason);}}
-                if let Some(error)=&dialog.error {ui.colored_label(ui.visuals().error_fg_color,error);}
-            });
-            ui.horizontal_wrapped(|ui|{
-                if dialog.face_mode {apply_face=ui.add_enabled(enabled&&editable&&if dialog.font_file.is_some(){dialog.embedded_change().is_ok()}else{dialog.face_change().is_ok()},egui::Button::new("Apply font face")).clicked();}
-                else if !dialog.properties_mode {apply|=ui.add_enabled(enabled&&editable&&dialog.validate().is_ok(),crate::style::primary("Replace existing text",ui.visuals().dark_mode)).clicked();}
-                else {apply_properties=ui.add_enabled(enabled&&editable&&dialog.property_change().is_ok(),egui::Button::new("Apply text properties")).clicked();}
-                discard=ui.add_enabled(!dialog.submitting,egui::Button::new("Discard draft and close")).clicked();
-                if ui.add_enabled(enabled&&dialog.has_changes(),egui::Button::new("Reset replacement")).clicked() && let Some(index)=dialog.selected {dialog.select(index);}
-                if ui.add_enabled(enabled&&!dialog.has_changes()&&dialog.key.offset>0,egui::Button::new("First runs")).clicked(){next=Some(0);}
-                if let Some(offset)=dialog.inventory.as_ref().and_then(|inventory|inventory.next_offset) && ui.add_enabled(enabled&&!dialog.has_changes(),egui::Button::new("Next runs")).clicked(){next=Some(offset);}
+            } else if dialog.property_draft() {
+                dialog.property_change().err()
+            } else if dialog.text_changed() {
+                dialog.validate().err()
+            } else {
+                None
+            };
+            if let Some(problem) = problem {
+                ui.colored_label(danger, problem);
+            }
+            if let Some(error) = &dialog.error {
+                ui.colored_label(danger, error);
+            }
+            ui.add_space(6.0);
+            ui.horizontal_wrapped(|ui| {
+                let ready = enabled && editable;
+                let dark = ui.visuals().dark_mode;
+                if dialog.selected.is_none() {
+                } else if dialog.face_mode {
+                    let valid = if dialog.font_file.is_some() {
+                        dialog.embedded_change().is_ok()
+                    } else {
+                        dialog.face_change().is_ok()
+                    };
+                    apply_face = ui
+                        .add_enabled(ready && valid, crate::style::primary("Change font", dark))
+                        .clicked();
+                } else if dialog.properties_mode {
+                    apply_properties = ui
+                        .add_enabled(
+                            ready && dialog.property_change().is_ok(),
+                            crate::style::primary("Change style", dark),
+                        )
+                        .clicked();
+                } else {
+                    apply |= ui
+                        .add_enabled(
+                            ready && dialog.validate().is_ok(),
+                            crate::style::primary("Replace text", dark),
+                        )
+                        .clicked();
+                }
+                if dialog.has_changes()
+                    && ui.add_enabled(enabled, egui::Button::new("Reset")).clicked()
+                    && let Some(index) = dialog.selected
+                {
+                    dialog.select(index);
+                }
+                let label = if dialog.has_changes() { "Discard draft" } else { "Close" };
+                discard = ui
+                    .add_enabled(!dialog.submitting, egui::Button::new(label))
+                    .clicked();
             });
         });
         if discard {

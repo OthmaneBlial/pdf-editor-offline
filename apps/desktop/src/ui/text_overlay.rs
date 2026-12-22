@@ -19,14 +19,16 @@ pub(super) struct Dialog {
     pub stale: bool,
     pub error: Option<String>,
     focus: bool,
-    canvas_mode: bool,
     snap: bool,
     gesture: Option<placement::Gesture>,
 }
 impl Dialog {
     pub fn has_changes(&self) -> bool {
         !self.request.value.is_empty()
-            || self.font_file.is_some()
+            || self
+                .font_file
+                .as_deref()
+                .is_none_or(|font| !crate::fonts::is_built_in(font))
             || self.request.rectangle != self.initial_rectangle
             || self.request.size != if self.visual_signature { 24.0 } else { 12.0 }
             || self.request.color != [0.0; 3]
@@ -140,12 +142,11 @@ impl EditorApp {
             },
             initial_rectangle: rectangle,
             bounds,
-            font_file: None,
+            font_file: Some(crate::fonts::built_in()),
             submitting: false,
             stale: false,
             error: None,
             focus: true,
-            canvas_mode: false,
             snap: false,
             gesture: None,
         });
@@ -211,58 +212,103 @@ impl EditorApp {
             return;
         };
         let enabled = !dialog.submitting && !dialog.stale && !self.busy;
-        if dialog.canvas_mode {
-            let mut apply = false;
-            let mut discard = false;
-            egui::Window::new(if dialog.visual_signature {"Place typed visual signature"} else {"Place new text overlay"}).collapsible(false).resizable(false).anchor(egui::Align2::RIGHT_TOP,egui::vec2(-12.0,88.0)).show(context,|ui|{
-                if dialog.visual_signature {ui.small("Artwork only · no certificate, signature field or identity verification.");}
-                ui.small("Drag to place · handles resize · inside moves · arrows nudge (Shift 10, Alt 0.1 PDF units)");
-                ui.add_enabled(enabled,egui::Checkbox::new(&mut dialog.snap,"Snap to 1 PDF unit"));
-                ui.horizontal_wrapped(|ui|{
-                    if ui.button("Show text controls").clicked(){dialog.canvas_mode=false;dialog.gesture=None;}
-                    apply=ui.add_enabled(enabled && dialog.validate().is_ok(),crate::style::primary(if dialog.visual_signature {"Add typed visual signature"} else {"Add overlay"},ui.visuals().dark_mode)).clicked();
-                    discard=ui.add_enabled(!dialog.submitting,egui::Button::new("Discard draft")).clicked();
-                });
-                if dialog.stale{ui.colored_label(ui.visuals().error_fg_color,"The document changed. Return to text controls to copy the draft.");}
-                if let Some(error)=&dialog.error{ui.colored_label(ui.visuals().error_fg_color,error);}
-            });
-            if discard {
-                self.overlay_dialog = None;
-            } else if apply {
-                self.apply_text_overlay();
-            }
-            return;
-        }
         let mut apply = false;
         let mut cancel = false;
-        egui::Window::new(if dialog.visual_signature {"Type a visual signature"} else {"Add text overlay"}).default_width(380.0).max_width((context.content_rect().width()-32.0).max(220.0)).max_height((context.content_rect().height()-32.0).max(180.0)).collapsible(false).anchor(egui::Align2::RIGHT_CENTER,egui::vec2(-16.0,0.0)).show(context,|ui|{
-            ui.label(format!("Page {} · adds new text over the existing page",dialog.request.page));
-            if dialog.visual_signature {ui.small("Visual artwork only: no certificate signing, signature field, identity verification or tamper protection. Your signature is not saved to an asset library.");}
-            if dialog.stale {ui.colored_label(ui.visuals().error_fg_color,"The document or page changed. Copy your text, then close and reopen this dialog.");}
-            egui::ScrollArea::vertical().max_height((ui.available_height()-86.0).max(70.0)).show(ui,|ui|{
-                let label=ui.label(if dialog.visual_signature {"Typed signature text"} else {"Overlay text"});let response=ui.add_enabled(enabled,egui::TextEdit::multiline(&mut dialog.request.value).desired_rows(if dialog.visual_signature {2} else {5}).desired_width(f32::INFINITY).hint_text(if dialog.visual_signature {"Text for your visual signature"} else {"Text to add to this page"}).id_salt("overlay-value")).labelled_by(label.id);
-                if std::mem::take(&mut dialog.focus){response.request_focus();}
-
-                if dialog.request.value.chars().any(|c| matches!(u32::from(c),0x590..=0x8ff|0xfb1d..=0xfdff|0xfe70..=0xfeff|0x1ee00..=0x1eeff)) {
-                    ui.small("Right-to-left text may look different in this input box; the PDF is shaped with your chosen font.");
+        let signature = dialog.visual_signature;
+        let title = if signature {
+            "Type a signature"
+        } else {
+            "New text"
+        };
+        crate::style::tool_panel(context, title).show(context, |ui| {
+            let danger = ui.visuals().error_fg_color;
+            if dialog.stale {
+                ui.colored_label(danger, "The document changed. Copy your text, then start again.");
+            }
+            crate::style::field(ui, if signature { "Your name" } else { "Text" }, |ui| {
+                let response = ui.add_enabled(
+                    enabled,
+                    egui::TextEdit::multiline(&mut dialog.request.value)
+                        .desired_rows(if signature { 2 } else { 5 })
+                        .desired_width(f32::INFINITY)
+                        .id_salt("overlay-value"),
+                );
+                if std::mem::take(&mut dialog.focus) {
+                    response.request_focus();
                 }
-                ui.separator();ui.label("Placement · unrotated PDF coordinates");
-                if ui.add_enabled(enabled,egui::Button::new("Place on page")).clicked(){dialog.canvas_mode=true;dialog.focus=false;}
-                ui.add_enabled(enabled,egui::Checkbox::new(&mut dialog.snap,"Snap to 1 PDF unit"));
-                ui.add_enabled_ui(enabled,|ui|{
-                    egui::Grid::new("overlay-rectangle").num_columns(2).show(ui,|ui|{for (name,value) in ["Left X","Bottom Y","Right X","Top Y"].into_iter().zip(dialog.request.rectangle.iter_mut()){let label=ui.label(name);ui.add(egui::DragValue::new(value).speed(0.25)).labelled_by(label.id);ui.end_row();}});
-                    ui.horizontal(|ui|{let label=ui.label("Font size · PDF units");ui.add(egui::DragValue::new(&mut dialog.request.size).speed(0.25)).labelled_by(label.id);});
-                    ui.horizontal(|ui|{ui.label("Alignment");egui::ComboBox::from_id_salt("overlay-alignment").selected_text(match dialog.request.alignment{TextAlignment::Left=>"Left",TextAlignment::Center=>"Center",TextAlignment::Right=>"Right"}).show_ui(ui,|ui|{for (name,alignment) in [("Left",TextAlignment::Left),("Center",TextAlignment::Center),("Right",TextAlignment::Right)]{if ui.selectable_label(std::mem::discriminant(&dialog.request.alignment)==std::mem::discriminant(&alignment),name).clicked(){dialog.request.alignment=alignment;}}});});
-                    let mut rgb=dialog.request.color.map(|v|v as f32);ui.horizontal(|ui|{ui.label("Text color · RGB");if ui.color_edit_button_rgb(&mut rgb).changed(){dialog.request.color=rgb.map(f64::from);}});
-                    if ui.button("Choose covering font…").clicked() && let Some(path)=rfd::FileDialog::new().add_filter("TrueType or OpenType font",&["ttf","otf"]).pick_file(){dialog.font_file=Some(path);}
-                });
-                if let Some(path)=&dialog.font_file {ui.label(path.file_name().map(|name|name.to_string_lossy()).unwrap_or_default());}
-                ui.small("Drag on the page to place a rectangle, move it, or resize its handles. PDF coordinates remain available here. Missing glyphs, font restrictions and text that does not fit are refused. Existing text is unchanged; this is not redaction.");
-                if let Err(message)=dialog.validate(){ui.small(message);}
-                if let Some(message)=&dialog.error{ui.colored_label(ui.visuals().error_fg_color,message);}
+                response
             });
-            ui.separator();ui.horizontal_wrapped(|ui|{if ui.button(if dialog.visual_signature {"Copy signature text"} else {"Copy overlay text"}).clicked(){context.copy_text(dialog.request.value.clone());}apply=ui.add_enabled(enabled && dialog.validate().is_ok(),crate::style::primary(if dialog.visual_signature {"Add typed visual signature"} else {"Add overlay"},ui.visuals().dark_mode)).clicked();cancel=ui.add_enabled(!dialog.submitting,egui::Button::new(if dialog.has_changes(){"Discard draft"}else{"Cancel"})).clicked();});
-            if dialog.submitting {ui.label("Validating font, fit and PDF output…");}
+            if dialog.request.value.chars().any(|c| {
+                matches!(u32::from(c), 0x590..=0x8ff | 0xfb1d..=0xfdff | 0xfe70..=0xfeff | 0x1ee00..=0x1eeff)
+            }) {
+                ui.small("Right-to-left text may look different here. The page uses your chosen font.");
+            }
+            ui.add_enabled_ui(enabled, |ui| {
+                ui.label(egui::RichText::new("Font").weak());
+                crate::style::font_picker(ui, &mut dialog.font_file, &["ttf", "otf"]);
+                ui.horizontal(|ui| {
+                    let label = ui.label(egui::RichText::new("Size").weak());
+                    ui.add(egui::DragValue::new(&mut dialog.request.size).speed(0.25).suffix(" pt"))
+                        .labelled_by(label.id);
+                    ui.add_space(8.0);
+                    ui.label(egui::RichText::new("Color").weak());
+                    let mut rgb = dialog.request.color.map(|v| v as f32);
+                    if ui.color_edit_button_rgb(&mut rgb).changed() {
+                        dialog.request.color = rgb.map(f64::from);
+                    }
+                });
+                crate::style::alignment(ui, &mut dialog.request.alignment);
+            });
+            ui.add_space(4.0);
+            ui.label("Drag on the page to place the text. Drag a corner to resize it.");
+            egui::CollapsingHeader::new("Exact position")
+                .id_salt("overlay-position")
+                .show(ui, |ui| {
+                    ui.add_enabled_ui(enabled, |ui| {
+                        egui::Grid::new("overlay-rectangle").num_columns(2).show(ui, |ui| {
+                            for (name, value) in ["Left", "Bottom", "Right", "Top"]
+                                .into_iter()
+                                .zip(dialog.request.rectangle.iter_mut())
+                            {
+                                let label = ui.label(name);
+                                ui.add(egui::DragValue::new(value).speed(0.25).suffix(" pt"))
+                                    .labelled_by(label.id);
+                                ui.end_row();
+                            }
+                        });
+                        ui.checkbox(&mut dialog.snap, "Snap to whole points");
+                    });
+                });
+            crate::style::limits(ui, "The font must contain every character. Text that does not fit in the frame is refused, never cut. Existing text stays unchanged: this is not redaction.");
+            if signature {
+                ui.small("This is a picture of your name, not a certified digital signature.");
+            }
+            if !dialog.request.value.is_empty() && let Err(message) = dialog.validate() {
+                ui.colored_label(danger, message);
+            }
+            if let Some(message) = &dialog.error {
+                ui.colored_label(danger, message);
+            }
+            ui.add_space(6.0);
+            ui.horizontal_wrapped(|ui| {
+                let label = if signature { "Add signature" } else { "Add text" };
+                apply = ui
+                    .add_enabled(
+                        enabled && dialog.validate().is_ok(),
+                        crate::style::primary(label, ui.visuals().dark_mode),
+                    )
+                    .clicked();
+                let label = if dialog.has_changes() { "Discard draft" } else { "Cancel" };
+                cancel = ui
+                    .add_enabled(!dialog.submitting, egui::Button::new(label))
+                    .clicked();
+                if !dialog.request.value.is_empty() && ui.button("Copy text").clicked() {
+                    context.copy_text(dialog.request.value.clone());
+                }
+            });
+            if dialog.submitting {
+                ui.label("Adding the text…");
+            }
         });
         if cancel {
             self.overlay_dialog = None;

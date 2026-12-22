@@ -1,9 +1,48 @@
 use eframe::egui;
+use std::path::{Path, PathBuf};
 
 const SYMBOL_FONT: &str = "Noto Sans Symbols 2";
 const BODY_FONT: &str = "IBM Plex Sans Regular";
 const CJK_FONT: &str = "Noto Sans CJK SC";
+pub const ICON_FAMILY: &str = "Lucide Subset";
 pub const MEDIUM_FAMILY: &str = "IBM Plex Sans Medium";
+
+/// Stands for the bundled text font. Files come from a dialog as absolute paths,
+/// so this relative name cannot be mistaken for one.
+const BUILT_IN: &str = "built-in/IBM Plex Sans";
+
+pub fn built_in() -> PathBuf {
+    BUILT_IN.into()
+}
+
+pub fn is_built_in(font: &Path) -> bool {
+    font == Path::new(BUILT_IN)
+}
+
+/// Name shown for a chosen font.
+pub fn title(font: &Path) -> String {
+    if is_built_in(font) {
+        "IBM Plex Sans".into()
+    } else {
+        font.file_name()
+            .unwrap_or(font.as_os_str())
+            .to_string_lossy()
+            .into_owned()
+    }
+}
+
+/// Bytes of a chosen font, from the app itself or from a bounded file read.
+pub fn read(font: &Path, limit: usize) -> Result<Vec<u8>, String> {
+    if is_built_in(font) {
+        let bytes = include_bytes!("../assets/fonts/ibm-plex/IBMPlexSans-Regular.ttf");
+        return if bytes.len() <= limit {
+            Ok(bytes.to_vec())
+        } else {
+            Err("No input budget remains for the font".into())
+        };
+    }
+    pdf_core::read_input_bytes(font, limit).map_err(|error| error.to_string())
+}
 
 fn definitions() -> egui::FontDefinitions {
     let mut fonts = egui::FontDefinitions::default();
@@ -34,6 +73,15 @@ fn definitions() -> egui::FontDefinitions {
             "../assets/fonts/noto-cjk/NotoSansCJKsc-Regular.otf"
         ))
         .into(),
+    );
+    fonts.font_data.insert(
+        ICON_FAMILY.into(),
+        egui::FontData::from_static(include_bytes!("../assets/fonts/lucide/Lucide-subset.ttf"))
+            .into(),
+    );
+    fonts.families.insert(
+        egui::FontFamily::Name(ICON_FAMILY.into()),
+        vec![ICON_FAMILY.into()],
     );
     let mut medium = fonts.families[&egui::FontFamily::Proportional].clone();
     medium.insert(0, MEDIUM_FAMILY.into());

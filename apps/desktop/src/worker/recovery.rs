@@ -15,6 +15,8 @@ mod tests;
 pub struct RecoverySession {
     pub id: String,
     pub documents: usize,
+    /// Edits that exist nowhere else, or a save whose outcome is unknown.
+    pub unsaved: bool,
     pub bytes: usize,
     pub busy: bool,
     pub error: Option<String>,
@@ -53,6 +55,16 @@ impl Recovery {
 
     pub fn at(root: &Path) -> Result<Self, String> {
         let store = SessionStore::open(root).map_err(|error| error.to_string())?;
+        // A session killed without any document has nothing to recover. Without this
+        // cleanup they add up until discovery refuses the directory.
+        for candidate in store.discover().unwrap_or_default() {
+            if matches!(&candidate.state, SessionState::Available(summary)
+                if summary.document_count == 0 && summary.save_intents == 0)
+            {
+                // A refusal leaves it listed, where it can be discarded by hand.
+                let _ = store.discard_session(&candidate.path);
+            }
+        }
         let (journal, initial_error) = match store.create() {
             Ok(journal) => (Some(journal), None),
             Err(error) => (
@@ -107,6 +119,7 @@ impl Recovery {
                     .duration_since(modified)
                     .is_ok_and(|age| age > Duration::from_secs(7 * 24 * 60 * 60))
             });
+            let unsaved = matches!(&candidate.state, SessionState::Available(summary) if summary.unsaved_documents > 0 || summary.save_intents > 0);
             let (documents, busy, mut error) = match candidate.state {
                 SessionState::Available(summary) => (
                     summary.document_count,
@@ -144,6 +157,7 @@ impl Recovery {
             sessions.push(RecoverySession {
                 id,
                 documents,
+                unsaved,
                 bytes,
                 busy,
                 error,
@@ -226,7 +240,7 @@ impl Recovery {
             remap.insert(state.id, next_id.to_string());
             let snapshot = |entry: pdf_worker::journal::Snapshot| Snapshot {
                 revision: entry.revision,
-                bytes: entry.bytes,
+                bytes: entry.bytes.into(),
                 info: entry.info,
             };
             let working = WorkingDocument {
@@ -303,15 +317,16 @@ impl Recovery {
     }
 
     pub fn finish(mut self, documents: &HashMap<u64, WorkingDocument>) {
-        if documents.values().all(WorkingDocument::session_only)
-            && self
-                .journal
-                .as_ref()
-                .is_some_and(|journal| journal.summary().document_count == 0)
-            && self
-                .journal
-                .as_ref()
-                .is_some_and(|journal| journal.save_intents().is_empty())
+        // Unsaved work stays for the next start. A session where everything was
+        // saved, or never changed, has nothing to recover.
+        let settled = |document: &WorkingDocument| {
+            document.session_only() || document.status().is_ok_and(|status| !status.dirty)
+        };
+        if documents.values().all(settled)
+            && self.journal.as_ref().is_some_and(|journal| {
+                let summary = journal.summary();
+                summary.unsaved_documents == 0 && summary.save_intents == 0
+            })
             && let Some(journal) = self.journal.take()
         {
             let _ = journal.discard();

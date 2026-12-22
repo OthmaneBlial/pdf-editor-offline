@@ -1,98 +1,125 @@
-use super::{Action, EditorApp};
-use crate::state::Tab;
+use super::{Action, EditorApp, SidebarMode};
+use crate::icons;
+use crate::state::Fit;
+use crate::style::{icon, icon_button};
 use eframe::egui;
 
+const RAIL: f32 = 48.0;
+
+/// Tools that act on the page being read: icon, short name, full name, command.
+const PAGE_TOOLS: [(char, &str, &str, Action); 6] = [
+    (
+        icons::TEXT_CURSOR_INPUT,
+        "Edit text",
+        "Edit existing text",
+        Action::ContentText,
+    ),
+    (icons::TYPE, "Add text", "Add text", Action::TextOverlay),
+    (
+        icons::PENCIL,
+        "Draw",
+        "Draw shapes and freehand",
+        Action::VectorOverlay,
+    ),
+    (
+        icons::IMAGE,
+        "Image",
+        "Insert an image",
+        Action::ImageOverlay,
+    ),
+    (
+        icons::MESSAGE_SQUARE_TEXT,
+        "Note",
+        "Notes on this page",
+        Action::Notes,
+    ),
+    (
+        icons::SIGNATURE,
+        "Sign",
+        "Draw a visual signature",
+        Action::VisualSignature,
+    ),
+];
+
 impl EditorApp {
+    /// Whether a docked tool is open. The page stays visible and scrolls beside it.
+    pub(super) fn tool_open(&self) -> bool {
+        self.placing()
+            || self.organizer_dialog.is_some()
+            || self.metadata_dialog.is_some()
+            || self.notes_dialog.is_some()
+            || self.numbering_dialog.is_some()
+            || self.content_dialog.is_some()
+            || self.forms_dialog.is_some()
+            || self.pages_dialog.is_some()
+            || self.sanitize_dialog.is_some()
+            || self.redaction_dialog.is_some()
+            || self.merge_dialog.is_some()
+            || self.split_dialog.is_some()
+    }
+
     pub(super) fn workstation(&mut self, ui: &mut egui::Ui) {
         let width = ui.available_width();
         let colors = crate::style::palette(ui.ctx().global_style().visuals.dark_mode);
+        let free = !self.tool_open();
+        let bar = |fill, side| {
+            egui::Frame::new()
+                .fill(fill)
+                .inner_margin(egui::Margin::symmetric(side, 0))
+        };
         egui::Panel::top("navigation")
             .resizable(false)
-            .frame(
-                egui::Frame::new()
-                    .fill(colors.chrome)
-                    .inner_margin(egui::Margin {
-                        left: 18,
-                        right: 18,
-                        top: 8,
-                        bottom: 8,
-                    }),
-            )
+            .exact_size(crate::style::TOP_BAR)
+            .show_separator_line(false)
+            .frame(bar(colors.chrome, 12))
             .show(ui, |ui| {
                 crate::style::chrome(ui);
-                ui.add_enabled_ui(
-                    self.overlay_dialog.is_none()
-                        && self.vector_dialog.is_none()
-                        && self.image_dialog.is_none(),
-                    |ui| self.navigation(ui),
-                );
+                ui.add_enabled_ui(free, |ui| self.navigation(ui));
             });
-        egui::Panel::top("tab-strip")
+        if self.selected().is_none() {
+            self.canvas(ui);
+            return;
+        }
+        egui::Panel::top("toolbar")
             .resizable(false)
-            .frame(
-                egui::Frame::new()
-                    .fill(colors.panel)
-                    .inner_margin(egui::Margin {
-                        left: 18,
-                        right: 18,
-                        top: 6,
-                        bottom: 6,
-                    }),
-            )
+            .exact_size(crate::style::TOOLBAR)
+            .frame(bar(colors.panel, 8))
+            .show(ui, |ui| self.toolbar(ui, free));
+        egui::Panel::left("panel-rail")
+            .resizable(false)
+            .exact_size(RAIL)
+            .frame(bar(colors.panel, 8))
             .show(ui, |ui| {
-                ui.add_enabled_ui(
-                    self.overlay_dialog.is_none()
-                        && self.vector_dialog.is_none()
-                        && self.image_dialog.is_none(),
-                    |ui| self.document_tabs(ui),
-                );
+                ui.add_enabled_ui(free, |ui| self.rail(ui));
             });
-        egui::Panel::bottom("status")
-            .resizable(false)
-            .frame(
-                egui::Frame::new()
-                    .fill(colors.panel)
-                    .inner_margin(egui::Margin {
-                        left: 18,
-                        right: 18,
-                        top: 6,
-                        bottom: 6,
-                    }),
-            )
-            .show(ui, |ui| self.status_bar(ui));
-        if self.selected().is_some() && self.show_sidebar {
+        if self.show_sidebar {
             egui::Panel::left("document-sidebar")
-                .default_size(240.0)
-                .min_size(196.0)
-                .max_size((width * 0.38).clamp(196.0, 360.0))
-                .frame(egui::Frame::new().fill(colors.panel).inner_margin(16))
+                .default_size(248.0)
+                .min_size(200.0)
+                .max_size((width * 0.38).clamp(200.0, 380.0))
+                .frame(egui::Frame::new().fill(colors.panel).inner_margin(12))
                 .show(ui, |ui| {
-                    ui.add_enabled_ui(
-                        self.overlay_dialog.is_none()
-                            && self.vector_dialog.is_none()
-                            && self.image_dialog.is_none(),
-                        |ui| self.sidebar(ui),
-                    )
+                    ui.add_enabled_ui(free, |ui| self.sidebar(ui));
                 });
         }
-        if self.selected().is_some() && self.show_inspector && width >= 960.0 {
+        if !free {
+            // The open tool draws over this empty panel, so it never hides the page.
+            egui::Panel::right("tool-space")
+                .resizable(false)
+                .exact_size(crate::style::tool_width(width))
+                .frame(egui::Frame::new().fill(colors.panel))
+                .show(ui, |_| {});
+        } else if self.show_inspector && width >= 960.0 {
             egui::Panel::right("document-inspector")
-                .default_size(256.0)
+                .default_size(264.0)
                 .min_size(232.0)
                 .max_size(340.0)
-                .frame(egui::Frame::new().fill(colors.panel).inner_margin(18))
+                .frame(egui::Frame::new().fill(colors.panel).inner_margin(16))
                 .show(ui, |ui| {
                     egui::ScrollArea::vertical()
                         .id_salt("inspector-scroll")
                         .auto_shrink([false, false])
-                        .show(ui, |ui| {
-                            ui.add_enabled_ui(
-                                self.overlay_dialog.is_none()
-                                    && self.vector_dialog.is_none()
-                                    && self.image_dialog.is_none(),
-                                |ui| self.inspector(ui),
-                            )
-                        });
+                        .show(ui, |ui| self.inspector(ui));
                 });
         }
         self.canvas(ui);
@@ -101,78 +128,63 @@ impl EditorApp {
     fn navigation(&mut self, ui: &mut egui::Ui) {
         let mut action = None;
         let dark = ui.ctx().global_style().visuals.dark_mode;
-        let spacious = ui.available_width() >= 840.0;
-        egui::MenuBar::new().ui(ui, |ui| {
+        let colors = crate::style::palette(dark);
+        let wide = ui.available_width() >= 1000.0;
+        ui.horizontal_centered(|ui| {
+            ui.spacing_mut().item_spacing.x = 2.0;
             crate::brand::logo(ui);
-            ui.label(egui::RichText::new("Editor").font(crate::style::medium(17.0)));
             ui.add_space(8.0);
-            ui.separator();
-            ui.menu_button("File", |ui| {
-                if ui.add_enabled(!self.busy && self.tabs.len() < 16, egui::Button::new("Open PDF…")).clicked() { action = Some(Action::Open); ui.close(); }
-                if ui.add_enabled(!self.busy && self.tabs.len()<crate::worker::MAX_TABS,egui::Button::new("Images to PDF…"))
-                    .on_hover_text("Create an unsaved PDF from PNG/JPEG images. Unsupported orientation/color metadata is refused. One pixel becomes one PDF point.")
-                    .clicked() { action=Some(Action::Images); ui.close(); }
-                if ui.add_enabled(!self.busy && self.selected().is_some_and(Tab::editable), egui::Button::new("Save As new PDF…")).clicked() { action = Some(Action::Save); ui.close(); }
-                if ui.add_enabled(!self.busy && self.selected().is_some(), egui::Button::new("Close current PDF")).clicked() { action = Some(Action::Close); ui.close(); }
-                if ui.add_enabled(!self.busy && self.selected().is_some(), egui::Button::new("Document properties…")).clicked() { action = Some(Action::Metadata); ui.close(); }
-                if ui.add_enabled(!self.busy && self.selected().is_some(), egui::Button::new("PDF form fields…")).clicked() { action = Some(Action::Forms); ui.close(); }
-                if ui.button("Recover previous session…").clicked() { action = Some(Action::Recovery); ui.close(); }
-                ui.separator();
-                if ui.button("Quit · Command/Ctrl+Q").clicked() { action = Some(Action::Quit); ui.close(); }
-            });
-            if spacious && ui.add_enabled(!self.busy && self.tabs.len() < 16, crate::style::primary("Open…", dark))
-                .on_hover_text("Open local PDF · Command/Ctrl+O · up to 16 tabs").clicked() { action = Some(Action::Open); }
-            if spacious && ui.add_enabled(!self.busy && self.selected().is_some_and(Tab::editable), egui::Button::new("Save As…"))
-                .on_hover_text("Save a new verified PDF · Command/Ctrl+S · originals are never overwritten").clicked() { action = Some(Action::Save); }
-            ui.menu_button("Sign", |ui| {
-                if ui.add_enabled(!self.busy && self.pending_saves.is_empty() && self.selected().is_some_and(Tab::editable),egui::Button::new("Draw visual signature…")).on_hover_text("Drawn artwork only; no cryptographic signing or verification.").clicked(){action=Some(Action::VisualSignature);ui.close();}
-                if ui.add_enabled(!self.busy && self.pending_saves.is_empty() && self.selected().is_some_and(Tab::editable),egui::Button::new("Type a visual signature…")).clicked(){action=Some(Action::TypedSignature);ui.close();}
-                if ui.add_enabled(!self.busy && self.pending_saves.is_empty() && self.selected().is_some_and(Tab::editable),egui::Button::new("Add a visual signature image…")).clicked(){action=Some(Action::ImageSignature);ui.close();}
-                ui.separator();ui.small("Visual artwork only. Certificate signing is unavailable.");
-            });
-            ui.menu_button("Edit", |ui| {
-                if ui.add_enabled(!self.busy && self.pending_saves.is_empty() && self.selected().is_some(),egui::Button::new("Edit existing text…")).clicked(){action=Some(Action::ContentText);ui.close();}
-                if ui.add_enabled(!self.busy && self.pending_saves.is_empty() && self.selected().is_some_and(Tab::editable),egui::Button::new("Number pages…")).clicked(){action=Some(Action::NumberPages);ui.close();}
-                if ui.add_enabled(!self.busy && self.pending_saves.is_empty() && self.selected().is_some_and(Tab::editable),egui::Button::new("Add text overlay…")).clicked(){action=Some(Action::TextOverlay);ui.close();}
-                if ui.add_enabled(!self.busy && self.pending_saves.is_empty() && self.selected().is_some_and(Tab::editable),egui::Button::new("Draw shapes and freehand…")).clicked(){action=Some(Action::VectorOverlay);ui.close();}
-                if ui.add_enabled(!self.busy && self.selected().is_some_and(|tab| tab.status.can_undo), egui::Button::new("Undo · Command/Ctrl+Z")).clicked() { action = Some(Action::Undo); ui.close(); }
-                if ui.add_enabled(!self.busy && self.selected().is_some_and(|tab| tab.status.can_redo), egui::Button::new("Redo · Command/Ctrl+Shift+Z")).clicked() { action = Some(Action::Redo); ui.close(); }
-                ui.separator();
-                if ui.add_enabled(self.selected().is_some(), egui::Button::new("Search text · Command/Ctrl+F")).clicked() { action = Some(Action::Search); ui.close(); }
-                if ui.add_enabled(!self.busy && self.pending_saves.is_empty() && self.selected().is_some_and(Tab::editable) && self.tabs.len()<crate::worker::MAX_TABS,egui::Button::new("Create targeted sanitized copy…")).clicked() {action=Some(Action::Sanitize);ui.close();}
-                if ui.add_enabled(!self.busy && self.pending_saves.is_empty() && self.selected().is_some_and(Tab::editable) && self.tabs.len()<crate::worker::MAX_TABS,egui::Button::new("Create permanent text redacted copy…")).clicked(){action=Some(Action::RedactText);ui.close();}
-                if ui.add_enabled(!self.busy && self.pending_saves.is_empty() && self.selected().is_some_and(Tab::editable) && self.tabs.len()<crate::worker::MAX_TABS,egui::Button::new("Remove complete images into new copy…")).clicked(){action=Some(Action::RedactImages);ui.close();}
-                if ui.add_enabled(!self.busy && self.pending_saves.is_empty() && self.selected().is_some_and(Tab::editable) && self.tabs.len()<crate::worker::MAX_TABS,egui::Button::new("Merge PDF files…")).clicked() {action=Some(Action::Merge);ui.close();}
-                if ui.add_enabled(!self.busy && self.pending_saves.is_empty() && self.selected().is_some_and(Tab::editable) && self.tabs.len()<crate::worker::MAX_TABS,egui::Button::new("Split into new tabs…")).clicked() {action=Some(Action::Split);ui.close();}
-                if ui.add_enabled(!self.busy && self.pending_saves.is_empty() && self.selected().is_some_and(Tab::editable),egui::Button::new("Insert image content…")).clicked(){action=Some(Action::ImageOverlay);ui.close();}
-                if ui.add_enabled(!self.busy && self.pending_saves.is_empty() && self.selected().is_some_and(Tab::editable),egui::Button::new("Replace existing image…")).clicked(){action=Some(Action::ReplaceImage);ui.close();}
-                if ui.add_enabled(!self.busy && self.selected().is_some(),egui::Button::new("Sticky notes on this page…")).clicked(){action=Some(Action::Notes);ui.close();}
-                if ui.add_enabled(self.selected().is_some(), egui::Button::new("Read extracted page text")).clicked() { action = Some(Action::PageText); ui.close(); }
-            });
-            ui.menu_button("Organize", |ui| {
-                let editable = !self.busy && self.selected().is_some_and(Tab::editable);
-                if ui.add_enabled(editable && self.tabs.len()<crate::worker::MAX_TABS, egui::Button::new("Extract page range…")).clicked() { action=Some(Action::ExtractPages); ui.close(); }
-                if ui.add_enabled(editable && self.selected().is_some_and(|tab| tab.status.info.page_count>1), egui::Button::new("Delete page range…")).clicked() { action=Some(Action::DeletePages); ui.close(); }
-                if ui.add_enabled(editable && self.pending_saves.is_empty() && self.selected().is_some_and(|tab| tab.status.info.page_count<pdf_core::MAX_PAGES), egui::Button::new("Duplicate page range…")).clicked() { action=Some(Action::DuplicatePages); ui.close(); }
-                ui.separator();
-                if ui.add_enabled(editable, egui::Button::new("Rotate current page left")).clicked() { action = Some(Action::Rotate(-90)); ui.close(); }
-                if ui.add_enabled(editable, egui::Button::new("Rotate current page right")).clicked() { action = Some(Action::Rotate(90)); ui.close(); }
-                ui.separator();
-                if ui.add_enabled(editable && self.selected().is_some_and(|tab| tab.page > 0), egui::Button::new("Move current page earlier")).clicked() { action = Some(Action::Move(true)); ui.close(); }
-                if ui.add_enabled(editable && self.selected().is_some_and(|tab| tab.page + 1 < tab.status.info.page_count), egui::Button::new("Move current page later")).clicked() { action = Some(Action::Move(false)); ui.close(); }
-                if ui.add_enabled(editable && self.selected().is_some_and(|tab| tab.status.info.page_count > 1), egui::Button::new("Reverse all pages")).clicked() { action = Some(Action::Reverse); ui.close(); }
-                ui.separator();
-                if ui.add_enabled(editable && self.selected().is_some_and(|tab| tab.status.info.page_count < pdf_core::MAX_PAGES), egui::Button::new("Insert blank page…")).clicked() { action = Some(Action::InsertBlank); ui.close(); }
-                if ui.add_enabled(editable, egui::Button::new("Crop current page…")).clicked() { action = Some(Action::Crop); ui.close(); }
-            });
-            ui.menu_button("View", |ui| {
-                if ui.button(if self.show_sidebar { "Hide sidebar" } else { "Show sidebar" }).clicked() { action = Some(Action::ToggleSidebar); ui.close(); }
-                if ui.button(if self.show_inspector { "Hide inspector" } else { "Show inspector" }).on_hover_text("The inspector collapses automatically below a 960-point window width. Page text stays available in the sidebar.").clicked() { action = Some(Action::ToggleInspector); ui.close(); }
-                if ui.button(if dark { "Use light theme" } else { "Use dark theme" }).clicked() { action = Some(Action::Theme); ui.close(); }
-            });
+            // A menu bar claims all the width it is given, so it gets last frame's own.
+            let width_id = egui::Id::new("menu-bar-width");
+            let menus = ui
+                .ctx()
+                .data(|data| data.get_temp(width_id))
+                .unwrap_or(380.0);
+            let height = ui.available_height();
+            ui.allocate_ui_with_layout(
+                egui::vec2(menus, height),
+                egui::Layout::left_to_right(egui::Align::Center),
+                |ui| {
+                    egui::MenuBar::new().ui(ui, |ui| {
+                        ui.spacing_mut().button_padding = egui::vec2(8.0, 5.0);
+                        ui.spacing_mut().item_spacing.x = 0.0;
+                        let start = ui.cursor().left();
+                        action = self.command_menus(ui);
+                        let used = ui.cursor().left() - start;
+                        ui.ctx().data_mut(|data| data.insert_temp(width_id, used));
+                    });
+                },
+            );
+            ui.add_space(10.0);
+            let reserve = if wide { 214.0 } else { 76.0 };
+            let tabs = (ui.available_width() - reserve).max(60.0);
+            ui.allocate_ui_with_layout(
+                egui::vec2(tabs, crate::style::TOP_BAR),
+                egui::Layout::left_to_right(egui::Align::Max),
+                |ui| self.document_tabs(ui, tabs),
+            );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button("Commands").on_hover_text("Find a working command · Command/Ctrl+K").clicked() { action = Some(Action::Palette); }
-                ui.label(egui::RichText::new("OFFLINE").small().color(ui.visuals().weak_text_color()));
+                let (glyph, name) = if dark {
+                    (icons::SUN, "Use the light theme")
+                } else {
+                    (icons::MOON, "Use the dark theme")
+                };
+                if ui
+                    .add(egui::Button::new(icon(glyph, 16.0)).min_size(egui::vec2(32.0, 28.0)))
+                    .on_hover_text(name)
+                    .clicked()
+                {
+                    action = Some(Action::Theme);
+                }
+                let label = if wide { "Find a command" } else { "" };
+                let mut search = egui::Button::new((icon(icons::COMMAND, 14.0), label))
+                    .fill(colors.chrome_raised);
+                if wide && let Some(hint) = super::shortcuts::hint(ui.ctx(), Action::Palette) {
+                    search = search.shortcut_text(hint);
+                }
+                if ui.add(search).on_hover_text("Find a command").clicked() {
+                    action = Some(Action::Palette);
+                }
             });
         });
         if let Some(action) = action {
@@ -180,172 +192,359 @@ impl EditorApp {
         }
     }
 
-    fn document_tabs(&mut self, ui: &mut egui::Ui) {
+    fn document_tabs(&mut self, ui: &mut egui::Ui, width: f32) {
         let mut close = None;
+        let mut activate = None;
         let colors = crate::style::palette(ui.ctx().global_style().visuals.dark_mode);
+        let each = (width / self.tabs.len().max(1) as f32 - 4.0).clamp(120.0, 210.0);
         egui::ScrollArea::horizontal()
             .id_salt("document-tabs")
+            .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 4.0;
                     for tab in &self.tabs {
                         let selected = self.active == Some(tab.id);
-                        let title = format!(
-                            "{}{}",
-                            tab.title(),
-                            if tab.status.dirty { " •" } else { "" }
+                        let (rectangle, response) = ui.allocate_exact_size(
+                            egui::vec2(each, crate::style::TOP_BAR - 7.0),
+                            egui::Sense::click(),
                         );
-                        let foreground = if selected {
-                            colors.on_selection
+                        let title = tab.title();
+                        response.widget_info(|| {
+                            egui::WidgetInfo::selected(
+                                egui::WidgetType::SelectableLabel,
+                                ui.is_enabled(),
+                                selected,
+                                &title,
+                            )
+                        });
+                        // The open document joins the toolbar below it.
+                        let (fill, ink) = if selected {
+                            (colors.panel, colors.text)
+                        } else if response.hovered() {
+                            (colors.chrome_raised, colors.on_chrome)
                         } else {
-                            colors.text
+                            (egui::Color32::TRANSPARENT, colors.on_chrome_muted)
                         };
-                        let fill = if selected {
-                            colors.selection
+                        let round = egui::CornerRadius {
+                            nw: 5,
+                            ne: 5,
+                            sw: 0,
+                            se: 0,
+                        };
+                        ui.painter().rect_filled(rectangle, round, fill);
+                        if response.has_focus() {
+                            ui.painter().rect_stroke(
+                                rectangle.shrink(1.0),
+                                round,
+                                egui::Stroke::new(2.0, colors.signal),
+                                egui::StrokeKind::Inside,
+                            );
+                        }
+                        let mut left = rectangle.left() + 12.0;
+                        if tab.status.dirty {
+                            // Unsaved work: a dot, also said in the tooltip.
+                            let mark = if selected {
+                                colors.selection
+                            } else {
+                                colors.on_chrome
+                            };
+                            ui.painter().circle_filled(
+                                egui::pos2(left + 2.0, rectangle.center().y),
+                                3.5,
+                                mark,
+                            );
+                            left += 12.0;
+                        }
+                        let mut job = egui::text::LayoutJob::simple_singleline(
+                            title.clone(),
+                            crate::style::medium(13.0),
+                            ink,
+                        );
+                        job.wrap = egui::text::TextWrapping::truncate_at_width(
+                            rectangle.right() - 34.0 - left,
+                        );
+                        let galley = ui.painter().layout_job(job);
+                        let top = rectangle.center().y - galley.size().y / 2.0;
+                        ui.painter().galley(egui::pos2(left, top), galley, ink);
+                        let cross = egui::Rect::from_center_size(
+                            egui::pos2(rectangle.right() - 18.0, rectangle.center().y),
+                            egui::vec2(22.0, 22.0),
+                        );
+                        let closing = ui
+                            .interact(cross, response.id.with("close"), egui::Sense::click())
+                            .on_hover_text(format!("Close {title}"));
+                        closing.widget_info(|| {
+                            egui::WidgetInfo::labeled(
+                                egui::WidgetType::Button,
+                                !self.busy,
+                                format!("Close {title}"),
+                            )
+                        });
+                        if closing.hovered() || closing.has_focus() {
+                            let fill = if selected {
+                                colors.inset
+                            } else {
+                                colors.chrome
+                            };
+                            ui.painter().rect_filled(cross, 4.0, fill);
+                        }
+                        ui.painter().text(
+                            cross.center(),
+                            egui::Align2::CENTER_CENTER,
+                            icons::X,
+                            crate::style::icon_font(13.0),
+                            ink,
+                        );
+                        if (closing.clicked() || response.middle_clicked()) && !self.busy {
+                            close = Some(tab.id);
+                        } else if response.clicked() {
+                            activate = Some(tab.id);
+                        }
+                        if selected {
+                            response.scroll_to_me(None);
                         } else {
-                            colors.inset
-                        };
-                        egui::Frame::new()
-                            .fill(fill)
-                            .corner_radius(5)
-                            .stroke(egui::Stroke::new(
-                                1.0,
-                                if selected {
-                                    colors.copper
+                            response.on_hover_text(format!(
+                                "{}{}",
+                                tab.path.display(),
+                                if tab.status.dirty {
+                                    "\nUnsaved changes"
                                 } else {
-                                    colors.border
-                                },
-                            ))
-                            .inner_margin(egui::Margin::symmetric(3, 1))
-                            .show(ui, |ui| {
-                                ui.spacing_mut().item_spacing.x = 2.0;
-                                ui.horizontal(|ui| {
-                                    if ui
-                                        .add_sized(
-                                            [180.0, 28.0],
-                                            egui::Button::new(
-                                                egui::RichText::new(title)
-                                                    .font(crate::style::medium(13.0))
-                                                    .color(foreground),
-                                            )
-                                            .selected(selected)
-                                            .fill(fill)
-                                            .stroke(egui::Stroke::NONE)
-                                            .truncate(),
-                                        )
-                                        .on_hover_text(tab.path.display().to_string())
-                                        .clicked()
-                                    {
-                                        self.active = Some(tab.id);
-                                    }
-                                    if ui
-                                        .add_enabled(
-                                            !self.busy,
-                                            egui::Button::new(
-                                                egui::RichText::new("Close")
-                                                    .small()
-                                                    .color(foreground),
-                                            )
-                                            .fill(fill)
-                                            .stroke(egui::Stroke::NONE),
-                                        )
-                                        .on_hover_text(format!("Close {}", tab.title()))
-                                        .clicked()
-                                    {
-                                        close = Some(tab.id);
-                                    }
-                                });
-                            });
-                    }
-                    if self.tabs.is_empty() {
-                        ui.label(
-                            egui::RichText::new("Open a document to begin")
-                                .small()
-                                .weak(),
-                        );
+                                    ""
+                                }
+                            ));
+                        }
                     }
                 });
             });
+        if activate.is_some() {
+            self.active = activate;
+        }
         if let Some(id) = close {
             self.request_close(id);
         }
     }
 
-    fn status_bar(&mut self, ui: &mut egui::Ui) {
-        let mut action = None;
-        ui.horizontal(|ui| {
-            if self.busy {
-                ui.spinner();
+    fn rail(&mut self, ui: &mut egui::Ui) {
+        ui.add_space(8.0);
+        ui.spacing_mut().item_spacing.y = 4.0;
+        for (glyph, name, mode) in [
+            (icons::FILES, "Pages", SidebarMode::Pages),
+            (icons::SEARCH, "Search", SidebarMode::Search),
+            (icons::FILE_TEXT, "Page text", SidebarMode::Text),
+        ] {
+            let current = self.show_sidebar && self.sidebar_mode == mode;
+            if icon_button(ui, glyph, name, true, current).clicked() {
+                if current {
+                    self.perform(Action::ToggleSidebar, ui.ctx());
+                    continue;
+                }
+                self.sidebar_mode = mode;
+                self.search_focus = mode == SidebarMode::Search;
+                if !self.show_sidebar {
+                    self.perform(Action::ToggleSidebar, ui.ctx());
+                }
             }
-            let status = if let Some(tab) = self.selected().filter(|tab| tab.search.running) {
-                format!(
-                    "Search: {} / {} pages · {} matching",
-                    tab.search.next_page,
-                    tab.status.info.page_count,
-                    tab.search.hits.len()
-                )
-            } else {
-                self.message.clone()
-            };
-            let available = (ui.available_width() - 480.0).max(80.0);
-            ui.add_sized(
-                [available, 22.0],
-                egui::Label::new(egui::RichText::new(status).small()).truncate(),
-            );
-            if let Some(tab) = self.selected() {
-                if tab.search.running {
-                    ui.add(
-                        egui::ProgressBar::new(
-                            tab.search.next_page as f32 / tab.status.info.page_count.max(1) as f32,
-                        )
-                        .desired_width(60.0),
-                    );
-                }
-                ui.separator();
-                if ui
-                    .add_enabled(
-                        self.overlay_dialog.is_none()
-                            && self.vector_dialog.is_none()
-                            && self.image_dialog.is_none()
-                            && tab.page > 0,
-                        egui::Button::new("Prev").small(),
-                    )
-                    .on_hover_text("Previous page")
-                    .clicked()
-                {
-                    action = Some(Action::Previous);
-                }
-                ui.label(format!("{} / {}", tab.page + 1, tab.status.info.page_count));
-                if ui
-                    .add_enabled(
-                        self.overlay_dialog.is_none()
-                            && self.vector_dialog.is_none()
-                            && self.image_dialog.is_none()
-                            && tab.page + 1 < tab.status.info.page_count,
-                        egui::Button::new("Next").small(),
-                    )
-                    .on_hover_text("Next page")
-                    .clicked()
-                {
-                    action = Some(Action::Next);
-                }
-                ui.separator();
-                if ui.button("Zoom out").clicked() {
-                    action = Some(Action::Zoom(tab.scale / 1.25));
-                }
-                if ui
-                    .button(format!("{:.0}%", tab.scale * 100.0))
-                    .on_hover_text("Restore actual size")
-                    .clicked()
-                {
-                    action = Some(Action::Zoom(1.0));
-                }
-                if ui.button("Zoom in").clicked() {
-                    action = Some(Action::Zoom(tab.scale * 1.25));
+        }
+        ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
+            ui.add_space(8.0);
+            for (glyph, name, action, on) in [
+                (
+                    icons::KEYBOARD,
+                    "Keyboard shortcuts",
+                    Action::Shortcuts,
+                    false,
+                ),
+                (
+                    icons::INFO,
+                    "Page details",
+                    Action::ToggleInspector,
+                    self.show_inspector,
+                ),
+            ] {
+                if icon_button(ui, glyph, name, true, on).clicked() {
+                    self.perform(action, ui.ctx());
                 }
             }
         });
+    }
+
+    fn toolbar(&mut self, ui: &mut egui::Ui, free: bool) {
+        let mut action = None;
+        let width = ui.available_width();
+        let dark = ui.ctx().global_style().visuals.dark_mode;
+        let labels = width >= 1240.0;
+        ui.horizontal_centered(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            ui.add_enabled_ui(free, |ui| {
+                for (glyph, name, step) in [
+                    (icons::UNDO_2, "Undo", Action::Undo),
+                    (icons::REDO_2, "Redo", Action::Redo),
+                ] {
+                    if icon_button(ui, glyph, name, self.available(step), false).clicked() {
+                        action = Some(step);
+                    }
+                }
+                divider(ui);
+                for (glyph, short, name, tool) in PAGE_TOOLS {
+                    let enabled = self.available(tool);
+                    let clicked = if labels {
+                        ui.scope(|ui| {
+                            crate::style::flat(ui);
+                            ui.add_enabled(
+                                enabled,
+                                egui::Button::new((icon(glyph, 16.0), short))
+                                    .min_size(egui::vec2(0.0, 30.0)),
+                            )
+                            .on_hover_text(name)
+                            .clicked()
+                        })
+                        .inner
+                    } else {
+                        icon_button(ui, glyph, name, enabled, false).clicked()
+                    };
+                    if clicked {
+                        action = Some(tool);
+                    }
+                }
+                divider(ui);
+                let rotate = Action::Rotate(90);
+                if icon_button(
+                    ui,
+                    icons::ROTATE_CW,
+                    "Rotate this page right",
+                    self.available(rotate),
+                    false,
+                )
+                .clicked()
+                {
+                    action = Some(rotate);
+                }
+            });
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                let save = crate::style::primary("Save As…", dark).min_size(egui::vec2(0.0, 30.0));
+                if ui
+                    .add_enabled(free && self.available(Action::Save), save)
+                    .on_hover_text("Save a checked copy. The original file is never overwritten.")
+                    .clicked()
+                {
+                    action = Some(Action::Save);
+                }
+                divider(ui);
+                action = action.or(self.view_controls(ui, free));
+            });
+        });
+        // One thin line says that work is in progress, without moving anything.
+        if self.busy || self.selected().is_some_and(|tab| tab.search.running) {
+            self.progress_line(ui);
+        }
         if let Some(action) = action {
             self.perform(action, ui.ctx());
         }
     }
+
+    /// Zoom, fit and page number, laid out from the right.
+    fn view_controls(&self, ui: &mut egui::Ui, free: bool) -> Option<Action> {
+        let tab = self.selected()?;
+        let mut action = None;
+        let (page, count) = (tab.page, tab.status.info.page_count);
+        for (glyph, name, fit) in [
+            (icons::EXPAND, "Fit the whole page", Fit::Page),
+            (icons::MOVE_HORIZONTAL, "Fit the width", Fit::Width),
+        ] {
+            if icon_button(ui, glyph, name, true, tab.fit == fit).clicked() {
+                action = Some(Action::Fit(fit));
+            }
+        }
+        if icon_button(ui, icons::PLUS, "Zoom in", true, false).clicked() {
+            action = Some(Action::ZoomBy(1.25));
+        }
+        let mut percent = tab.scale * 100.0;
+        let zoom = ui
+            .add_sized(
+                [54.0, 28.0],
+                egui::DragValue::new(&mut percent)
+                    .range(crate::state::MIN_SCALE * 100.0..=crate::state::MAX_SCALE * 100.0)
+                    .fixed_decimals(0)
+                    .speed(1.0)
+                    .suffix("%"),
+            )
+            .on_hover_text("Click to type a zoom level");
+        if zoom.changed() {
+            action = Some(Action::Zoom(percent / 100.0));
+        }
+        if icon_button(ui, icons::MINUS, "Zoom out", true, false).clicked() {
+            action = Some(Action::ZoomBy(0.8));
+        }
+        divider(ui);
+        ui.add_enabled_ui(free, |ui| {
+            if icon_button(
+                ui,
+                icons::CHEVRON_DOWN,
+                "Next page",
+                page + 1 < count,
+                false,
+            )
+            .clicked()
+            {
+                action = Some(Action::Next);
+            }
+            if icon_button(ui, icons::CHEVRON_UP, "Previous page", page > 0, false).clicked() {
+                action = Some(Action::Previous);
+            }
+            ui.label(egui::RichText::new(format!("of {count}")).weak());
+            let mut number = page + 1;
+            let field = ui
+                .add_sized(
+                    [46.0, 28.0],
+                    egui::DragValue::new(&mut number)
+                        .range(1..=count.max(1))
+                        .speed(0.2),
+                )
+                .on_hover_text("Click to type a page number");
+            if field.changed() {
+                action = Some(Action::Page(number - 1));
+            }
+        });
+        action
+    }
+
+    fn progress_line(&self, ui: &egui::Ui) {
+        let colors = crate::style::palette(ui.ctx().global_style().visuals.dark_mode);
+        let bar = ui.max_rect();
+        let line = egui::Rect::from_min_max(
+            egui::pos2(bar.left() - 8.0, bar.bottom() - 2.0),
+            egui::pos2(bar.right() + 8.0, bar.bottom()),
+        );
+        let search = self
+            .selected()
+            .filter(|tab| tab.search.running)
+            .map(|tab| tab.search.next_page as f32 / tab.status.info.page_count.max(1) as f32);
+        let (from, to) = if let Some(done) = search {
+            (0.0, done)
+        } else {
+            let time = ui.input(|input| input.time) as f32;
+            let start = (time * 0.7).fract() * 1.3 - 0.3;
+            ui.ctx().request_repaint();
+            (start.max(0.0), (start + 0.3).min(1.0))
+        };
+        ui.painter().rect_filled(
+            egui::Rect::from_min_max(
+                egui::pos2(egui::lerp(line.x_range(), from), line.top()),
+                egui::pos2(egui::lerp(line.x_range(), to), line.bottom()),
+            ),
+            0.0,
+            colors.selection,
+        );
+    }
+}
+
+fn divider(ui: &mut egui::Ui) {
+    let (rectangle, _) = ui.allocate_exact_size(egui::vec2(13.0, 20.0), egui::Sense::hover());
+    ui.painter().vline(
+        rectangle.center().x,
+        rectangle.y_range(),
+        ui.visuals().widgets.noninteractive.bg_stroke,
+    );
 }

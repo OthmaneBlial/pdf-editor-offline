@@ -218,7 +218,7 @@ impl EditorApp {
                 ui.label("Read-only, session-only viewing");
                 ui.label("The original stays encrypted. Passwords and decrypted PDF content are not saved in recovery. After a restart, reopen this file and enter its password again.");
                 ui.label("Editing, Save As, encrypted export and protection changes are unavailable.");
-                if !current { ui.colored_label(egui::Color32::YELLOW, "This opening is stale or a save needs attention. Cancel and open again."); }
+                if !current { ui.colored_label(ui.visuals().error_fg_color, "This opening is stale or a save needs attention. Cancel and open again."); }
                 ui.add_enabled_ui(current && !self.busy && !dialog.submitting, |ui| {
                     ui.label("Password (an empty password is allowed)");
                     // Keep one over-limit character so an oversized paste is refused,
@@ -235,7 +235,7 @@ impl EditorApp {
                     let enter = input.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
                     apply = ui.button("Open read-only for this session").clicked() || enter;
                 });
-                if let Some(error) = &dialog.error { ui.colored_label(egui::Color32::LIGHT_RED, error); }
+                if let Some(error) = &dialog.error { ui.colored_label(ui.visuals().error_fg_color, error); }
                 cancel = ui.add_enabled(!dialog.submitting && !self.busy, egui::Button::new("Cancel")).clicked();
             });
         if cancel {
@@ -378,7 +378,7 @@ mod tests {
         );
         click(&mut app, &context, "Open read-only for this session");
         wait(&mut app, &context, |app| {
-            app.tabs.len() == 1 && app.tabs[0].texture.is_some()
+            app.tabs.len() == 1 && app.page_preview(&app.tabs[0]).is_some()
         });
         assert!(app.password_dialog.is_none() && app.pending_open.is_none());
         assert!(app.tabs[0].status.info.encrypted && !app.tabs[0].editable());
@@ -410,7 +410,7 @@ mod tests {
         );
         assert!(app.busy && app.password_dialog.as_ref().unwrap().submitting);
         wait(&mut app, &context, |app| {
-            app.tabs.len() == 1 && app.tabs[0].texture.is_some()
+            app.tabs.len() == 1 && app.page_preview(&app.tabs[0]).is_some()
         });
         assert!(app.tabs[0].status.info.encrypted && !app.tabs[0].editable());
         assert!(app.password_dialog.is_none());
@@ -447,7 +447,7 @@ mod tests {
             .unwrap()
             .info()
             .unwrap();
-        let mut previous = Tab::new(
+        let previous = Tab::new(
             99,
             "existing.pdf".into(),
             DocumentStatus {
@@ -458,7 +458,6 @@ mod tests {
                 can_redo: false,
             },
         );
-        previous.needs_render = false;
         app.tabs.push(previous);
         app.active = Some(99);
         wait(&mut app, &context, |app| app.password_dialog.is_none());

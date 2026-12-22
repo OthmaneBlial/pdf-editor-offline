@@ -1,6 +1,7 @@
 #![allow(clippy::unwrap_used)]
 use super::document::{OpenResult, WorkingDocument};
 use super::*;
+use pdf_worker::document::DocumentResult;
 use pdf_worker::document::ReadOperation;
 use std::path::Path;
 #[path = "../../../../crates/pdf-worker/tests/support/encryption.rs"]

@@ -40,7 +40,7 @@ fn restore_blocker(session: &RecoverySession, tabs: usize, busy: bool) -> Option
         Some("Wait for the current operation to finish.")
     } else if session.busy {
         Some("This session is still in use by another app window.")
-    } else if session.error.is_some() {
+    } else if session.error.is_some() && session.documents == 0 {
         Some("This session needs attention and cannot be restored.")
     } else if session.documents == 0 {
         Some("This session has no documents to restore.")
@@ -87,7 +87,7 @@ impl EditorApp {
             self.recovery.offered = true;
             self.recovery.open |= sessions
                 .iter()
-                .any(|s| !s.busy && s.error.is_none() && s.documents > 0);
+                .any(|s| !s.busy && s.documents > 0 && s.unsaved);
         }
         self.recovery.sessions = sessions;
         self.recovery.confirm_discard = None;
@@ -191,14 +191,14 @@ impl EditorApp {
         egui::Window::new("Recover previous session").open(&mut open).collapsible(false)
             .default_width(510.0).max_width((context.content_rect().width() - 32.0).max(280.0))
             .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO).show(context, |ui| {
-                ui.label("Recovery copies are stored on this computer. Quitting retains recorded sessions until you discard them. Nothing opens until you choose Restore.");
+                ui.label("Recovery copies are stored on this computer. Unsaved work is kept here until you discard it. Nothing opens until you choose Restore.");
                 if let Some(error) = &self.recovery.error { ui.colored_label(ui.visuals().error_fg_color, error); }
                 egui::ScrollArea::vertical().max_height((context.content_rect().height()-220.0).max(80.0)).show(ui, |ui| {
                     if self.recovery.sessions.is_empty() && !pending { ui.label("No previous sessions are available."); }
                     for (index, session) in self.recovery.sessions.iter().enumerate() {
                         ui.push_id(&session.id, |ui| {
                             ui.separator();
-                            ui.label(egui::RichText::new(format!("Session {} · {} PDF(s) · {:.1} MiB", index+1, session.documents, session.bytes as f64 / 1_048_576.0)).strong());
+                            ui.label(egui::RichText::new(format!("Session {} · {} PDF(s) · {:.1} MiB", index+1, session.documents, session.bytes as f64 / 1_048_576.0)).text_style(egui::TextStyle::Button));
                             if let Some(error) = &session.error { ui.colored_label(ui.visuals().error_fg_color, error); }
                             let reason = restore_blocker(session, self.tabs.len(), self.busy);
                             if let Some(reason) = reason { ui.label(reason); }
@@ -358,6 +358,7 @@ mod tests {
         RecoverySession {
             id: "opaque-session".into(),
             documents: 2,
+            unsaved: true,
             bytes: 4096,
             busy,
             error: None,
@@ -396,6 +397,12 @@ mod tests {
         let mut app = self::app();
         app.accept_recovery_list(vec![session(true)]);
         assert!(!app.recovery.open);
+        let mut app = self::app();
+        app.accept_recovery_list(vec![RecoverySession {
+            unsaved: false,
+            ..session(false)
+        }]);
+        assert!(!app.recovery.open, "nothing would be lost");
     }
     #[test]
     fn restore_guards_active_errors_busy_and_capacity_but_allows_existing_tabs() {
@@ -405,6 +412,11 @@ mod tests {
         assert!(restore_blocker(&session(false), 15, false).is_some());
         let mut broken = session(false);
         broken.error = Some("Unreadable recovery manifest".into());
+        assert!(
+            restore_blocker(&broken, 0, false).is_none(),
+            "a warning keeps the documents available"
+        );
+        broken.documents = 0;
         assert!(restore_blocker(&broken, 0, false).is_some());
     }
     #[test]
@@ -567,8 +579,7 @@ mod tests {
     #[test]
     fn global_recovery_error_preserves_dirty_tabs_and_cancels_pending_exit() {
         let mut app = app();
-        let mut tab = Tab::new(4, "original.pdf".into(), status());
-        tab.needs_render = false;
+        let tab = Tab::new(4, "original.pdf".into(), status());
         app.tabs.push(tab);
         app.active = Some(4);
         app.recovery.pending = Some(Pending::Restore);
@@ -594,8 +605,7 @@ mod tests {
     #[test]
     fn explicit_discard_quit_waits_for_close_and_failure_retains_the_dirty_document() {
         let mut app = app();
-        let mut tab = Tab::new(4, "original.pdf".into(), status());
-        tab.needs_render = false;
+        let tab = Tab::new(4, "original.pdf".into(), status());
         app.tabs.push(tab);
         app.active = Some(4);
         app.close_target = Some(super::super::CloseTarget::Exit);
@@ -624,8 +634,7 @@ mod tests {
     #[test]
     fn real_egui_pending_save_cancel_is_explicit_and_failed_retry_keeps_work() {
         let mut app = app();
-        let mut tab = Tab::new(4, "original.pdf".into(), status());
-        tab.needs_render = false;
+        let tab = Tab::new(4, "original.pdf".into(), status());
         app.tabs.push(tab);
         app.active = Some(4);
         app.pending_saves.insert(

@@ -48,10 +48,10 @@ fn kind_label(kind: &FormFieldKind) -> &'static str {
         FormFieldKind::CheckBox => "Checkbox",
         FormFieldKind::RadioButton => "Radio button",
         FormFieldKind::Text => "Text",
-        FormFieldKind::Choice => "Dropdown / list",
-        FormFieldKind::PushButton => "Push button · read only",
-        FormFieldKind::Signature => "Signature · read only",
-        FormFieldKind::Other => "Other · read only",
+        FormFieldKind::Choice => "List",
+        FormFieldKind::PushButton => "Button, read only",
+        FormFieldKind::Signature => "Signature, read only",
+        FormFieldKind::Other => "Read only",
     }
 }
 
@@ -65,7 +65,7 @@ fn widget_label(widget: &pdf_core::FormWidget, index: usize) -> String {
             })
         })
         .unwrap_or_else(|| "Unavailable".into());
-    format!("Option {} · {} · page {}", index + 1, state, widget.page)
+    format!("{state} (option {}, page {})", index + 1, widget.page)
 }
 
 fn value_text(value: &FormValue) -> String {
@@ -74,8 +74,8 @@ fn value_text(value: &FormValue) -> String {
         FormValue::TextArray(values) => values.join("\n"),
         FormValue::Name(bytes) => format!("PDF name bytes: {:02x?}", bytes),
         FormValue::Empty => "Empty".into(),
-        FormValue::Unsupported => "Unsupported value representation".into(),
-        FormValue::PasswordOmitted => "Password value omitted".into(),
+        FormValue::Unsupported => "A value this app cannot show".into(),
+        FormValue::PasswordOmitted => "Password, not shown".into(),
     }
 }
 
@@ -95,7 +95,7 @@ impl Dialog {
             choice_original: vec![],
             choice_drafts: vec![],
             top_drafts: vec![],
-            font_file: None,
+            font_file: Some(crate::fonts::built_in()),
             selected: 0,
         }
     }
@@ -307,58 +307,47 @@ impl EditorApp {
         let mut open = true;
         let mut apply = false;
         let mut close = false;
-        let mut window = egui::Window::new("PDF form fields")
-            .collapsible(false)
-            .resizable(true)
-            .default_width(540.0)
-            .max_width((context.content_rect().width() - 32.0).max(280.0))
-            .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO);
+        let mut window = crate::style::tool_panel(context, "Form fields");
         if !dialog.submitting {
             window = window.open(&mut open);
         }
         window.show(context, |ui| {
-            ui.label("Buttons use existing appearances. Supported text, dropdown and list fields embed one complete, editable TrueType or static CID-keyed CFF1 font; missing glyphs or unsupported layouts are refused.");
-            if dialog.fields.as_ref().is_some_and(|fields|fields.iter().any(|field|field.writable_text)) || dialog.choices.iter().any(|choice|choice.writable) {
-                if ui.add_enabled(editable, egui::Button::new("Choose text font…")).clicked()
-                    && let Some(path) = rfd::FileDialog::new().add_filter("OpenType font", &["ttf", "otf"]).pick_file() { dialog.font_file=Some(path); }
-                ui.label(dialog.font_file.as_ref().map(|path|path.file_name().unwrap_or_default().to_string_lossy().into_owned()).unwrap_or_else(||"No text font selected".into()));
-            }
-            if dialog.stale { ui.colored_label(ui.visuals().error_fg_color, "The document changed. Copy your draft, then close and read the form again before applying."); }
+            let danger = ui.visuals().error_fg_color;
+            if dialog.stale { ui.colored_label(danger, "The document changed. Copy your text, then close and reopen this panel."); }
             if let Some(error) = &dialog.error { ui.colored_label(ui.visuals().error_fg_color, preview(error)); }
-            if !self.pending_saves.is_empty() { ui.label("Resolve the recorded save attempt before applying form changes."); }
-            egui::ScrollArea::vertical().id_salt("forms-body").max_height((context.content_rect().height()-240.0).clamp(90.0,420.0)).show(ui, |ui| {
-                let Some(fields) = &dialog.fields else { if dialog.error.is_none() { ui.spinner(); ui.label("Reading form fields…"); } return; };
-                if fields.is_empty() { ui.label("No AcroForm fields were discovered."); return; }
-                ui.label(format!("{} field(s)", fields.len()));
+            if !self.pending_saves.is_empty() { ui.label("Finish the pending save first."); }
+            egui::ScrollArea::vertical().id_salt("forms-body").max_height((context.content_rect().height()-330.0).max(90.0)).show(ui, |ui| {
+                let Some(fields) = &dialog.fields else { if dialog.error.is_none() { ui.weak("Reading the form…"); } return; };
+                if fields.is_empty() { ui.label("This document has no form fields."); return; }
                 egui::ScrollArea::vertical().id_salt("form-field-list").max_height(120.0).show_rows(ui, 26.0, fields.len(), |ui, range| {
                     for index in range {
                         let field = &fields[index];
-                        if ui.selectable_label(dialog.selected == index, format!("{} · {}", preview(&field.name), kind_label(&field.kind))).clicked() { dialog.selected = index; }
+                        if ui.selectable_label(dialog.selected == index, format!("{} ({})", preview(&field.name), kind_label(&field.kind))).clicked() { dialog.selected = index; }
                     }
                 });
                 let field = &fields[dialog.selected];
                 ui.separator();
-                ui.label(egui::RichText::new(preview(&field.name)).strong());
+                ui.label(egui::RichText::new(preview(&field.name)).text_style(egui::TextStyle::Button));
                 if field.kind==FormFieldKind::Choice {
                     if let Some(index)=dialog.choices.iter().position(|choice|choice.field.object_id==field.object_id) {
                         let choice=&dialog.choices[index];
                         if let Some(reason)=&choice.refusal_reason { ui.label(format!("Read only: {}",preview(reason))); }
-                        if choice.selected_indices.is_none(){ui.label(format!("Unresolved existing selection: {}",preview(&value_text(&choice.field.value))));}
+                        if choice.selected_indices.is_none(){ui.label(format!("Current value: {}",preview(&value_text(&choice.field.value))));}
                         let enabled=editable && choice.writable;
                         let selected=&mut dialog.choice_drafts[index];
                         if choice.combo {
-                            let label=selected.first().and_then(|index|choice.options.get(*index as usize)).map(|option|format!("{} · index {}",preview(&option.display),option.index)).unwrap_or_else(||"No selection".into());
+                            let label=selected.first().and_then(|index|choice.options.get(*index as usize)).map(|option|preview(&option.display)).unwrap_or_else(||"No selection".into());
                             ui.add_enabled_ui(enabled,|ui|egui::ComboBox::from_id_salt(("form-choice",field.object_id)).selected_text(label).show_ui(ui,|ui|{
                                 egui::ScrollArea::vertical().id_salt(("combo-options",field.object_id)).max_height(180.0).show_rows(ui,26.0,choice.options.len(),|ui,range|{
-                                    for row in range { let option=&choice.options[row];if ui.selectable_label(selected.as_slice()==[option.index],format!("{} · index {}",preview(&option.display),option.index)).clicked(){*selected=vec![option.index];} }
+                                    for row in range { let option=&choice.options[row];if ui.selectable_label(selected.as_slice()==[option.index],preview(&option.display)).clicked(){*selected=vec![option.index];} }
                                 });
                             }));
                         } else {
-                            ui.label(if choice.multi_select {"Select one or more list options"} else {"Select a list option"});
+                            ui.weak(if choice.multi_select {"Choose one or more"} else {"Choose one"});
                             egui::ScrollArea::vertical().id_salt(("choice-options",field.object_id)).max_height(180.0).show_rows(ui,28.0,choice.options.len(),|ui,range|{
                                 for row in range {
                                     let option=&choice.options[row];
-                                    let label=format!("{} · index {}",preview(&option.display),option.index);
+                                    let label=preview(&option.display);
                                     if choice.multi_select {
                                         let mut on=selected.binary_search(&option.index).is_ok();
                                         let response=ui.add_enabled(enabled,egui::Checkbox::new(&mut on,label));
@@ -372,14 +361,11 @@ impl EditorApp {
                                 }
                             });
                             let mut explicit=dialog.top_drafts[index].is_some();
-                            ui.small(format!("Current PDF top index: {}",choice.top_index));
-                            if ui.add_enabled(enabled,egui::Checkbox::new(&mut explicit,"Set first visible list index")).changed(){dialog.top_drafts[index]=explicit.then_some(choice.top_index);}
-                            if let Some(top)=&mut dialog.top_drafts[index] { ui.add_enabled(enabled,egui::DragValue::new(top).range(0..=choice.options.len().saturating_sub(1) as u32).prefix("Top index ")); }
-                            ui.small("Automatic scrolling reveals a selected row; explicit scroll takes precedence. Other selected indices remain selected.");
+                            if ui.add_enabled(enabled,egui::Checkbox::new(&mut explicit,"Choose the first visible line")).changed(){dialog.top_drafts[index]=explicit.then_some(choice.top_index);}
+                            if let Some(top)=&mut dialog.top_drafts[index] { ui.add_enabled(enabled,egui::DragValue::new(top).range(0..=choice.options.len().saturating_sub(1) as u32).prefix("Line ")); }
                         }
-                        if ui.add_enabled(enabled && field.flags&2==0,egui::Button::new("Clear choice selection")).clicked(){selected.clear();}
-                        ui.small("Indices are zero-based and distinguish duplicate display/export labels. Apply validates font coverage and fit.");
-                    } else { ui.label("Choice details unavailable; this field is read only."); }
+                        if ui.add_enabled(enabled && field.flags&2==0,egui::Button::new("Clear the choice")).clicked(){selected.clear();}
+                    } else { ui.label("This field is read only."); }
                     return;
                 }
                 if field.kind == FormFieldKind::Text {
@@ -388,15 +374,12 @@ impl EditorApp {
                         let unique=fields.iter().filter(|other|other.name==field.name).take(2).count()==1;
                         let value=&mut dialog.text_drafts[dialog.selected];
                         let multiline=field.flags&(1<<12)!=0;
-                        ui.label(if multiline {"Multiline text field value"} else {"Text field value"});
                         let input=if multiline {
-                            egui::TextEdit::multiline(value).desired_rows(4).desired_width(ui.available_width())
-                        } else {egui::TextEdit::singleline(value)};
-                        ui.add_enabled(editable && unique && field.flags&1==0, input.id_salt(("form-text",field.object_id)).hint_text(if multiline {"Enter adds a line break"} else {"Text field value"}));
-                        if value.len()>65_536 { ui.colored_label(ui.visuals().error_fg_color,"Value exceeds the 64 KiB UTF-8 limit; Apply will refuse it."); }
-                        if ui.button("Copy text draft").clicked(){context.copy_text(value.clone());}
-                        ui.small("The selected font must cover the complete value. Apply validates fit and supported layout before any document change.");
-                        if multiline {ui.small("Enter adds a line break. Text wraps within the PDF field; overflow is refused.");}
+                            egui::TextEdit::multiline(value).desired_rows(4).desired_width(f32::INFINITY)
+                        } else {egui::TextEdit::singleline(value).desired_width(f32::INFINITY)};
+                        ui.add_enabled(editable && unique && field.flags&1==0, input.id_salt(("form-text",field.object_id)));
+                        if value.len()>65_536 { ui.colored_label(ui.visuals().error_fg_color,"This text is longer than 64 KiB."); }
+                        if ui.button("Copy text").clicked(){context.copy_text(value.clone());}
                         return;
                     }
                 }
@@ -404,16 +387,16 @@ impl EditorApp {
                 if !field.writable_button {
                     let value = value_text(&field.value);
                     ui.label(preview(&value));
-                    if !matches!(field.value, FormValue::PasswordOmitted) && ui.button("Copy read-only value").clicked() { context.copy_text(value); }
+                    if !matches!(field.value, FormValue::PasswordOmitted) && ui.button("Copy value").clicked() { context.copy_text(value); }
                     return;
                 }
                 let unique = fields.iter().filter(|other| other.name == field.name).take(2).count() == 1;
-                if !unique { ui.label("Read only: the field name is ambiguous."); }
+                if !unique { ui.label("Read only: another field has the same name."); }
                 let enabled = editable && unique && field.flags & 1 == 0;
                 let clear = !(field.flags & 2 != 0 || field.kind == FormFieldKind::RadioButton && field.flags & (1 << 14) != 0);
                 let draft = &mut dialog.drafts[dialog.selected];
-                if ui.add_enabled(enabled && clear, egui::RadioButton::new(*draft == ButtonSelection::Off, "Off / clear button field")).clicked() { *draft = ButtonSelection::Off; }
-                if !clear { ui.small("Required or NoToggleToOff: clearing this button is refused."); }
+                if ui.add_enabled(enabled && clear, egui::RadioButton::new(*draft == ButtonSelection::Off, "None")).clicked() { *draft = ButtonSelection::Off; }
+                if !clear { ui.small("This field needs a value."); }
                 egui::ScrollArea::vertical().id_salt("form-widget-list").max_height(140.0).show_rows(ui, 28.0, field.widgets.len(), |ui, range| {
                     for index in range {
                         let widget = &field.widgets[index];
@@ -436,13 +419,21 @@ impl EditorApp {
                     }
                 });
             });
-            ui.separator();
+            if dialog.fields.as_ref().is_some_and(|fields| fields.iter().any(|field| field.writable_text))
+                || dialog.choices.iter().any(|choice| choice.writable)
+            {
+                ui.label(egui::RichText::new("Font of the filled text").weak());
+                ui.add_enabled_ui(editable, |ui| {
+                    crate::style::font_picker(ui, &mut dialog.font_file, &["ttf", "otf"]);
+                });
+            }
+            crate::style::limits(ui, "The font must contain every character, and text that does not fit in its field is refused, never cut. Fields with scripts, calculations or special formats stay read only.");
+            ui.add_space(6.0);
             ui.horizontal_wrapped(|ui| {
                 let text_ready = dialog.text_changes().is_empty() && dialog.choice_changes().is_empty() || dialog.font_file.is_some();
                 let within_bounds=dialog.text_drafts.iter().all(|value|value.len()<=65_536);
-                apply = ui.add_enabled(editable && dialog.has_changes() && text_ready && within_bounds, crate::style::primary("Apply form changes", ui.visuals().dark_mode)).clicked();
-                close = ui.add_enabled(!dialog.submitting, egui::Button::new("Close form fields")).clicked();
-                if dialog.submitting { ui.spinner(); ui.label("Working…"); }
+                apply = ui.add_enabled(editable && dialog.has_changes() && text_ready && within_bounds, crate::style::primary("Fill in form", ui.visuals().dark_mode)).clicked();
+                close = ui.add_enabled(!dialog.submitting, egui::Button::new("Close")).clicked();
             });
         });
         if apply {
@@ -519,7 +510,7 @@ mod tests {
             signature_fields: 0,
             pages: vec![],
         };
-        let mut tab = Tab::new(
+        let tab = Tab::new(
             1,
             "form.pdf".into(),
             DocumentStatus {
@@ -530,7 +521,6 @@ mod tests {
                 can_redo: false,
             },
         );
-        tab.needs_render = false;
         app.tabs.push(tab);
         app.active = Some(1);
         app.forms_dialog = Some(Dialog::loading(FormsReadKey {

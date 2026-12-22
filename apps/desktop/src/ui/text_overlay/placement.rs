@@ -350,14 +350,14 @@ impl EditorApp {
             ui.painter().rect_stroke(
                 rect,
                 2.0,
-                egui::Stroke::new(1.5, colors.copper),
+                egui::Stroke::new(1.5, colors.selection),
                 egui::StrokeKind::Inside,
             );
             for (_, _, point) in handles(d.request.rectangle) {
                 ui.painter().rect_filled(
                     egui::Rect::from_center_size(map.point(point), egui::vec2(7.0, 7.0)),
                     1.0,
-                    colors.copper,
+                    colors.selection,
                 );
             }
         }
@@ -821,12 +821,13 @@ mod tests {
     fn real_workstation_keeps_compact_toolbar_and_zoom_footer_accessible() {
         let ctx = egui::Context::default();
         let mut app = app(&ctx);
-        app.tabs[0].texture = Some(ctx.load_texture(
+        let texture = ctx.load_texture(
             "layout-only page",
             egui::ColorImage::new([595, 842], vec![egui::Color32::WHITE; 595 * 842]),
             egui::TextureOptions::LINEAR,
-        ));
-        app.overlay_dialog.as_mut().unwrap().canvas_mode = true;
+        );
+        app.pages
+            .insert(app.tabs[0].key().unwrap(), Some(texture), None);
         let draw = |app: &mut EditorApp, events| {
             let mut output = ctx.run_ui(
                 egui::RawInput {
@@ -864,9 +865,9 @@ mod tests {
                 })
                 .expect("fully visible real workstation control")
         };
-        position("Show text controls");
-        position("Discard draft");
-        let zoom = position("Zoom in");
+        position("Exact position");
+        position("Cancel");
+        let zoom = position("+");
         draw(
             &mut app,
             vec![egui::Event::PointerMoved(zoom), pointer(zoom, true)],

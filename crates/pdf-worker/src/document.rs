@@ -30,6 +30,10 @@ pub enum ReadOperation {
     Text {
         page: u32,
     },
+    /// Positioned glyphs of a zero-based page.
+    Layout {
+        page: usize,
+    },
     Metadata,
 }
 
@@ -64,6 +68,9 @@ pub enum Operation {
     },
     Text {
         page: u32,
+    },
+    Layout {
+        page: usize,
     },
     Metadata,
     Sanitize,
@@ -289,6 +296,9 @@ pub enum DocumentResult {
         text: String,
         truncated: bool,
     },
+    Layout {
+        layout: LayoutReport,
+    },
     Metadata {
         metadata: DocumentMetadata,
     },
@@ -296,6 +306,61 @@ pub enum DocumentResult {
         info: DocumentInfo,
         selected_page: Option<usize>,
     },
+}
+
+/// Positioned page text. Coordinates are unrotated PDF user-space points, rounded
+/// to hundredths to keep dense pages inside the control budget.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LayoutReport {
+    /// Text, line number and the corners along the text direction: bottom-left,
+    /// bottom-right, top-right, top-left.
+    pub glyphs: Vec<(String, u32, [f32; 8])>,
+    pub truncated: bool,
+}
+
+impl LayoutReport {
+    /// Check a child response before the interface uses it.
+    pub fn validate(&self) -> Result<(), String> {
+        if self.glyphs.len() > pdf_render::MAX_LAYOUT_GLYPHS * 2 {
+            return Err("Page layout exceeds its glyph limit".into());
+        }
+        let mut line = 0;
+        for (text, next, corners) in &self.glyphs {
+            if text.is_empty()
+                || text.len() > 64
+                || *next < line
+                || *next as usize > self.glyphs.len()
+                || corners
+                    .iter()
+                    .any(|value| !value.is_finite() || value.abs() > 1.0e6)
+            {
+                return Err("Invalid page layout glyph".into());
+            }
+            line = *next;
+        }
+        Ok(())
+    }
+}
+
+impl From<pdf_render::PageLayout> for LayoutReport {
+    fn from(layout: pdf_render::PageLayout) -> Self {
+        let round = |value: f32| (value * 100.0).round() / 100.0;
+        Self {
+            glyphs: layout
+                .glyphs
+                .into_iter()
+                .map(|glyph| {
+                    let mut corners = [0.0; 8];
+                    for (target, value) in corners.iter_mut().zip(glyph.quad.iter().flatten()) {
+                        *target = round(*value);
+                    }
+                    (glyph.text, glyph.line, corners)
+                })
+                .collect(),
+            truncated: layout.truncated,
+        }
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -782,6 +847,11 @@ fn execute(request: Request) -> Result<Reply, String> {
             ReadOperation::Text { page },
             Some(&request.payload),
         ),
+        Operation::Layout { page } => read_reply(
+            &document,
+            ReadOperation::Layout { page },
+            Some(&request.payload),
+        ),
         Operation::Metadata => {
             read_reply(&document, ReadOperation::Metadata, Some(&request.payload))
         }
@@ -1084,6 +1154,23 @@ fn read_reply(
             }
             reply(
                 DocumentResult::Text { text, truncated },
+                PayloadKind::None,
+                vec![],
+            )
+        }
+        ReadOperation::Layout { page } => {
+            let layout = match original {
+                Some(original) => {
+                    pdf_render::page_layout(original, page).map_err(|error| error.to_string())?
+                }
+                None => document
+                    .decrypted_page_layout(page)
+                    .map_err(|error| error.to_string())?,
+            };
+            reply(
+                DocumentResult::Layout {
+                    layout: layout.into(),
+                },
                 PayloadKind::None,
                 vec![],
             )

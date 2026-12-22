@@ -2,7 +2,9 @@
 
 #![forbid(unsafe_code)]
 
+mod layout;
 mod standard_metrics;
+pub use layout::{LayoutGlyph, MAX_LAYOUT_GLYPHS, PageLayout, page_layout};
 pub use standard_metrics::standard_ascii_width;
 
 use hayro::hayro_syntax::{LoadPdfError, Pdf};

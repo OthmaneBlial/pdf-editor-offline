@@ -142,7 +142,7 @@ impl EditorApp {
             submitting: false,
             stale: false,
             error: None,
-            canvas_mode: false,
+            canvas_mode: true,
             gesture: None,
         });
     }
@@ -233,44 +233,99 @@ impl EditorApp {
         let mut pick = false;
         let mut apply = false;
         let mut discard = false;
-        let window = egui::Window::new(if dialog.replacement_mode {
-            "Replace existing image instance"
+        let title = if dialog.replacement_mode {
+            "Replace an image"
         } else if dialog.visual_signature {
-            "Add a visual signature image"
+            "Add a signature image"
         } else {
-            "Insert new image content"
-        })
-        .collapsible(false)
-        .resizable(false)
-        .default_height((context.content_rect().height() - 140.0).clamp(120.0, 660.0))
-        .max_height((context.content_rect().height() - 140.0).max(120.0))
-        .default_width(440.0)
-        .max_width((context.content_rect().width() - 32.0).max(240.0));
-        let window = if dialog.canvas_mode {
-            window.anchor(egui::Align2::RIGHT_TOP, egui::vec2(-12.0, 88.0))
-        } else {
-            window
+            "Insert an image"
         };
-        window.show(context,|ui|{
-            egui::ScrollArea::vertical().max_height((ui.available_height()-72.0).max(40.0)).show(ui,|ui|{
-            ui.label(if dialog.replacement_mode {"Changes exactly one selected image draw. Its transform, clipping and opacity are retained; other instances stay unchanged. Old image data remain in the PDF: this is not secure erasure or redaction."}else if dialog.visual_signature {"Visual artwork only: no certificate signing, signature field, identity verification or tamper protection. The selected image is embedded only when you add it; no signature asset library is created."}else{"Adds a new image over existing artwork. Existing images remain unchanged; this is not image replacement or redaction."});
-            if dialog.replacement_mode {instances::controls(dialog,ui,enabled);}
-            if let Some(path)=&dialog.image_file{ui.label(path.file_name().unwrap_or(path.as_os_str()).to_string_lossy());}else{ui.label("No image selected");}
-            if ui.add_enabled(enabled,egui::Button::new(if dialog.visual_signature {"Choose signature PNG/JPEG…"} else {"Choose PNG/JPEG…"})).clicked(){pick=true;}
-            ui.small(if dialog.replacement_mode {"The canvas outlines the selected image’s nominal corners. Existing clipping still applies; no synthetic thumbnail is shown."}else{"The frame marks placement. Image pixels appear after insertion; files stay local."});
-            if !dialog.replacement_mode {ui.add_enabled_ui(enabled,|ui|{
-                egui::ComboBox::from_label("Counterclockwise rotation").selected_text(format!("{}°",dialog.request.rotation)).show_ui(ui,|ui|{for rotation in [0,90,180,270]{ui.selectable_value(&mut dialog.request.rotation,rotation,format!("{rotation}°"));}});
-                if dialog.canvas_mode{ui.small("Drag outside frame to place · inside to move · corners resize · arrows nudge");if ui.button("Show coordinate controls").clicked(){dialog.canvas_mode=false;dialog.gesture=None;}}
-                else{egui::Grid::new("image-coordinate-grid").show(ui,|ui|{for (index,label)in["X0","Y0","X1","Y1"].into_iter().enumerate(){ui.label(label);ui.add(egui::DragValue::new(&mut dialog.request.rectangle[index]).speed(1.0));if index%2==1{ui.end_row();}}});if ui.button("Place on page").clicked(){dialog.canvas_mode=true;}}
-            });}
-            if let Some(error)=&dialog.error{ui.colored_label(egui::Color32::LIGHT_RED,error);}
-            if dialog.stale{ui.colored_label(egui::Color32::YELLOW,"Source changed; the draft is retained. Discard and reopen on the current page.");}
-            if let Err(reason)=dialog.validate(){ui.label(reason);}
-            if dialog.replacement_mode {ui.small("PNG/JPEG: 32 MiB, 8192 per side, 8 million pixels; combined PDF/image 128 MiB. The replacement is fitted to the original image transform, so its aspect ratio may stretch. Signed/encrypted/tagged images are read-only; metadata and old objects are not sanitized.");} else {ui.small("Coordinates use unrotated PDF space; the rectangle must fit the crop/media boxes. Its aspect ratio can stretch the image. PNG/JPEG: 32 MiB, 8192 per side, 8 million pixels; combined PDF/image 128 MiB. Unsupported color/orientation metadata and tagged pages are refused. Signed/encrypted PDFs are read only. Image metadata is not sanitized.");}
+        crate::style::tool_panel(context, title).show(context, |ui| {
+            let danger = ui.visuals().error_fg_color;
+            if dialog.replacement_mode {
+                ui.label("Choose an image of this page, then the picture that takes its place. Size and position stay the same.");
+                instances::controls(dialog, ui, enabled);
+            }
+            let name = dialog.image_file.as_ref().map(|path| {
+                path.file_name()
+                    .unwrap_or(path.as_os_str())
+                    .to_string_lossy()
+                    .into_owned()
             });
-            ui.separator();ui.horizontal_wrapped(|ui|{
-                if ui.add_enabled(enabled && dialog.validate().is_ok(),egui::Button::new(if dialog.replacement_mode {"Replace selected instance"}else if dialog.visual_signature {"Add visual signature image"}else{"Insert image"})).clicked(){apply=true;}
-                if ui.add_enabled(!dialog.submitting,egui::Button::new("Discard image draft")).clicked(){discard=true;}
+            ui.horizontal_wrapped(|ui| {
+                if ui
+                    .add_enabled(enabled, egui::Button::new("Choose picture…"))
+                    .clicked()
+                {
+                    pick = true;
+                }
+                ui.label(name.as_deref().unwrap_or("PNG or JPEG"));
+            });
+            if !dialog.replacement_mode {
+                ui.label("Drag on the page to place it. Drag a corner to resize it.");
+                ui.add_enabled_ui(enabled, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label(egui::RichText::new("Rotation").weak());
+                        for rotation in [0, 90, 180, 270] {
+                            ui.selectable_value(
+                                &mut dialog.request.rotation,
+                                rotation,
+                                format!("{rotation}°"),
+                            );
+                        }
+                    });
+                    egui::CollapsingHeader::new("Exact position")
+                        .id_salt("image-position")
+                        .show(ui, |ui| {
+                            egui::Grid::new("image-coordinate-grid").num_columns(2).show(ui, |ui| {
+                                for (label, value) in ["Left", "Bottom", "Right", "Top"]
+                                    .into_iter()
+                                    .zip(dialog.request.rectangle.iter_mut())
+                                {
+                                    let label = ui.label(label);
+                                    ui.add(egui::DragValue::new(value).speed(1.0).suffix(" pt"))
+                                        .labelled_by(label.id);
+                                    ui.end_row();
+                                }
+                            });
+                        });
+                });
+            }
+            crate::style::limits(ui, if dialog.replacement_mode {
+                "The new picture is stretched to the old one's frame. PNG or JPEG up to 32 MiB, 8192 pixels per side and 8 million pixels. The old picture can remain in the file: this is not redaction."
+            } else {
+                "PNG or JPEG up to 32 MiB, 8192 pixels per side and 8 million pixels. The picture fills the frame and can stretch. Its own metadata is kept. Tagged pages are refused for now."
+            });
+            if dialog.visual_signature {
+                ui.small("This is a picture, not a certified digital signature.");
+            }
+            if let Some(error) = &dialog.error {
+                ui.colored_label(danger, error);
+            }
+            if dialog.stale {
+                ui.colored_label(danger, "The document changed. Discard this image and start again.");
+            }
+            if dialog.image_file.is_some() && let Err(reason) = dialog.validate() {
+                ui.colored_label(danger, reason);
+            }
+            ui.add_space(6.0);
+            ui.horizontal_wrapped(|ui| {
+                let label = if dialog.replacement_mode {
+                    "Replace image"
+                } else if dialog.visual_signature {
+                    "Add signature"
+                } else {
+                    "Insert image"
+                };
+                apply = ui
+                    .add_enabled(
+                        enabled && dialog.validate().is_ok(),
+                        crate::style::primary(label, ui.visuals().dark_mode),
+                    )
+                    .clicked();
+                discard = ui
+                    .add_enabled(!dialog.submitting, egui::Button::new("Discard image"))
+                    .clicked();
             });
         });
         if pick

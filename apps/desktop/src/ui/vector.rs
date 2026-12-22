@@ -251,34 +251,144 @@ impl EditorApp {
         };
         let mut apply = false;
         let mut discard = false;
-        egui::Window::new(if d.visual_signature {"Draw visual signature"} else {"Draw new artwork"}).anchor(egui::Align2::RIGHT_TOP,egui::vec2(-12.0,88.0)).default_width(285.0).max_width((ctx.content_rect().width()-32.0).max(220.0)).collapsible(false).show(ctx,|ui|{
-            ui.label(if d.visual_signature {"Draw on the paper; lift the pen between strokes and tap for dots. Arrow keys move the whole draft. Visual only: no digital signature, certificate, identity verification or tamper protection."} else {"Drag on the paper to draw. Arrow keys nudge the selected draft. This adds artwork; it does not erase underlying content."});
-            egui::ScrollArea::vertical().max_height((ctx.content_rect().height()-290.0-if d.pending_tool.is_some(){90.0}else{0.0}).max(40.0)).show(ui,|ui|{
-                ui.add_enabled_ui(controls&&!d.submitting&&d.pending_tool.is_none(),|ui|{
-                    if !d.visual_signature {ui.horizontal_wrapped(|ui|{for (tool,label)in [(Tool::Rectangle,"Rectangle"),(Tool::Ellipse,"Ellipse"),(Tool::Line,"Line"),(Tool::Freehand,"Freehand")]{if ui.selectable_label(d.tool==tool,label).clicked(){d.change_tool(tool);}}});}
-                    d.edited|=ui.checkbox(&mut d.snap,"Snap to 1 PDF unit").changed();
-                    if matches!(d.tool,Tool::Rectangle|Tool::Ellipse){d.edited|=ui.checkbox(&mut d.stroked,"Stroke shape").changed();}
-                    ui.label("Stroke RGB");d.edited|=ui.color_edit_button_rgb(&mut d.stroke).changed();
-                    ui.horizontal(|ui|{ui.label("Stroke width (PDF units)");d.edited|=ui.add(egui::DragValue::new(&mut d.width).range(0.01..=1024.0).speed(0.1)).changed();});
-                    if matches!(d.tool,Tool::Rectangle|Tool::Ellipse){d.edited|=ui.checkbox(&mut d.filled,"Fill shape").changed();if d.filled{ui.label("Fill RGB");d.edited|=ui.color_edit_button_rgb(&mut d.fill).changed();}}
-                    if !d.visual_signature {d.edited|=ui.add(egui::Slider::new(&mut d.opacity,0.01..=1.0).text("Paint opacity")).changed();}
-                    match d.shape.as_mut(){Some(VectorShape::Rectangle{rectangle})|Some(VectorShape::Ellipse{rectangle})=>{ui.label("PDF rectangle");for (label,v)in ["Left","Bottom","Right","Top"].into_iter().zip(rectangle.iter_mut()){ui.horizontal(|ui|{ui.label(label);d.edited|=ui.add(egui::DragValue::new(v).speed(0.5)).changed();});}},Some(VectorShape::Line{from,to})=>{for(label,v)in ["Start X","Start Y","End X","End Y"].into_iter().zip(from.iter_mut().chain(to.iter_mut())){ui.horizontal(|ui|{ui.label(label);d.edited|=ui.add(egui::DragValue::new(v).speed(0.5)).changed();});}},Some(VectorShape::Polyline{points})=>{ui.label(format!("{} of 4096 freehand points",points.len()));ui.collapsing("PDF point coordinates",|ui|{egui::ScrollArea::vertical().max_height(90.0).show_rows(ui,ui.text_style_height(&egui::TextStyle::Body)+8.0,points.len(),|ui,rows|{for i in rows{ui.push_id(i,|ui|{ui.horizontal(|ui|{ui.label(format!("Point {}",i+1));for (axis,v)in ["X","Y"].into_iter().zip(&mut points[i]){ui.label(axis);d.edited|=ui.add(egui::DragValue::new(v).speed(0.5)).changed();}});});}});});},Some(VectorShape::MultiPolyline{strokes})=>{ui.label(format!("{} of {MAX_VECTOR_STROKES} strokes · {} of {MAX_VECTOR_POINTS} points",strokes.len(),strokes.iter().map(Vec::len).sum::<usize>()));},None=>{ui.label("Draw on the paper first.");}}
-                    if ui.button(if d.visual_signature {"Clear entire signature draft"} else {"Start a new drawing"}).clicked(){d.shape=None;d.gesture=None;d.overflow=false;d.edited=true;d.error=None;}
-                });
-                if d.stale{ui.label("The document changed. This draft is retained; close and reopen drawing controls before applying.");}
-                if let Some(error)=&d.error{ui.colored_label(crate::style::palette(ui.visuals().dark_mode).copper,error);}
+        let title = if d.visual_signature {
+            "Draw a signature"
+        } else {
+            "New drawing"
+        };
+        crate::style::tool_panel(ctx, title).show(ctx, |ui| {
+            let danger = ui.visuals().error_fg_color;
+            ui.label(if d.visual_signature {
+                "Sign on the page with the mouse or a pen. Lift between strokes, tap for a dot."
+            } else {
+                "Choose a shape, then drag on the page. Arrow keys move the drawing."
             });
-            ui.separator();
-            if let Some(tool)=d.pending_tool {
-                ui.label("Keep the current drawing, or explicitly discard it before switching tools.");
-                ui.horizontal_wrapped(|ui|{
-                    if ui.add_enabled(may_discard&&!d.submitting,egui::Button::new("Keep current drawing")).clicked(){d.pending_tool=None;d.gesture=None;}
-                    if ui.add_enabled(controls&&!d.submitting,egui::Button::new("Discard draft and switch tool")).clicked(){d.discard_for_tool(tool);}
+            ui.add_enabled_ui(
+                controls && !d.submitting && d.pending_tool.is_none(),
+                |ui| {
+                    if !d.visual_signature {
+                        ui.horizontal_wrapped(|ui| {
+                            for (tool, label) in [
+                                (Tool::Rectangle, "Rectangle"),
+                                (Tool::Ellipse, "Ellipse"),
+                                (Tool::Line, "Line"),
+                                (Tool::Freehand, "Freehand"),
+                            ] {
+                                if ui.selectable_label(d.tool == tool, label).clicked() {
+                                    d.change_tool(tool);
+                                }
+                            }
+                        });
+                    }
+                    let closed = matches!(d.tool, Tool::Rectangle | Tool::Ellipse);
+                    egui::Grid::new("drawing-style")
+                        .num_columns(2)
+                        .spacing([12.0, 8.0])
+                        .show(ui, |ui| {
+                            if closed {
+                                d.edited |= ui.checkbox(&mut d.stroked, "Outline").changed();
+                                ui.end_row();
+                            }
+                            ui.label(egui::RichText::new("Line color").weak());
+                            d.edited |= ui.color_edit_button_rgb(&mut d.stroke).changed();
+                            ui.end_row();
+                            let label = ui.label(egui::RichText::new("Line width").weak());
+                            d.edited |= ui
+                                .add(
+                                    egui::DragValue::new(&mut d.width)
+                                        .range(0.01..=1024.0)
+                                        .speed(0.1)
+                                        .suffix(" pt"),
+                                )
+                                .labelled_by(label.id)
+                                .changed();
+                            ui.end_row();
+                            if closed {
+                                d.edited |= ui.checkbox(&mut d.filled, "Fill").changed();
+                                if d.filled {
+                                    d.edited |= ui.color_edit_button_rgb(&mut d.fill).changed();
+                                }
+                                ui.end_row();
+                            }
+                        });
+                    if !d.visual_signature {
+                        d.edited |= ui
+                            .add(egui::Slider::new(&mut d.opacity, 0.01..=1.0).text("Opacity"))
+                            .changed();
+                    }
+                    if d.shape.is_some() || d.snap {
+                        egui::CollapsingHeader::new("Exact position")
+                            .id_salt("drawing-position")
+                            .show(ui, |ui| {
+                                d.edited |=
+                                    ui.checkbox(&mut d.snap, "Snap to whole points").changed();
+                                exact_position(ui, d);
+                            });
+                    }
+                    if ui
+                        .add_enabled(d.shape.is_some() || d.overflow, egui::Button::new("Clear"))
+                        .clicked()
+                    {
+                        d.shape = None;
+                        d.gesture = None;
+                        d.overflow = false;
+                        d.edited = true;
+                        d.error = None;
+                    }
+                },
+            );
+            if d.visual_signature {
+                ui.small("This is a drawing, not a certified digital signature.");
+            }
+            if d.stale {
+                ui.colored_label(
+                    danger,
+                    "The document changed. Discard this drawing and start again.",
+                );
+            }
+            if let Some(error) = &d.error {
+                ui.colored_label(danger, error);
+            }
+            ui.add_space(6.0);
+            if let Some(tool) = d.pending_tool {
+                ui.label("Changing the shape removes the current drawing.");
+                ui.horizontal_wrapped(|ui| {
+                    if ui
+                        .add_enabled(
+                            may_discard && !d.submitting,
+                            egui::Button::new("Keep drawing"),
+                        )
+                        .clicked()
+                    {
+                        d.pending_tool = None;
+                        d.gesture = None;
+                    }
+                    if ui
+                        .add_enabled(
+                            controls && !d.submitting,
+                            egui::Button::new("Remove and change"),
+                        )
+                        .clicked()
+                    {
+                        d.discard_for_tool(tool);
+                    }
                 });
             }
-            ui.horizontal_wrapped(|ui|{
-                if ui.add_enabled(controls&&!d.submitting&&d.request().is_some(),egui::Button::new(if d.visual_signature {"Add visual signature"} else {"Add artwork"})).clicked(){apply=true;}
-                if ui.add_enabled(may_discard&&!d.submitting,egui::Button::new(if d.visual_signature {"Discard signature draft"} else {"Discard drawing draft"})).clicked(){discard=true;}
+            ui.horizontal_wrapped(|ui| {
+                let (add, drop) = if d.visual_signature {
+                    ("Add signature", "Discard signature")
+                } else {
+                    ("Add drawing", "Discard drawing")
+                };
+                apply = ui
+                    .add_enabled(
+                        controls && !d.submitting && d.request().is_some(),
+                        crate::style::primary(add, ui.visuals().dark_mode),
+                    )
+                    .clicked();
+                discard = ui
+                    .add_enabled(may_discard && !d.submitting, egui::Button::new(drop))
+                    .clicked();
             });
         });
         if discard {
@@ -602,6 +712,47 @@ fn translate(shape: &mut VectorShape, delta: [f64; 2]) {
                 p[1] += delta[1];
             }
         }
+    }
+}
+
+fn exact_position(ui: &mut egui::Ui, d: &mut Dialog) {
+    let mut row = |ui: &mut egui::Ui, label: &str, value: &mut f64| {
+        ui.horizontal(|ui| {
+            let label = ui.label(label);
+            d.edited |= ui
+                .add(egui::DragValue::new(value).speed(0.5).suffix(" pt"))
+                .labelled_by(label.id)
+                .changed();
+        });
+    };
+    match d.shape.as_mut() {
+        Some(VectorShape::Rectangle { rectangle } | VectorShape::Ellipse { rectangle }) => {
+            for (label, value) in ["Left", "Bottom", "Right", "Top"]
+                .into_iter()
+                .zip(rectangle)
+            {
+                row(ui, label, value);
+            }
+        }
+        Some(VectorShape::Line { from, to }) => {
+            for (label, value) in ["Start X", "Start Y", "End X", "End Y"]
+                .into_iter()
+                .zip(from.iter_mut().chain(to))
+            {
+                row(ui, label, value);
+            }
+        }
+        Some(VectorShape::Polyline { points }) => {
+            ui.weak(format!("{} of {MAX_VECTOR_POINTS} points", points.len()));
+        }
+        Some(VectorShape::MultiPolyline { strokes }) => {
+            ui.weak(format!(
+                "{} of {MAX_VECTOR_STROKES} strokes, {} of {MAX_VECTOR_POINTS} points",
+                strokes.len(),
+                strokes.iter().map(Vec::len).sum::<usize>()
+            ));
+        }
+        None => {}
     }
 }
 

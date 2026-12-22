@@ -1,16 +1,12 @@
-use crate::search::{
-    MAX_QUERY_CHARS, PageText, SearchHit, SearchKey, limit_page_text, literal_excerpt,
-};
+use crate::search::{PageText, SearchHit, SearchKey};
 use crate::state::{DocumentStatus, FormsReadKey, MetadataReadKey, RenderKey, TextKey};
 use crate::thumbnails::ThumbnailKey;
 use eframe::egui;
 #[cfg(test)]
 use pdf_core::PdfDocument;
 use pdf_render::RenderedPage;
-use pdf_worker::PayloadKind;
 #[cfg(test)]
 use pdf_worker::document::Operation;
-use pdf_worker::document::{DocumentResult, ReadOperation};
 use pdf_worker::journal::Journal;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -218,17 +214,8 @@ pub enum Command {
         fingerprint: [u8; 32],
         password: String,
     },
-    Render(RenderKey),
-    Thumbnail(ThumbnailKey),
-    Text(TextKey),
     Metadata(MetadataReadKey),
     Forms(FormsReadKey),
-    Search {
-        key: SearchKey,
-        page: usize,
-        query: String,
-        match_case: bool,
-    },
     Edit {
         id: u64,
         edit: Edit,
@@ -257,15 +244,11 @@ impl Command {
             | Self::ResolveSave { id }
             | Self::CancelSave { id }
             | Self::Close(id) => *id,
-            Self::Render(key) => key.tab,
-            Self::Thumbnail(key) => key.tab,
-            Self::Text(key) => key.tab,
             Self::Metadata(key) => key.tab,
             Self::Notes(key) => key.tab,
             Self::ContentText(key) => key.tab,
             Self::Forms(key) => key.tab,
             Self::ImageInstances { key, .. } | Self::RedactImages { key, .. } => key.tab,
-            Self::Search { key, .. } => key.tab,
         }
     }
 }
@@ -278,6 +261,7 @@ pub enum TaskKey {
     Render(RenderKey),
     Thumbnail(ThumbnailKey),
     Text(TextKey),
+    Layout(TextKey),
     Metadata(MetadataReadKey),
     Forms(FormsReadKey),
     Search(SearchKey),
@@ -383,6 +367,15 @@ pub enum Event {
         image: RenderedPage,
     },
     Text(PageText),
+    Layout {
+        key: TextKey,
+        layout: pdf_worker::document::LayoutReport,
+    },
+    /// Result of a background view job, delivered without ending an edit.
+    Viewed {
+        job: Job,
+        event: Box<Event>,
+    },
     Metadata {
         key: MetadataReadKey,
         values: pdf_core::DocumentMetadata,
@@ -409,12 +402,15 @@ pub enum Event {
 pub struct Worker {
     sender: SyncSender<Command>,
     pub events: Receiver<Event>,
+    viewer: viewer::Viewer,
 }
 
 impl Worker {
     pub fn new(context: egui::Context) -> Self {
         let (sender, commands) = mpsc::sync_channel::<Command>(1);
         let (responses, events) = mpsc::channel();
+        let viewer = viewer::Viewer::new(&responses, &context);
+        let publisher = viewer.publisher();
         std::thread::spawn(move || {
             let mut documents = HashMap::new();
             let mut recovery = recovery::Recovery::new();
@@ -441,9 +437,6 @@ impl Worker {
             while let Ok(command) = commands.recv() {
                 let id = command.id();
                 let task = match &command {
-                    Command::Render(key) => Some(TaskKey::Render(*key)),
-                    Command::Thumbnail(key) => Some(TaskKey::Thumbnail(*key)),
-                    Command::Text(key) => Some(TaskKey::Text(*key)),
                     Command::Metadata(key) => Some(TaskKey::Metadata(*key)),
                     Command::Notes(key) => Some(TaskKey::Notes(*key)),
                     Command::ContentText(key)
@@ -476,7 +469,6 @@ impl Worker {
                         edit: Edit::Metadata { key, .. },
                         ..
                     } => Some(TaskKey::Metadata(*key)),
-                    Command::Search { key, .. } => Some(TaskKey::Search(*key)),
                     _ => None,
                 };
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -497,6 +489,8 @@ impl Worker {
                         }
                     }
                 };
+                // Viewing must see a snapshot before the interface learns about it.
+                publisher.publish(&documents);
                 if responses.send(event).is_err() {
                     break;
                 }
@@ -515,7 +509,20 @@ impl Worker {
                 recovery.finish(&documents);
             }
         });
-        Self { sender, events }
+        Self {
+            sender,
+            events,
+            viewer,
+        }
+    }
+
+    /// Replace the background reads that have not started, most important first.
+    pub fn view(&self, jobs: Vec<Job>) {
+        self.viewer.want(jobs);
+    }
+
+    pub fn viewed(&self, job: &Job) {
+        self.viewer.finished(job);
     }
 
     pub fn send(&self, command: Command) -> Result<(), String> {
@@ -563,8 +570,10 @@ mod subset_tests;
 pub(crate) mod test_pdf;
 #[cfg(test)]
 mod vector_tests;
+mod viewer;
 use document::WorkingDocument;
 pub use recovery::{RecoveredDocument, RecoverySession};
+pub use viewer::Job;
 
 fn process_durable(
     documents: &mut HashMap<u64, WorkingDocument>,
@@ -1046,49 +1055,6 @@ fn process_with_journal(
         .get_mut(&id)
         .ok_or("Document is unavailable; close and reopen it")?;
     match command {
-        Command::Render(key) => {
-            let image = render(document, key, f32::from_bits(key.zoom_bits))?;
-            Ok(Event::Rendered { key, image })
-        }
-        Command::Thumbnail(key) => {
-            if key
-                .pixel_size
-                .iter()
-                .any(|side| *side == 0 || *side > crate::thumbnails::MAX_SIDE)
-            {
-                return Err("Thumbnail exceeds its pixel limit.".into());
-            }
-            // Recompute from inspected geometry before rasterization; no oversized scale can slip through a forged key.
-            let page = document
-                .current
-                .info
-                .pages
-                .get(key.page)
-                .ok_or("Thumbnail page is unavailable")?;
-            let expected = ThumbnailKey::new(
-                key.tab,
-                key.revision,
-                key.page,
-                page,
-                f32::from_bits(key.device_ratio_bits),
-            )?;
-            if key != expected {
-                return Err("Thumbnail geometry is stale".into());
-            }
-            let image = render(document, key.render_key(), 1.0)?;
-            Ok(Event::Thumbnail { key, image })
-        }
-        Command::Text(key) => {
-            if key.revision != document.current.revision {
-                return Err("Text request is stale".into());
-            }
-            let (text, truncated) = page_text(document, key.page)?;
-            Ok(Event::Text(PageText {
-                key,
-                text,
-                truncated,
-            }))
-        }
         Command::Metadata(key) => {
             if key.revision != document.current.revision {
                 return Err("Metadata request is stale".into());
@@ -1137,28 +1103,6 @@ fn process_with_journal(
                 key,
                 fields,
                 choices,
-            })
-        }
-        Command::Search {
-            key,
-            page,
-            query,
-            match_case,
-        } => {
-            if key.revision != document.current.revision {
-                return Err("Search request is stale".into());
-            }
-            if query.is_empty() || query.chars().count() > MAX_QUERY_CHARS {
-                return Err("Search accepts 1–256 literal characters".into());
-            }
-            let (text, text_truncated) = page_text(document, page)?;
-            let hit = literal_excerpt(&text, &query, match_case)
-                .map(|excerpt| SearchHit { page, excerpt });
-            Ok(Event::Searched {
-                key,
-                page,
-                hit,
-                text_truncated,
             })
         }
         Command::Edit { edit, .. } => {
@@ -1301,66 +1245,10 @@ fn process_with_journal(
     }
 }
 
-fn render(
-    document: &WorkingDocument,
-    key: RenderKey,
-    view_zoom: f32,
-) -> Result<RenderedPage, String> {
-    if key.revision != document.current.revision {
-        return Err("Preview request is stale".into());
-    }
-    let (result, reply) = document.read(ReadOperation::Render {
-        page: key.page,
-        scale: f32::from_bits(key.scale_bits),
-        logical_zoom: view_zoom,
-    })?;
-    let DocumentResult::Render { raster } = result else {
-        return Err("Unexpected raster response".into());
-    };
-    let length = u64::from(raster.width)
-        .checked_mul(u64::from(raster.height))
-        .and_then(|pixels| pixels.checked_mul(4));
-    if reply.kind != PayloadKind::Rgba
-        || raster.page != key.page
-        || raster.scale.to_bits() != key.scale_bits
-        || raster.logical_zoom.to_bits() != view_zoom.to_bits()
-        || raster.width == 0
-        || raster.height == 0
-        || raster.width > pdf_render::MAX_DIMENSION
-        || raster.height > pdf_render::MAX_DIMENSION
-        || length != Some(reply.payload.len() as u64)
-        || reply.payload.len() > pdf_worker::MAX_RGBA_BYTES
-        || [raster.width, raster.height] != key.pixel_size
-    {
-        return Err(
-            "This PDF page's preview dimensions differ from its inspected visible area.".into(),
-        );
-    }
-    Ok(RenderedPage {
-        width: raster.width,
-        height: raster.height,
-        rgba: reply.payload,
-    })
-}
-
-fn page_text(document: &WorkingDocument, page: usize) -> Result<(String, bool), String> {
-    if page >= document.current.info.page_count {
-        return Err("Page is outside document".into());
-    }
-    let (result, reply) = document.read(ReadOperation::Text {
-        page: page as u32 + 1,
-    })?;
-    let DocumentResult::Text { text, truncated } = result else {
-        return Err("Unexpected page text response".into());
-    };
-    if reply.kind != PayloadKind::None
-        || !reply.payload.is_empty()
-        || text.len() > pdf_worker::document::MAX_TEXT_BYTES
-    {
-        return Err("Invalid page text payload".into());
-    }
-    let (text, parent_truncated) = limit_page_text(text);
-    Ok((text, truncated || parent_truncated))
+#[cfg(test)]
+fn view(documents: &HashMap<u64, WorkingDocument>, job: Job) -> Result<Event, String> {
+    let document = documents.get(&job.tab()).ok_or("Document is unavailable")?;
+    viewer::view(&document.source(), &job)
 }
 
 fn check_snapshot_budget(
@@ -1452,11 +1340,11 @@ mod tests {
                 )
                 .is_err()
             );
-            assert!(process(&mut documents, Command::Render(context.key().expect("key"))).is_err());
+            assert!(view(&documents, Job::Render(context.key().expect("key"))).is_err());
             assert!(
-                process(
-                    &mut documents,
-                    Command::Text(TextKey {
+                view(
+                    &documents,
+                    Job::Text(TextKey {
                         tab: 1,
                         revision: status.revision,
                         page: 0
@@ -1600,12 +1488,12 @@ mod tests {
             pdf_worker::Limits::default(),
             || {
                 let mut working = WorkingDocument::load(&path).expect("self-hosted info");
-                let text = page_text(&working, 0).expect("self-hosted text");
+                let text = viewer::page_text(&working.source(), 0).expect("self-hosted text");
                 assert!(text.0.contains("Hello PDF workstation"));
                 working.edit(Edit::Rotate(1, 90)).expect("self-hosted edit");
                 let tab = crate::state::Tab::new(1, path, working.status().expect("status"));
-                let image =
-                    render(&working, tab.key().expect("key"), 1.0).expect("self-hosted raster");
+                let image = viewer::render(&working.source(), tab.key().expect("key"), 1.0)
+                    .expect("self-hosted raster");
                 assert_eq!([image.width, image.height], [80, 100]);
                 working
                     .save(&directory.path().join("self-hosted.pdf"))
@@ -1654,8 +1542,12 @@ mod tests {
         let mut tab = crate::state::Tab::new(2, "Images — unsaved.pdf".into(), status);
         for (page, expected) in [(0, [0, 0, 255, 255]), (1, [255, 0, 0, 255])] {
             tab.set_page(page);
-            let image = render(&documents[&2], tab.key().expect("render key"), tab.scale)
-                .expect("real preview");
+            let image = viewer::render(
+                &documents[&2].source(),
+                tab.key().expect("render key"),
+                tab.scale,
+            )
+            .expect("real preview");
             assert!(image.rgba.chunks_exact(4).all(|pixel| pixel == expected));
         }
         assert!(
@@ -2195,7 +2087,7 @@ mod tests {
         let Event::Thumbnail {
             key: returned,
             image,
-        } = process(&mut documents, Command::Thumbnail(key)).expect("thumbnail")
+        } = view(&documents, Job::Thumbnail(key)).expect("thumbnail")
         else {
             panic!("thumbnail event");
         };
@@ -2215,7 +2107,7 @@ mod tests {
             scale_bits: 1000.0_f32.to_bits(),
             ..key
         };
-        assert!(process(&mut documents, Command::Thumbnail(forged)).is_err());
+        assert!(view(&documents, Job::Thumbnail(forged)).is_err());
         process(
             &mut documents,
             Command::Edit {
@@ -2224,9 +2116,9 @@ mod tests {
             },
         )
         .expect("edit");
-        assert!(process(&mut documents, Command::Thumbnail(key)).is_err());
+        assert!(view(&documents, Job::Thumbnail(key)).is_err());
         process(&mut documents, Command::Close(1)).expect("close");
-        assert!(process(&mut documents, Command::Thumbnail(key)).is_err());
+        assert!(view(&documents, Job::Thumbnail(key)).is_err());
     }
 
     #[test]
@@ -2281,9 +2173,9 @@ mod tests {
         let mut documents = HashMap::new();
         assert!(process(&mut documents, Command::Load { id: 1, path }).is_ok());
         assert!(
-            process(
-                &mut documents,
-                Command::Render(RenderKey {
+            view(
+                &documents,
+                Job::Render(RenderKey {
                     tab: 1,
                     revision: 99,
                     page: 0,
@@ -2313,9 +2205,9 @@ mod tests {
         let (_directory, path) = fixture();
         let mut documents = HashMap::new();
         process(&mut documents, Command::Load { id: 1, path }).expect("load");
-        let event = process(
-            &mut documents,
-            Command::Text(TextKey {
+        let event = view(
+            &documents,
+            Job::Text(TextKey {
                 tab: 1,
                 revision: 0,
                 page: 0,
@@ -2330,9 +2222,9 @@ mod tests {
             revision: 0,
             generation: 1,
         };
-        let event = process(
-            &mut documents,
-            Command::Search {
+        let event = view(
+            &documents,
+            Job::Search {
                 key,
                 page: 0,
                 query: "hello pdf".into(),
@@ -2343,9 +2235,9 @@ mod tests {
         assert!(
             matches!(event, Event::Searched { hit: Some(SearchHit { page: 0, excerpt }), .. } if excerpt.contains("Hello PDF"))
         );
-        let event = process(
-            &mut documents,
-            Command::Search {
+        let event = view(
+            &documents,
+            Job::Search {
                 key,
                 page: 0,
                 query: "hello pdf".into(),
@@ -2373,7 +2265,7 @@ mod tests {
         tab.set_device_ratio(2.0);
         let key = tab.key().expect("retina render key");
         let plan = tab.raster_plan().expect("plan");
-        let event = process(&mut documents, Command::Render(key)).expect("render real PDF");
+        let event = view(&documents, Job::Render(key)).expect("render real PDF");
         let Event::Rendered { image, .. } = event else {
             panic!("expected rendered PDF");
         };
@@ -2409,8 +2301,7 @@ mod tests {
         for ratio in [1.0, 2.0] {
             tab.set_device_ratio(ratio);
             let key = tab.key().expect("key");
-            let Event::Rendered { image, .. } =
-                process(&mut documents, Command::Render(key)).expect("render")
+            let Event::Rendered { image, .. } = view(&documents, Job::Render(key)).expect("render")
             else {
                 panic!("expected image");
             };
@@ -2430,7 +2321,7 @@ mod tests {
         }
         let mut invalid = tab.key().expect("key");
         invalid.zoom_bits = 0;
-        assert!(process(&mut documents, Command::Render(invalid)).is_err());
+        assert!(view(&documents, Job::Render(invalid)).is_err());
     }
 }
 

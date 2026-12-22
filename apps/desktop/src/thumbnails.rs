@@ -2,12 +2,13 @@ use crate::state::RenderKey;
 use eframe::egui;
 use pdf_core::PageInfo;
 use std::collections::{HashMap, VecDeque};
+use std::hash::Hash;
 
-pub const MAX_BYTES: usize = 8 * 1024 * 1024;
+pub const MAX_BYTES: usize = 32 * 1024 * 1024;
 pub const MAX_ENTRIES: usize = 128;
 pub const MAX_VISIBLE: usize = 16;
 pub const MAX_SIDE: u32 = 512;
-const LOGICAL_SIDE: f32 = 72.0;
+const LOGICAL_SIDE: f32 = 128.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ThumbnailKey {
@@ -71,19 +72,46 @@ pub struct Entry {
     bytes: usize,
 }
 
-#[derive(Default)]
-pub struct Cache {
-    entries: HashMap<ThumbnailKey, Entry>,
-    lru: VecDeque<ThumbnailKey>,
+/// Textures by request, dropping the least recently drawn beyond either limit.
+pub struct Cache<K> {
+    entries: HashMap<K, Entry>,
+    lru: VecDeque<K>,
     bytes: usize,
+    max_bytes: usize,
+    max_entries: usize,
 }
 
-impl Cache {
-    pub fn contains(&self, key: ThumbnailKey) -> bool {
+impl Default for Cache<ThumbnailKey> {
+    fn default() -> Self {
+        Self::new(MAX_BYTES, MAX_ENTRIES)
+    }
+}
+
+impl<K: Copy + Eq + Hash> Cache<K> {
+    pub fn new(max_bytes: usize, max_entries: usize) -> Self {
+        Self {
+            entries: HashMap::new(),
+            lru: VecDeque::new(),
+            bytes: 0,
+            max_bytes,
+            max_entries,
+        }
+    }
+
+    /// Look without marking the entry as recently drawn.
+    pub fn peek(&self, key: K) -> Option<&Entry> {
+        self.entries.get(&key)
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = (&K, &Entry)> {
+        self.entries.iter()
+    }
+
+    pub fn contains(&self, key: K) -> bool {
         self.entries.contains_key(&key)
     }
 
-    pub fn get(&mut self, key: ThumbnailKey) -> Option<&Entry> {
+    pub fn get(&mut self, key: K) -> Option<&Entry> {
         if self.entries.contains_key(&key) {
             self.lru.retain(|old| *old != key);
             self.lru.push_back(key);
@@ -91,21 +119,16 @@ impl Cache {
         self.entries.get(&key)
     }
 
-    pub fn insert(
-        &mut self,
-        key: ThumbnailKey,
-        texture: Option<egui::TextureHandle>,
-        error: Option<String>,
-    ) {
+    pub fn insert(&mut self, key: K, texture: Option<egui::TextureHandle>, error: Option<String>) {
         let bytes = texture.as_ref().map_or(0, |texture| {
             let size = texture.size();
             size[0] * size[1] * 4
         });
-        if bytes > MAX_BYTES {
+        if bytes > self.max_bytes {
             return;
         }
         self.remove(key);
-        while self.bytes + bytes > MAX_BYTES || self.entries.len() >= MAX_ENTRIES {
+        while self.bytes + bytes > self.max_bytes || self.entries.len() >= self.max_entries {
             let Some(old) = self.lru.front().copied() else {
                 break;
             };
@@ -123,14 +146,14 @@ impl Cache {
         self.lru.push_back(key);
     }
 
-    fn remove(&mut self, key: ThumbnailKey) {
+    fn remove(&mut self, key: K) {
         if let Some(entry) = self.entries.remove(&key) {
             self.bytes -= entry.bytes;
         }
         self.lru.retain(|old| *old != key);
     }
 
-    pub fn retain(&mut self, mut valid: impl FnMut(ThumbnailKey) -> bool) {
+    pub fn retain(&mut self, mut valid: impl FnMut(K) -> bool) {
         let stale: Vec<_> = self
             .entries
             .keys()
@@ -186,7 +209,7 @@ mod tests {
     #[test]
     fn lru_bounds_real_pixel_bytes_and_error_entries() {
         let context = egui::Context::default();
-        let mut cache = Cache::default();
+        let mut cache = Cache::<ThumbnailKey>::default();
         for page in 0..9 {
             let texture = context.load_texture(
                 format!("thumb-{page}"),

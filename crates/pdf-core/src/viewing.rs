@@ -26,6 +26,27 @@ impl PdfDocument {
                 "encrypted raster scale and zoom must be finite and positive",
             ));
         }
+        let bytes = self.decrypted_view_bytes()?;
+        pdf_render::render_view_page(&bytes, page, scale, logical_zoom)
+            .map_err(|_| Error::Refused("decrypted page rasterization failed"))
+    }
+
+    /// Positioned text of an authenticated encrypted page, under the same rules as
+    /// [`Self::render_decrypted_page`].
+    pub fn decrypted_page_layout(&self, page: usize) -> Result<pdf_render::PageLayout> {
+        if !self.encrypted_input {
+            return Err(Error::Refused(
+                "decrypted viewing requires an encrypted input",
+            ));
+        }
+        if page >= self.pages.len() {
+            return Err(Error::Pages("layout page is outside the document"));
+        }
+        pdf_render::page_layout(&self.decrypted_view_bytes()?, page)
+            .map_err(|_| Error::Refused("decrypted page text could not be positioned"))
+    }
+
+    fn decrypted_view_bytes(&self) -> Result<Vec<u8>> {
         let bytes = save::serialize_bounded(&self.document, MAX_INPUT_BYTES)?;
         let reopened = Self::from_bytes(&bytes, None)?;
         if reopened.encrypted_input
@@ -37,7 +58,6 @@ impl PdfDocument {
             ));
         }
         save::verify_objects(&self.document, &reopened.document)?;
-        pdf_render::render_view_page(&bytes, page, scale, logical_zoom)
-            .map_err(|_| Error::Refused("decrypted page rasterization failed"))
+        Ok(bytes)
     }
 }

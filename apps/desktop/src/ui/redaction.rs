@@ -186,32 +186,77 @@ impl EditorApp {
         let Some(d) = self.redaction_dialog.as_mut() else {
             return;
         };
-        egui::Window::new("Permanent text redacted copy").anchor(egui::Align2::CENTER_CENTER,egui::Vec2::ZERO).collapsible(false).resizable(false).default_width(560.0).max_width((context.content_rect().width()-32.0).max(280.0)).show(context,|ui|{
-            egui::ScrollArea::vertical().max_height((context.content_rect().height()-280.0).max(120.0)).show(ui,|ui|{
-            if let Some(report)=&d.report {
-                ui.label("Exact target glyphs removed and actual output bytes verified within the supported profile.");
-                ui.label(format!("Matches: {} · changed text shows: {} · affected pages: {}",report.matched_targets,report.changed_text_shows,report.affected_pages.len()));
-                ui.label(format!("Info links: {} · XMP links: {} · embedded-file trees: {} · actions/triggers: {}",report.cleanup.info_links_removed,report.cleanup.xmp_links_removed,report.cleanup.embedded_file_name_trees_removed,report.cleanup.action_links_removed+report.cleanup.automatic_triggers_removed));
-                ui.label(format!("Comment carriers cleared: {} · old/unreachable objects discarded: {}",report.content_comments_removed,report.cleanup.unreachable_objects_removed+report.rewritten_stream_orphans_removed));
-                ui.label("Use Save As to publish a verified new file. This is not arbitrary-PDF redaction or a general privacy certificate.");
-            }else{
-                ui.label("Remove exact case-sensitive ASCII targets from PDF text instructions. Unmatched text retains its nominal position; no white covering rectangle is used.");
-                ui.small("Supported preview: standard Courier/Helvetica/Times semantic plaintext, bounded spacing/rise/line moves, filled or invisible text, and one uniform full-page background. Other painted paths, clipping, transforms, images, custom/embedded fonts, Forms, retained annotations, layers, tagging and unsupported layout/state refuse. This is not arbitrary visual or steganographic redaction; extraction reading order can change.");
-                ui.label("One exact target per line (1–100; 4096 bytes each, 64 KiB combined):");
-                let before=d.targets.clone();
-                ui.add_enabled(enabled && d.expected_id.is_none(),egui::TextEdit::multiline(&mut d.targets).id(egui::Id::new("redaction-targets")).desired_rows(5).desired_width(f32::INFINITY));
-                if d.targets.len()>65536 {d.targets=before;d.error=Some("Target draft exceeds 64 KiB; previous draft retained".into());}
-                if !d.targets.is_empty() && let Err(error)=d.request(){ui.colored_label(egui::Color32::YELLOW,error);}
-                ui.add_enabled(enabled && d.expected_id.is_none(),egui::Checkbox::new(&mut d.confirmed,"Remove matching text and supported metadata, attachments, actions and comment carriers from a separate copy"));
-                if !current{ui.colored_label(egui::Color32::YELLOW,"The source changed or became read-only. Discard this target draft and review the source again.");}
-                ui.small("A failed request keeps the original and your draft. A successful copy has no original-text Undo history.");
+        crate::style::tool_panel(context, "Redact text").show(context, |ui| {
+            let danger = ui.visuals().error_fg_color;
+            if let Some(report) = &d.report {
+                ui.label(format!(
+                    "{} matches removed on {} pages. The saved bytes were checked again. Save the new tab as a new file.",
+                    report.matched_targets,
+                    report.affected_pages.len()
+                ));
+                let cleanup = &report.cleanup;
+                egui::Grid::new("redaction-report").num_columns(2).show(ui, |ui| {
+                    for (name, count) in [
+                        ("Document properties", cleanup.info_links_removed),
+                        ("XMP metadata", cleanup.xmp_links_removed),
+                        ("Embedded file lists", cleanup.embedded_file_name_trees_removed),
+                        ("Actions and triggers", cleanup.action_links_removed + cleanup.automatic_triggers_removed),
+                        ("Hidden comments", report.content_comments_removed),
+                        ("Unused objects", cleanup.unreachable_objects_removed + report.rewritten_stream_orphans_removed),
+                    ] {
+                        if count > 0 {
+                            ui.label(name);
+                            ui.label(format!("{count} removed"));
+                            ui.end_row();
+                        }
+                    }
+                });
+            } else {
+                let free = enabled && d.expected_id.is_none();
+                let before = d.targets.clone();
+                crate::style::field(ui, "Text to remove, one per line", |ui| {
+                    ui.add_enabled(
+                        free,
+                        egui::TextEdit::multiline(&mut d.targets)
+                            .id(egui::Id::new("redaction-targets"))
+                            .desired_rows(5)
+                            .desired_width(f32::INFINITY),
+                    )
+                });
+                if d.targets.len() > 65536 {
+                    d.targets = before;
+                    d.error = Some("The list is limited to 64 KiB. The last change was not kept.".into());
+                }
+                ui.small("Upper and lower case must match. The text is really removed from the page, not covered.");
+                if !d.targets.is_empty() && let Err(error) = d.request() {
+                    ui.colored_label(danger, error);
+                }
+                ui.add_enabled(
+                    free,
+                    egui::Checkbox::new(&mut d.confirmed, "Also remove document properties, attachments, actions and comments in the code"),
+                );
+                if !current {
+                    ui.colored_label(danger, "The document changed. Discard this list and start again.");
+                }
             }
-            if let Some(error)=&d.error{ui.colored_label(egui::Color32::LIGHT_RED,error);}
-            });
-            ui.separator();ui.small("Original tabs, files, histories, recovery journals, backups and other copies remain. This copy does not erase those sources or prove absence of all other private information.");
-            ui.horizontal(|ui|{
-                if d.report.is_none() && ui.add_enabled(enabled && d.expected_id.is_none() && d.confirmed && d.request().is_ok(),egui::Button::new("Create verified redacted copy")).clicked(){apply=true;}
-                if ui.add_enabled(d.expected_id.is_none(),egui::Button::new(if d.report.is_some(){"Done"}else{"Discard targets"})).clicked(){close=true;}
+            crate::style::limits(ui, "Works on simple pages for now: standard Courier, Helvetica and Times text without embedded fonts, images, clipping, forms, layers or tags. Other pages are refused rather than half redacted. Up to 100 texts of 4096 bytes. The original file, its history and other copies still contain the text.");
+            if let Some(error) = &d.error {
+                ui.colored_label(danger, error);
+            }
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                if d.report.is_none() {
+                    apply = ui
+                        .add_enabled(
+                            enabled && d.expected_id.is_none() && d.confirmed && d.request().is_ok(),
+                            crate::style::primary("Create redacted copy", ui.visuals().dark_mode),
+                        )
+                        .clicked();
+                }
+                let label = if d.report.is_some() { "Done" } else { "Cancel" };
+                close = ui
+                    .add_enabled(d.expected_id.is_none(), egui::Button::new(label))
+                    .clicked();
             });
         });
         if apply {

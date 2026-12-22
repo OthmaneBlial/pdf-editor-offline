@@ -25,6 +25,9 @@ are unchanged. The editor obtains nominal standard14 advances through this
 accessor rather than copying AFM tables or adding a second metric source.
 Original MIT/Apache licensing and upstream commit provenance still apply.
 
+`Type3Glyph::advance_width` exposes the width already used to advance the text
+cursor. Positioned text extraction needs it; painting is unchanged.
+
 The local patch implements screen Hidden/NoView flags and conditional Invisible
 handling, implicit NoZoom/NoRotate for Text annotations, anchored quarter-turn
 compensation, an explicit logical view-zoom setting, correct transformed-BBox

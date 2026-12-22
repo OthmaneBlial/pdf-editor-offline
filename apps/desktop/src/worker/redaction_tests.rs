@@ -84,7 +84,7 @@ fn copy_and_save(independent: bool) {
     pdf_core::verify_redaction_bytes(&saved, None, &[fixture::SECRET.into()]).unwrap();
     if independent {
         let before = temp.path().join("working-source.pdf");
-        std::fs::write(&before, &original).unwrap();
+        std::fs::write(&before, original.as_slice()).unwrap();
         prove_saved_copy(&before, &output);
     }
     assert!(!docs[&2].status().unwrap().dirty);

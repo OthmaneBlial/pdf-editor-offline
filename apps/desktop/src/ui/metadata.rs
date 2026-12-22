@@ -169,54 +169,75 @@ impl EditorApp {
         let mut open = true;
         let mut apply = false;
         let mut cancel = false;
-        let window = egui::Window::new("Document properties")
-            .collapsible(false)
-            .resizable(true)
-            .vscroll(true)
-            .default_height((context.content_rect().height() - 90.0).clamp(200.0, 600.0))
-            .max_height((context.content_rect().height() - 60.0).max(200.0));
+        let window = crate::style::tool_panel(context, "Document properties");
         let window = if dialog.submitting {
             window
         } else {
             window.open(&mut open)
         };
-        window
-            .anchor(egui::Align2::CENTER_CENTER,egui::Vec2::ZERO).default_width(440.0)
-            .show(context,|ui| {
-                if let Some(error)=&dialog.error { ui.colored_label(ui.visuals().error_fg_color,error); }
-                if dialog.stale { ui.label("The document changed. Copy any values you need, then close and reopen Document properties before applying changes."); }
-                let Some(source)=&dialog.source else { if dialog.error.is_none() && !dialog.stale { ui.spinner(); ui.label("Reading document properties…"); } cancel=ui.button("Close").clicked(); return; };
-                if !editable && !dialog.stale { ui.label("Read only: this document is signed or encrypted."); }
-                ui.small("Standard document fields · each field allows up to 64 KiB of UTF-8 text.");
-                egui::ScrollArea::vertical().id_salt("metadata-fields")
-                    // Reserve the title, instructions and action footer even on short windows.
-                    .max_height((context.content_rect().height()-470.0).clamp(70.0,280.0)).show(ui,|ui| {
-                    for (index,(_,name)) in FIELDS.iter().enumerate() {
-                        let label=ui.label(egui::RichText::new(*name).font(crate::style::medium(13.0)));
-                        let response=if editable && !dialog.submitting {
-                            ui.add(egui::TextEdit::multiline(&mut dialog.drafts[index]).char_limit(MAX_METADATA_VALUE_BYTES)
-                                .desired_rows(2).desired_width(f32::INFINITY).id_salt(("metadata-field",dialog.key.generation,index)))
-                        } else {
-                            let mut value=dialog.drafts[index].as_str();
-                            ui.add(egui::TextEdit::multiline(&mut value).desired_rows(2).desired_width(f32::INFINITY)
-                                .id_salt(("metadata-field",dialog.key.generation,index)))
-                        };
-                        response.labelled_by(label.id);
-                        ui.add_space(5.0);
+        window.show(context, |ui| {
+            let danger = ui.visuals().error_fg_color;
+            if let Some(error) = &dialog.error {
+                ui.colored_label(danger, error);
+            }
+            if dialog.stale {
+                ui.colored_label(danger, "The document changed. Copy what you need, then close and reopen this panel.");
+            }
+            let Some(source) = &dialog.source else {
+                if dialog.error.is_none() && !dialog.stale {
+                    ui.weak("Reading the properties…");
+                }
+                cancel = ui.button("Close").clicked();
+                return;
+            };
+            if !editable && !dialog.stale {
+                ui.label("This document is signed or encrypted, so its properties are read only.");
+            }
+            for (index, (_, name)) in FIELDS.iter().enumerate() {
+                crate::style::field(ui, name, |ui| {
+                    let id = ("metadata-field", dialog.key.generation, index);
+                    if editable && !dialog.submitting {
+                        ui.add(
+                            egui::TextEdit::multiline(&mut dialog.drafts[index])
+                                .char_limit(MAX_METADATA_VALUE_BYTES)
+                                .desired_rows(1)
+                                .desired_width(f32::INFINITY)
+                                .id_salt(id),
+                        )
+                    } else {
+                        let mut value = dialog.drafts[index].as_str();
+                        ui.add(
+                            egui::TextEdit::multiline(&mut value)
+                                .desired_rows(1)
+                                .desired_width(f32::INFINITY)
+                                .id_salt(id),
+                        )
                     }
                 });
-                ui.small(if source.xmp_present { "Embedded XMP stays unchanged and may contain different values." }
-                    else { "These fields are separate from XMP metadata." });
-                ui.small("Dates and custom fields are preserved. Clearing a changed field removes its active entry; earlier copies may remain in the file.");
-                if source.catalog_info_present { ui.small("Additional catalog metadata is preserved separately."); }
-                if !dialog.valid() { ui.colored_label(ui.visuals().error_fg_color,"Each field must fit within 64 KiB of UTF-8 and contain no NUL characters."); }
-                ui.horizontal(|ui| {
-                    if editable { apply=ui.add_enabled(dialog.valid() && dialog.has_changes() && !self.busy,
-                        crate::style::primary("Apply changes",ui.visuals().dark_mode)).clicked(); }
-                    cancel=ui.add_enabled(!dialog.submitting,egui::Button::new(if editable { "Cancel" } else { "Close" })).clicked();
-                });
-                if dialog.submitting { ui.spinner(); ui.label("Updating document properties…"); }
+            }
+            if source.xmp_present {
+                ui.small("This file also carries XMP metadata, which stays unchanged and can differ.");
+            }
+            crate::style::limits(ui, "Each field holds up to 64 KiB of text. Dates and custom fields are kept. Clearing a field removes it from the document, but an earlier copy can remain in the file.");
+            if !dialog.valid() {
+                ui.colored_label(danger, "A field is longer than 64 KiB or contains a null character.");
+            }
+            ui.add_space(6.0);
+            ui.horizontal_wrapped(|ui| {
+                if editable {
+                    apply = ui
+                        .add_enabled(
+                            dialog.valid() && dialog.has_changes() && !self.busy,
+                            crate::style::primary("Apply changes", ui.visuals().dark_mode),
+                        )
+                        .clicked();
+                }
+                let label = if editable { "Cancel" } else { "Close" };
+                cancel = ui
+                    .add_enabled(!dialog.submitting, egui::Button::new(label))
+                    .clicked();
             });
+        });
         if apply {
             self.apply_metadata();
         } else if !dialog.submitting

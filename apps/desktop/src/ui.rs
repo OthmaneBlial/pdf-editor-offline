@@ -1,11 +1,14 @@
 use crate::state::Tab;
-use crate::worker::{Command, Edit, Event, TaskKey, Worker};
+use crate::worker::{Command, Edit, Event, Job, TaskKey, Worker};
 use eframe::egui;
 
 mod canvas;
+mod commands;
 mod content_text;
 mod dialogs;
+mod flow;
 mod forms;
+mod home;
 mod image_overlay;
 mod merge;
 mod metadata;
@@ -19,13 +22,19 @@ mod password;
 mod recovery;
 mod redaction;
 mod sanitize;
+mod shortcuts;
 mod sidebar;
 mod split;
 mod text_overlay;
 mod vector;
 
-const MAIN_PIXEL_BUDGET: usize = 64 * 1024 * 1024;
-const _: () = assert!(pdf_render::MAX_PIXELS * 4 <= MAIN_PIXEL_BUDGET as u64);
+const START_MESSAGE: &str = "Everything stays on this computer.";
+/// Page textures kept for scrolling back without waiting.
+const PAGE_CACHE_BYTES: usize = 256 * 1024 * 1024;
+const PAGE_CACHE_ENTRIES: usize = 64;
+const _: () = assert!(pdf_render::MAX_PIXELS * 4 <= PAGE_CACHE_BYTES as u64);
+/// A zoom gesture is over once no step arrived for this long.
+const ZOOM_SETTLE_SECONDS: f64 = 0.15;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum CloseTarget {
@@ -33,7 +42,7 @@ enum CloseTarget {
     Exit,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 enum Action {
     Open,
     Images,
@@ -60,7 +69,15 @@ enum Action {
     Previous,
     Next,
     Page(usize),
+    LastPage,
     Zoom(f32),
+    ZoomBy(f32),
+    NextTab,
+    Fullscreen,
+    Shortcuts,
+    Fit(crate::state::Fit),
+    View(flow::ViewMode),
+    Scroll(f32),
     Close,
     Search,
     PageText,
@@ -103,11 +120,24 @@ pub struct EditorApp {
     show_page_text: bool,
     sidebar_mode: SidebarMode,
     palette_open: bool,
+    palette_choice: usize,
     palette_query: String,
     palette_focus: bool,
     search_focus: bool,
-    thumbnails: crate::thumbnails::Cache,
+    thumbnails: crate::thumbnails::Cache<crate::thumbnails::ThumbnailKey>,
     visible_thumbnails: Vec<crate::thumbnails::ThumbnailKey>,
+    pages: crate::thumbnails::Cache<crate::state::RenderKey>,
+    visible_pages: Vec<usize>,
+    listed_page: Option<(u64, usize)>,
+    view_mode: flow::ViewMode,
+    view_frames: std::collections::HashMap<u64, canvas::Frame>,
+    zoom_settles: Option<f64>,
+    settings: crate::settings::Settings,
+    settings_file: Option<std::path::PathBuf>,
+    open_queue: std::collections::VecDeque<std::path::PathBuf>,
+    shortcuts_open: bool,
+    notice: Option<home::Notice>,
+    last_message: String,
     initial_window_show: bool,
     organizer_dialog: Option<organizer::Dialog>,
     metadata_dialog: Option<metadata::Dialog>,
@@ -137,27 +167,49 @@ pub struct EditorApp {
 impl EditorApp {
     pub fn new(context: &eframe::CreationContext<'_>) -> Self {
         crate::fonts::configure(&context.egui_ctx);
-        crate::style::configure(&context.egui_ctx, false);
+        let settings_file = crate::settings::default_file();
+        let settings = settings_file
+            .as_deref()
+            .map(crate::settings::Settings::load)
+            .unwrap_or_default();
+        crate::style::configure(&context.egui_ctx, settings.dark);
+        // Command/Ctrl with plus or minus zooms the document, not the interface.
+        context
+            .egui_ctx
+            .options_mut(|options| options.zoom_with_keyboard = false);
         Self {
             worker: Worker::new(context.egui_ctx.clone()),
             tabs: vec![],
             active: None,
             next_id: 1,
             busy: false,
-            message: "Everything stays on this computer.".into(),
+            message: START_MESSAGE.into(),
             close_target: None,
             close_after_save: None,
             allow_exit: false,
-            show_sidebar: true,
-            show_inspector: true,
+            show_sidebar: settings.sidebar,
+            show_inspector: settings.inspector,
             show_page_text: false,
             sidebar_mode: SidebarMode::Pages,
             palette_open: false,
+            palette_choice: 0,
             palette_query: String::new(),
             palette_focus: false,
             search_focus: false,
             thumbnails: Default::default(),
             visible_thumbnails: vec![],
+            pages: crate::thumbnails::Cache::new(PAGE_CACHE_BYTES, PAGE_CACHE_ENTRIES),
+            visible_pages: vec![],
+            listed_page: None,
+            view_mode: flow::ViewMode::named(&settings.view),
+            view_frames: Default::default(),
+            zoom_settles: None,
+            settings,
+            settings_file,
+            open_queue: Default::default(),
+            shortcuts_open: false,
+            notice: None,
+            last_message: START_MESSAGE.into(),
             initial_window_show: true,
             organizer_dialog: None,
             metadata_dialog: None,
@@ -183,6 +235,12 @@ impl EditorApp {
             discard_quit: false,
             pending_saves: Default::default(),
         }
+    }
+
+    /// Open files named on the command line or by the desktop environment.
+    pub fn with_files(mut self, paths: Vec<std::path::PathBuf>) -> Self {
+        self.open_files(paths);
+        self
     }
 
     fn selected(&self) -> Option<&Tab> {
@@ -220,14 +278,22 @@ impl EditorApp {
     fn poll(&mut self, context: &egui::Context) {
         self.sync_display_ratio(context.pixels_per_point());
         while let Ok(event) = self.worker.events.try_recv() {
-            if !matches!(
-                &event,
-                Event::RecoveryListed { .. } | Event::Error { id: 0, .. }
-            ) || self.recovery.pending.is_some()
-            {
-                self.busy = false;
-            }
+            // Background viewing never ends or blocks a document operation.
+            let event = if let Event::Viewed { job, event } = event {
+                self.worker.viewed(&job);
+                *event
+            } else {
+                if !matches!(
+                    &event,
+                    Event::RecoveryListed { .. } | Event::Error { id: 0, .. }
+                ) || self.recovery.pending.is_some()
+                {
+                    self.busy = false;
+                }
+                event
+            };
             match event {
+                Event::Viewed { .. } => {}
                 Event::ContentText { key, inventory } => self.accept_content_text(key, inventory),
                 Event::ImageInstances {
                     key,
@@ -318,6 +384,11 @@ impl EditorApp {
                     }
                     let mut tab = Tab::new(id, path, status);
                     tab.set_device_ratio(context.pixels_per_point());
+                    tab.fit = crate::state::Fit::Width;
+                    if !tab.status.dirty {
+                        self.settings.remember(&tab.path);
+                        self.save_settings();
+                    }
                     self.tabs.push(tab);
                     self.active = Some(id);
                     self.message = if self.tabs.last().is_some_and(|tab|tab.status.dirty) {
@@ -449,9 +520,11 @@ impl EditorApp {
                     self.pending_saves.remove(&id);
                     if let Some(tab) = self.tabs.iter_mut().find(|tab| tab.id == id) {
                         tab.update(status);
-                        tab.path = path;
+                        tab.path = path.clone();
                         tab.error = None;
                     }
+                    self.settings.remember(&path);
+                    self.save_settings();
                     self.message =
                         "Saved and reopened successfully. Original file preserved.".into();
                     if self.close_after_save.take() == Some(id) {
@@ -465,42 +538,24 @@ impl EditorApp {
                         .iter()
                         .any(|tab| tab.id == key.tab && tab.accepts(key))
                     {
-                        let mut used = self
-                            .tabs
-                            .iter()
-                            .filter(|tab| tab.id != key.tab)
-                            .filter_map(|tab| tab.texture.as_ref())
-                            .map(texture_bytes)
-                            .sum::<usize>();
-                        for tab in self.tabs.iter_mut().filter(|tab| tab.id != key.tab) {
-                            if used + image.rgba.len() <= MAIN_PIXEL_BUDGET {
-                                break;
-                            }
-                            if let Some(texture) = tab.texture.take() {
-                                used -= texture_bytes(&texture);
-                                tab.needs_render = true;
-                            }
-                        }
-                        let image = egui::ColorImage::from_rgba_unmultiplied(
-                            [image.width as usize, image.height as usize],
-                            &image.rgba,
+                        let texture = context.load_texture(
+                            format!("pdf-{}-{}", key.tab, key.page),
+                            egui::ColorImage::from_rgba_unmultiplied(
+                                [image.width as usize, image.height as usize],
+                                &image.rgba,
+                            ),
+                            egui::TextureOptions::LINEAR,
                         );
-                        let mut limited = false;
-                        if let Some(tab) = self.tabs.iter_mut().find(|tab| tab.id == key.tab) {
-                            limited = tab.raster_plan().is_ok_and(|plan| plan.limited);
-                            tab.texture = Some(context.load_texture(
-                                format!("pdf-{}", key.tab),
-                                image,
-                                egui::TextureOptions::LINEAR,
-                            ));
-                            tab.error = None;
-                        }
-                        self.message = if limited {
-                            "Preview resolution limited. Document zoom remains unchanged."
-                        } else {
-                            "Preview rendered locally in Rust."
-                        }
-                        .into();
+                        self.pages.insert(key, Some(texture), None);
+                    }
+                }
+                Event::Layout { key, layout } => {
+                    if let Some(tab) = self
+                        .tabs
+                        .iter_mut()
+                        .find(|tab| tab.id == key.tab && tab.status.revision == key.revision)
+                    {
+                        tab.set_layout(key.page, Ok(layout));
                     }
                 }
                 Event::Thumbnail { key, image } => {
@@ -775,13 +830,29 @@ impl EditorApp {
                         }
                         continue;
                     }
+                    if let Some(TaskKey::Render(key)) = task {
+                        if self
+                            .tabs
+                            .iter()
+                            .any(|tab| tab.id == key.tab && tab.accepts(key))
+                        {
+                            self.pages.insert(key, None, Some(message));
+                        }
+                        continue;
+                    }
+                    if let Some(TaskKey::Layout(key)) = task {
+                        if let Some(tab) = self
+                            .tabs
+                            .iter_mut()
+                            .find(|tab| tab.id == key.tab && tab.status.revision == key.revision)
+                        {
+                            tab.set_layout(key.page, Err(message));
+                        }
+                        continue;
+                    }
                     self.close_after_save = None;
                     if let Some(tab) = self.tabs.iter_mut().find(|tab| tab.id == id) {
                         match task {
-                            Some(TaskKey::Render(key)) if tab.accepts(key) => {
-                                tab.error = Some(message.clone());
-                                self.message = message;
-                            }
                             Some(TaskKey::Text(key)) if tab.text_key() == key => {
                                 tab.text_error = Some(message);
                             }
@@ -809,8 +880,13 @@ impl EditorApp {
                     && tab.device_ratio.to_bits() == key.device_ratio_bits
             })
         });
+        // An edited page keeps its old preview until the new one is ready.
+        self.pages
+            .retain(|key| tabs.iter().any(|tab| tab.id == key.tab));
+        self.view_frames
+            .retain(|id, _| tabs.iter().any(|tab| tab.id == *id));
         self.continue_discard_quit(context);
-        self.schedule();
+        self.schedule(context);
     }
 
     fn thumbnail_is_current(&self, key: crate::thumbnails::ThumbnailKey) -> bool {
@@ -822,84 +898,96 @@ impl EditorApp {
         })
     }
 
-    fn schedule(&mut self) {
-        if self.busy
-            || self.close_target.is_some()
-            || self.recovery.open
-            || self
-                .numbering_dialog
-                .as_ref()
-                .is_some_and(numbering::Dialog::has_changes)
-            || !self.pending_saves.is_empty()
-            || self.pages_dialog.is_some()
-            || self.sanitize_dialog.is_some()
-            || self.redaction_dialog.is_some()
-            || self.merge_dialog.is_some()
-            || self.split_dialog.is_some()
-            || self.notes_dialog.is_some()
-            || self.content_dialog.is_some()
-            || self.password_dialog.is_some()
+    /// Tell the viewer everything the current frame would like to show.
+    fn schedule(&mut self, context: &egui::Context) {
+        let now = context.input(|input| input.time);
+        if let Some(tab) = self.selected_mut()
+            && std::mem::take(&mut tab.zoomed)
         {
-            return;
+            self.zoom_settles = Some(now + ZOOM_SETTLE_SECONDS);
         }
-        if let Some(tab) = self.selected_mut().filter(|tab| tab.needs_render) {
-            let key = match tab.key() {
-                Ok(key) => key,
-                Err(message) => {
-                    tab.error = Some(message.into());
-                    tab.needs_render = false;
-                    self.message = message.into();
-                    return;
-                }
-            };
-            tab.needs_render = false;
-            if !self.send(Command::Render(key), "Rendering page in Rust…")
-                && let Some(tab) = self.selected_mut()
+        let zooming = self.zoom_settles.is_some_and(|end| end > now);
+        if let Some(end) = self.zoom_settles.filter(|_| zooming) {
+            context.request_repaint_after_secs((end - now) as f32);
+        } else {
+            self.zoom_settles = None;
+        }
+        let jobs = self.wanted_views(zooming);
+        self.worker.view(jobs);
+    }
+
+    fn wanted_views(&self, zooming: bool) -> Vec<Job> {
+        let Some(tab) = self.selected() else {
+            return vec![];
+        };
+        let mut jobs = Vec::new();
+        let count = tab.status.info.page_count;
+        let mut visible = vec![tab.page];
+        visible.extend(
+            self.visible_pages
+                .iter()
+                .copied()
+                .filter(|page| *page != tab.page && *page < count),
+        );
+        let render = |jobs: &mut Vec<Job>, page: usize| {
+            if let Ok(key) = tab.page_key(page)
+                && !self.pages.contains(key)
+                && !(zooming && self.stand_in(tab, page).is_some())
             {
-                tab.needs_render = true;
+                jobs.push(Job::Render(key));
             }
-            return;
+        };
+        for page in &visible {
+            render(&mut jobs, *page);
         }
         if (self.show_page_text || (self.show_sidebar && self.sidebar_mode == SidebarMode::Text))
-            && let Some(tab) = self.selected_mut().filter(|tab| tab.needs_text)
+            && tab.text.is_none()
+            && tab.text_error.is_none()
         {
-            let key = tab.text_key();
-            tab.needs_text = false;
-            if !self.send(Command::Text(key), "Extracting page text…")
-                && let Some(tab) = self.selected_mut()
-            {
-                tab.needs_text = true;
-            }
-            return;
+            jobs.push(Job::Text(tab.text_key()));
         }
-        if let Some(tab) = self.selected().filter(|tab| tab.search.running)
+        for page in &visible {
+            if tab.layout(*page).is_none() {
+                jobs.push(Job::Layout(crate::state::TextKey {
+                    page: *page,
+                    ..tab.text_key()
+                }));
+            }
+        }
+        if tab.search.running
             && let Some(key) = tab.search.key
         {
-            self.send(
-                Command::Search {
-                    key,
-                    page: tab.search.next_page,
-                    query: tab.search.query.clone(),
-                    match_case: tab.search.query_case,
-                },
-                "Searching local page text…",
-            );
-            return;
+            jobs.push(Job::Search {
+                key,
+                page: tab.search.next_page,
+                query: tab.search.query.clone(),
+                match_case: tab.search.query_case,
+            });
         }
-        if self.show_sidebar
-            && self.sidebar_mode == SidebarMode::Pages
-            && let Some(key) = self.visible_thumbnails.iter().copied().find(|key| {
-                Some(key.tab) == self.active
-                    && self.thumbnail_is_current(*key)
-                    && !self.thumbnails.contains(*key)
-            })
-        {
-            // One slot, one active operation; foreground render/text/search always wins the next dispatch.
-            match self.worker.send(Command::Thumbnail(key)) {
-                Ok(()) => self.busy = true,
-                Err(error) => self.message = error,
+        if self.show_sidebar && self.sidebar_mode == SidebarMode::Pages {
+            jobs.extend(
+                self.visible_thumbnails
+                    .iter()
+                    .copied()
+                    .filter(|key| {
+                        Some(key.tab) == self.active
+                            && self.thumbnail_is_current(*key)
+                            && !self.thumbnails.contains(*key)
+                    })
+                    .map(Job::Thumbnail),
+            );
+        }
+        // Prepare the neighbours last, so scrolling onto them is immediate.
+        if !zooming {
+            let first = visible.iter().min().copied().unwrap_or(tab.page);
+            let last = visible.iter().max().copied().unwrap_or(tab.page);
+            for page in [Some(last + 1), first.checked_sub(1)].into_iter().flatten() {
+                if page < count {
+                    render(&mut jobs, page);
+                }
             }
         }
+        jobs
     }
 
     fn open(&mut self) {
@@ -1114,13 +1202,16 @@ impl EditorApp {
                 }
             }
             Action::Previous => {
+                let step = self.page_step();
                 if let Some(tab) = self.selected_mut() {
-                    tab.set_page(tab.page.saturating_sub(1));
+                    tab.set_page(tab.page.saturating_sub(step));
                 }
             }
             Action::Next => {
+                let step = self.page_step();
                 if let Some(tab) = self.selected_mut() {
-                    tab.set_page(tab.page + 1);
+                    let last = tab.status.info.page_count.saturating_sub(1);
+                    tab.set_page((tab.page + step).min(last));
                 }
             }
             Action::Page(page) => {
@@ -1133,6 +1224,28 @@ impl EditorApp {
                     tab.set_scale(scale);
                 }
             }
+            Action::LastPage => {
+                if let Some(tab) = self.selected_mut() {
+                    tab.set_page(tab.status.info.page_count.saturating_sub(1));
+                }
+            }
+            Action::ZoomBy(factor) => {
+                if let Some(tab) = self.selected_mut() {
+                    tab.set_scale(tab.scale * factor);
+                }
+            }
+            Action::NextTab => {
+                let position = self.tabs.iter().position(|tab| Some(tab.id) == self.active);
+                if let Some(position) = position {
+                    self.active = Some(self.tabs[(position + 1) % self.tabs.len()].id);
+                }
+            }
+            Action::Fullscreen => {
+                let full = context.input(|input| input.viewport().fullscreen.unwrap_or(false));
+                context.send_viewport_cmd(egui::ViewportCommand::Fullscreen(!full));
+            }
+            Action::Shortcuts => self.shortcuts_open = !self.shortcuts_open,
+            Action::Fit(_) | Action::View(_) | Action::Scroll(_) => self.change_view(action),
             Action::Rotate(degrees) => {
                 if let Some(tab) = self.selected().filter(|tab| tab.editable()) {
                     self.send(
@@ -1222,10 +1335,20 @@ impl EditorApp {
                 self.palette_query.clear();
                 self.palette_focus = self.palette_open;
             }
-            Action::ToggleSidebar => self.show_sidebar = !self.show_sidebar,
-            Action::ToggleInspector => self.show_inspector = !self.show_inspector,
+            Action::ToggleSidebar => {
+                self.show_sidebar = !self.show_sidebar;
+                self.settings.sidebar = self.show_sidebar;
+                self.save_settings();
+            }
+            Action::ToggleInspector => {
+                self.show_inspector = !self.show_inspector;
+                self.settings.inspector = self.show_inspector;
+                self.save_settings();
+            }
             Action::Theme => {
-                crate::style::configure(context, !context.global_style().visuals.dark_mode);
+                self.settings.dark = !context.global_style().visuals.dark_mode;
+                crate::style::configure(context, self.settings.dark);
+                self.save_settings();
             }
             Action::Quit => self.request_exit(context),
             Action::Recovery => self.open_recovery(),
@@ -1239,56 +1362,6 @@ impl EditorApp {
             Action::Merge => self.open_merge(),
         }
     }
-
-    fn shortcuts(&mut self, context: &egui::Context) {
-        if self.close_target.is_some() {
-            return;
-        }
-        let shortcut = |key, modifiers| egui::KeyboardShortcut::new(modifiers, key);
-        let wants_keyboard_input = context.egui_wants_keyboard_input();
-        let action = context.input_mut(|input| {
-            if input.consume_shortcut(&shortcut(egui::Key::Q, egui::Modifiers::COMMAND)) {
-                Some(Action::Quit)
-            } else if input.consume_shortcut(&shortcut(egui::Key::K, egui::Modifiers::COMMAND)) {
-                Some(Action::Palette)
-            } else if self.palette_open {
-                None
-            } else if input.consume_shortcut(&shortcut(egui::Key::F, egui::Modifiers::COMMAND)) {
-                Some(Action::Search)
-            } else if input.consume_shortcut(&shortcut(egui::Key::O, egui::Modifiers::COMMAND)) {
-                Some(Action::Open)
-            } else if input.consume_shortcut(&shortcut(egui::Key::S, egui::Modifiers::COMMAND)) {
-                Some(Action::Save)
-            } else if input.consume_shortcut(&shortcut(
-                egui::Key::Z,
-                egui::Modifiers::COMMAND.plus(egui::Modifiers::SHIFT),
-            )) {
-                Some(Action::Redo)
-            } else if input.consume_shortcut(&shortcut(egui::Key::Z, egui::Modifiers::COMMAND)) {
-                Some(Action::Undo)
-            } else if input.consume_shortcut(&shortcut(egui::Key::W, egui::Modifiers::COMMAND)) {
-                Some(Action::Close)
-            } else if !wants_keyboard_input
-                && input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowRight)
-            {
-                Some(Action::Next)
-            } else if !wants_keyboard_input
-                && input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowLeft)
-            {
-                Some(Action::Previous)
-            } else {
-                None
-            }
-        });
-        if let Some(action) = action {
-            self.perform(action, context);
-        }
-    }
-}
-
-fn texture_bytes(texture: &egui::TextureHandle) -> usize {
-    let size = texture.size();
-    size[0] * size[1] * 4
 }
 
 impl eframe::App for EditorApp {
@@ -1302,50 +1375,24 @@ impl eframe::App for EditorApp {
         if context.input(|input| input.viewport().close_requested()) && !self.allow_exit {
             self.request_exit(&context);
         }
-        if self.organizer_dialog.is_none()
-            && self.forms_dialog.is_none()
-            && self.numbering_dialog.is_none()
-            && self.overlay_dialog.is_none()
-            && self.vector_dialog.is_none()
-            && self.image_dialog.is_none()
-            && self.content_dialog.is_none()
-            && self.metadata_dialog.is_none()
-            && self.notes_dialog.is_none()
-            && !self.recovery.open
-            && self.pages_dialog.is_none()
-            && self.sanitize_dialog.is_none()
-            && self.redaction_dialog.is_none()
-            && self.merge_dialog.is_none()
-            && self.password_dialog.is_none()
-            && self.split_dialog.is_none()
-            && self.pending_saves.is_empty()
-        {
+        // Only questions that must be answered first block the document.
+        let blocked = self.close_target.is_some()
+            || self.recovery.open
+            || self.password_dialog.is_some()
+            || !self.pending_saves.is_empty();
+        if !blocked && !self.tool_open() {
             self.shortcuts(&context);
         } else if context
             .input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::Q))
         {
             self.request_exit(&context);
         }
-        ui.add_enabled_ui(
-            self.close_target.is_none()
-                && !self.palette_open
-                && self.organizer_dialog.is_none()
-                && self.metadata_dialog.is_none()
-                && self.notes_dialog.is_none()
-                && self.numbering_dialog.is_none()
-                && self.content_dialog.is_none()
-                && self.forms_dialog.is_none()
-                && !self.recovery.open
-                && self.pending_saves.is_empty()
-                && self.pages_dialog.is_none()
-                && self.sanitize_dialog.is_none()
-                && self.redaction_dialog.is_none()
-                && self.merge_dialog.is_none()
-                && self.password_dialog.is_none()
-                && self.split_dialog.is_none(),
-            |ui| self.workstation(ui),
-        );
+        ui.add_enabled_ui(!blocked && !self.palette_open, |ui| self.workstation(ui));
         self.command_palette(&context);
+        self.shortcuts_window(&context);
+        self.dropped_files(&context);
+        self.open_queued();
+        self.notices(&context);
         self.close_dialog(&context);
         self.organizer_dialog_ui(&context);
         self.metadata_dialog_ui(&context);
@@ -1421,7 +1468,7 @@ mod tests {
     fn image_conversion_ui_adds_real_unsaved_preview_without_replacing_existing_work() {
         let context = eframe::CreationContext::_new_kittest(egui::Context::default());
         let mut app = EditorApp::new(&context);
-        let mut previous = Tab::new(
+        let previous = Tab::new(
             9,
             "previous.pdf".into(),
             DocumentStatus {
@@ -1439,7 +1486,6 @@ mod tests {
                 can_redo: false,
             },
         );
-        previous.needs_render = false;
         app.tabs.push(previous);
         app.active = Some(9);
         let directory = tempfile::tempdir().expect("directory");
@@ -1450,7 +1496,9 @@ mod tests {
         // its production deadline plus event-delivery grace, not host speed.
         let deadline =
             std::time::Instant::now() + std::time::Duration::from_secs(pdf_worker::CPU_SECONDS + 5);
-        while app.busy && std::time::Instant::now() < deadline {
+        while (app.busy || app.tabs.len() < 2 || app.page_preview(&app.tabs[1]).is_none())
+            && std::time::Instant::now() < deadline
+        {
             app.poll(&context.egui_ctx);
             std::thread::yield_now();
         }
@@ -1462,7 +1510,7 @@ mod tests {
         assert!(generated.status.dirty);
         assert_eq!(generated.status.info.page_count, 1);
         assert_eq!(
-            generated.texture.as_ref().expect("real preview").size(),
+            app.page_preview(generated).expect("real preview").size(),
             [2, 3]
         );
         assert_eq!(app.active, Some(generated.id));
@@ -1496,8 +1544,7 @@ mod tests {
             can_undo: true,
             can_redo: false,
         };
-        let mut previous = Tab::new(9, "previous.pdf".into(), status());
-        previous.needs_render = false;
+        let previous = Tab::new(9, "previous.pdf".into(), status());
         app.tabs.push(previous);
         app.active = Some(9);
         assert!(!app.start_image_conversion(vec![]));
@@ -1597,32 +1644,24 @@ mod tests {
         app.tabs[0].search.draft = "PDF".into();
         app.tabs[0].search.start(1, 0);
         app.show_page_text = true;
-        let dispatch = |app: &mut EditorApp| {
-            app.schedule();
-            assert!(app.busy);
-            // These UI-only documents intentionally are absent from the worker; its typed error proves which task was dispatched.
-            let task = loop {
-                match app
-                    .worker
-                    .events
-                    .recv_timeout(std::time::Duration::from_secs(2))
-                    .expect("worker response")
-                {
-                    Event::RecoveryListed { .. } => continue,
-                    Event::Error {
-                        task: Some(task), ..
-                    } => break task,
-                    _ => panic!("typed task error"),
-                }
-            };
-            app.busy = false;
-            task
+        let jobs = app.wanted_views(false);
+        let position = |matching: fn(&Job) -> bool| {
+            jobs.iter()
+                .position(matching)
+                .expect("every visible need is requested")
         };
-        assert!(matches!(dispatch(&mut app), TaskKey::Render(_)));
-        assert!(matches!(dispatch(&mut app), TaskKey::Text(_)));
-        assert!(matches!(dispatch(&mut app), TaskKey::Search(_)));
-        app.tabs[0].search.cancel();
-        assert!(matches!(dispatch(&mut app),TaskKey::Thumbnail(key) if key == first));
+        let order = [
+            position(|job| matches!(job, Job::Render(_))),
+            position(|job| matches!(job, Job::Text(_))),
+            position(|job| matches!(job, Job::Search { .. })),
+            position(|job| matches!(job, Job::Thumbnail(_))),
+        ];
+        assert!(order.is_sorted(), "reading comes before decoration");
+        assert!(matches!(jobs[order[3]], Job::Thumbnail(key) if key == first));
+        assert!(
+            jobs.len() < 32,
+            "a long document asks for visible pages only"
+        );
         app.tabs[0].set_device_ratio(2.0);
         assert!(!app.thumbnail_is_current(first));
         app.tabs[0].set_device_ratio(1.0);

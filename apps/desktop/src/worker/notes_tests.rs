@@ -285,7 +285,7 @@ fn production_native_notes_preserve_page_content_pixels_metadata_and_verified_ne
         || {
             process_with_journal(&mut docs, edit(add(), 0), Some(&mut journal)).unwrap();
             let bytes = docs[&1].current.bytes.clone();
-            std::fs::write(&added, &bytes).unwrap();
+            std::fs::write(&added, bytes.as_slice()).unwrap();
             let note = listed(&mut docs, &mut journal, 1).remove(0).note;
             process_with_journal(
                 &mut docs,

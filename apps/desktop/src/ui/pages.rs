@@ -156,54 +156,91 @@ impl EditorApp {
         let Some(dialog) = self.pages_dialog.as_mut() else {
             return;
         };
-        let mut open = true;
+        let open = true;
         let mut close = false;
         let mut apply = false;
         let title = match dialog.mode {
-            Mode::Extract => "Extract page range",
-            Mode::Delete => "Delete page range",
-            Mode::Duplicate => "Duplicate page range",
+            Mode::Extract => "Pages to a new tab",
+            Mode::Delete => "Remove pages",
+            Mode::Duplicate => "Copy pages",
         };
-        egui::Window::new(title).open(&mut open).collapsible(false).resizable(false)
-            .default_width(480.0).max_width((context.content_rect().width()-32.0).max(280.0))
-            .anchor(egui::Align2::CENTER_CENTER,egui::Vec2::ZERO).show(context, |ui| {
-                egui::ScrollArea::vertical().max_height((context.content_rect().height()-150.0).max(80.0)).show(ui,|ui| {
-                    ui.label("Use one-based page numbers and ascending ranges, separated by commas: 1-3, 5. Overlapping selections are refused.");
-                    let label=ui.label("Pages");
-                    let entry=ui.add_enabled(!dialog.submitting,egui::TextEdit::singleline(&mut dialog.text).char_limit(4096)).labelled_by(label.id);
-                    if dialog.focus { entry.request_focus(); dialog.focus=false; }
-                    if entry.changed() { dialog.confirm=false; dialog.error=None; }
-                    match dialog.selection() {
-                        Ok(pages) => { ui.label(match dialog.mode {
-                            Mode::Extract => format!("{} selected page(s) → new unsaved tab. Source: {} pages, unchanged.",pages.len(),dialog.count),
-                            Mode::Delete => format!("Delete {} of {} page(s); {} remain.", pages.len(),dialog.count,dialog.count-pages.len()),
-                            Mode::Duplicate => format!("Duplicate {} page(s); {} total. Each copy follows its original.", pages.len(),dialog.count+pages.len()),
-                        }); }
-                        Err(error) => { ui.colored_label(ui.visuals().error_fg_color,error); }
-                    }
-                    ui.label("This guarded operation may refuse forms, bookmarks or other document structures. A refusal preserves your PDFs.");
-                    if dialog.mode == Mode::Delete { ui.label("Page deletion does not securely erase content. Undo restores the prior document while its history remains available."); }
-                    if !current { ui.colored_label(ui.visuals().error_fg_color,"The source document changed. Copy your selection, close this dialog and reopen it."); }
-                    if dialog.mode == Mode::Extract && !capacity { ui.label("Close a tab before extracting: at most 16 PDFs may be open."); }
-                    if let Some(error)=&dialog.error { ui.colored_label(ui.visuals().error_fg_color,error); }
-                    if dialog.confirm { ui.label("Delete the selected pages from this open PDF? The original file is preserved; Save As writes a new file."); }
-                });
-                ui.separator();
-                let ready=current && !self.busy && self.pending_saves.is_empty() && !dialog.submitting && dialog.selection().is_ok() && (dialog.mode != Mode::Extract || capacity);
-                ui.horizontal_wrapped(|ui| {
-                    if dialog.mode == Mode::Delete && !dialog.confirm {
-                        if ui.add_enabled(ready,egui::Button::new("Review page deletion…")).clicked() { dialog.confirm=true; }
-                    } else {
-                        apply=ui.add_enabled(ready,crate::style::primary(match dialog.mode {
-                            Mode::Extract => "Extract to new tab",
-                            Mode::Delete => "Confirm page deletion",
-                            Mode::Duplicate => "Duplicate selected pages",
-                        },ui.visuals().dark_mode)).clicked();
-                    }
-                    close=ui.add_enabled(!dialog.submitting,egui::Button::new("Cancel page operation")).clicked();
-                    if dialog.submitting { ui.spinner(); ui.label("Working…"); }
-                });
+        crate::style::tool_panel(context, title).show(context, |ui| {
+            let danger = ui.visuals().error_fg_color;
+            crate::style::field(ui, "Pages, such as 1-3, 5", |ui| {
+                let entry = ui.add_enabled(
+                    !dialog.submitting,
+                    egui::TextEdit::singleline(&mut dialog.text)
+                        .char_limit(4096)
+                        .desired_width(f32::INFINITY),
+                );
+                if std::mem::take(&mut dialog.focus) {
+                    entry.request_focus();
+                }
+                if entry.changed() {
+                    dialog.confirm = false;
+                    dialog.error = None;
+                }
+                entry
             });
+            match dialog.selection() {
+                Ok(pages) => {
+                    let (selected, count) = (pages.len(), dialog.count);
+                    ui.label(match dialog.mode {
+                        Mode::Extract => format!("{selected} of {count} pages, copied to a new tab."),
+                        Mode::Delete => format!("Removes {selected} of {count} pages. {} remain.", count - selected),
+                        Mode::Duplicate => format!("Copies {selected} pages, each right after its original. {} pages in total.", count + selected),
+                    });
+                }
+                Err(error) => {
+                    ui.colored_label(danger, error);
+                }
+            }
+            crate::style::limits(ui, match dialog.mode {
+                Mode::Delete => "Documents with forms, bookmarks or tags can be refused, because removing pages would break them. Deleted pages can remain recoverable in the file: this is not redaction.",
+                _ => "Documents with forms, bookmarks or tags can be refused, because copying pages would break them.",
+            });
+            if !current {
+                ui.colored_label(danger, "The document changed. Cancel and start again.");
+            }
+            if dialog.mode == Mode::Extract && !capacity {
+                ui.colored_label(danger, "Close a tab first. At most 16 documents can be open.");
+            }
+            if let Some(error) = &dialog.error {
+                ui.colored_label(danger, error);
+            }
+            if dialog.confirm {
+                ui.label("Delete these pages? You can undo it, and the original file is only changed when you save.");
+            }
+            ui.add_space(6.0);
+            let ready = current
+                && !self.busy
+                && self.pending_saves.is_empty()
+                && !dialog.submitting
+                && dialog.selection().is_ok()
+                && (dialog.mode != Mode::Extract || capacity);
+            ui.horizontal_wrapped(|ui| {
+                if dialog.mode == Mode::Delete && !dialog.confirm {
+                    if ui
+                        .add_enabled(ready, egui::Button::new("Delete pages…"))
+                        .clicked()
+                    {
+                        dialog.confirm = true;
+                    }
+                } else {
+                    let label = match dialog.mode {
+                        Mode::Extract => "Extract pages",
+                        Mode::Delete => "Confirm deletion",
+                        Mode::Duplicate => "Duplicate pages",
+                    };
+                    apply = ui
+                        .add_enabled(ready, crate::style::primary(label, ui.visuals().dark_mode))
+                        .clicked();
+                }
+                close = ui
+                    .add_enabled(!dialog.submitting, egui::Button::new("Cancel"))
+                    .clicked();
+            });
+        });
         if apply {
             self.apply_page_ranges();
         } else if !dialog.submitting
@@ -238,8 +275,7 @@ mod tests {
         let mut app = EditorApp::new(&eframe::CreationContext::_new_kittest(
             egui::Context::default(),
         ));
-        let mut tab = Tab::new(7, "source.pdf".into(), status(4));
-        tab.needs_render = false;
+        let tab = Tab::new(7, "source.pdf".into(), status(4));
         app.tabs.push(tab);
         app.active = Some(7);
         app.next_id = 9;

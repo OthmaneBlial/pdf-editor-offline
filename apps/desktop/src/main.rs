@@ -2,8 +2,10 @@
 
 mod brand;
 mod fonts;
+mod icons;
 mod raster;
 mod search;
+mod settings;
 mod state;
 mod style;
 mod thumbnails;
@@ -18,6 +20,12 @@ fn main() -> eframe::Result {
         }
         return Ok(());
     }
+    // File managers pass the documents to open as plain arguments.
+    let files = std::env::args_os()
+        .skip(1)
+        .filter(|argument| !argument.as_encoded_bytes().starts_with(b"-"))
+        .map(std::path::PathBuf::from)
+        .collect::<Vec<_>>();
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_title("PDF Editor Offline")
@@ -38,6 +46,6 @@ fn main() -> eframe::Result {
     eframe::run_native(
         "PDF Editor Offline",
         options,
-        Box::new(|context| Ok(Box::new(ui::EditorApp::new(context)))),
+        Box::new(|context| Ok(Box::new(ui::EditorApp::new(context).with_files(files)))),
     )
 }

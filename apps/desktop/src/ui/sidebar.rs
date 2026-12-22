@@ -5,24 +5,23 @@ use eframe::egui;
 
 impl EditorApp {
     pub(super) fn sidebar(&mut self, ui: &mut egui::Ui) {
+        let count = self.selected().map_or(0, |tab| tab.status.info.page_count);
+        let (title, detail) = match self.sidebar_mode {
+            SidebarMode::Pages => ("Pages", format!("{count}")),
+            SidebarMode::Search => ("Search", String::new()),
+            SidebarMode::Text => (
+                "Page text",
+                self.selected()
+                    .map_or_else(String::new, |tab| format!("Page {}", tab.page + 1)),
+            ),
+        };
         ui.horizontal(|ui| {
-            ui.selectable_value(&mut self.sidebar_mode, SidebarMode::Pages, "Pages");
-            if ui
-                .selectable_value(&mut self.sidebar_mode, SidebarMode::Search, "Search")
-                .clicked()
-            {
-                self.search_focus = true;
-            }
-            if ui
-                .selectable_value(&mut self.sidebar_mode, SidebarMode::Text, "Text")
-                .clicked()
-            {
-                self.show_page_text = true;
-            }
+            ui.label(egui::RichText::new(title).font(crate::style::medium(15.0)));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.weak(detail);
+            });
         });
-        ui.add_space(4.0);
-        ui.separator();
-        ui.add_space(4.0);
+        ui.add_space(6.0);
         match self.sidebar_mode {
             SidebarMode::Pages => self.page_list(ui),
             SidebarMode::Search => self.search_panel(ui),
@@ -34,102 +33,145 @@ impl EditorApp {
         }
     }
 
+    /// The document drawn as a line: every page is a stop, the current one is lit.
     fn page_list(&mut self, ui: &mut egui::Ui) {
+        const ROW: f32 = 152.0;
+        const LINE: f32 = 10.0;
         let mut select = None;
-        let mut organize = None;
         self.visible_thumbnails.clear();
-        if let Some(tab) = self.tabs.iter().find(|tab| Some(tab.id) == self.active) {
-            ui.label(
-                egui::RichText::new(format!("{} pages", tab.status.info.page_count))
-                    .small()
-                    .weak(),
-            );
-            ui.add_space(4.0);
-            ui.horizontal(|ui| {
-                let editable = !self.busy && tab.editable();
-                if ui
-                    .add_enabled(editable && tab.page > 0, egui::Button::new("Earlier"))
-                    .on_hover_text("Move the current page one position earlier")
-                    .clicked()
-                {
-                    organize = Some(Action::Move(true));
-                }
-                if ui
-                    .add_enabled(
-                        editable && tab.page + 1 < tab.status.info.page_count,
-                        egui::Button::new("Later"),
-                    )
-                    .on_hover_text("Move the current page one position later")
-                    .clicked()
-                {
-                    organize = Some(Action::Move(false));
-                }
-            });
-            ui.add_space(4.0);
-            egui::ScrollArea::vertical()
-                .id_salt(("page-list", tab.id))
-                .auto_shrink([false, false])
-                .show_rows(ui, 98.0, tab.status.info.page_count, |ui, pages| {
-                    for page in pages {
-                        let detail =
-                            tab.status
-                                .info
-                                .pages
-                                .get(page)
-                                .map_or_else(String::new, |info| {
-                                    format!(
-                                        "{:.0} × {:.0} pt",
-                                        info.media_box[2] - info.media_box[0],
-                                        info.media_box[3] - info.media_box[1]
-                                    )
-                                });
-                        let key = tab.status.info.pages.get(page).and_then(|info| {
-                            crate::thumbnails::ThumbnailKey::new(
-                                tab.id,
-                                tab.status.revision,
-                                page,
-                                info,
-                                tab.device_ratio,
-                            )
-                            .ok()
-                        });
-                        if let Some(key) = key
-                            && self.visible_thumbnails.len() < crate::thumbnails::MAX_VISIBLE
-                        {
-                            self.visible_thumbnails.push(key);
-                        }
-                        let entry = key.and_then(|key| self.thumbnails.get(key));
-                        let label = format!("Page {}\n{detail}", page + 1);
-                        let button = if let (Some(key), Some(texture)) =
-                            (key, entry.and_then(|entry| entry.texture.as_ref()))
-                        {
-                            egui::Button::image_and_text(
-                                egui::Image::new((texture.id(), key.display_size())),
-                                label,
-                            )
-                        } else {
-                            egui::Button::new(label)
-                        };
-                        let response = ui.add_sized(
-                            [ui.available_width(), 90.0],
-                            button.selected(page == tab.page),
-                        );
-                        if let Some(error) = entry.and_then(|entry| entry.error.as_ref()) {
-                            response
-                                .clone()
-                                .on_hover_text(format!("Thumbnail unavailable: {error}"));
-                        }
-                        if response.clicked() {
-                            select = Some(page);
-                        }
-                    }
-                });
+        let colors = crate::style::palette(ui.visuals().dark_mode);
+        let Some(tab) = self.tabs.iter().find(|tab| Some(tab.id) == self.active) else {
+            return;
+        };
+        let count = tab.status.info.page_count;
+        let mut area = egui::ScrollArea::vertical()
+            .id_salt(("page-list", tab.id))
+            .auto_shrink([false, false]);
+        // Follow the reader, but leave the list alone while it is being browsed.
+        if self.listed_page != Some((tab.id, tab.page)) {
+            let height = ui.available_height();
+            let pointer = ui.rect_contains_pointer(ui.available_rect_before_wrap());
+            if !pointer {
+                let top = (tab.page as f32 + 0.5).mul_add(ROW, -height / 2.0);
+                area = area
+                    .vertical_scroll_offset(top.clamp(0.0, (count as f32 * ROW - height).max(0.0)));
+            }
         }
+        let listed = Some((tab.id, tab.page));
+        ui.spacing_mut().item_spacing.y = 0.0;
+        area.show_rows(ui, ROW, count, |ui, pages| {
+            for page in pages {
+                let info = tab.status.info.pages.get(page);
+                let key = info.and_then(|info| {
+                    crate::thumbnails::ThumbnailKey::new(
+                        tab.id,
+                        tab.status.revision,
+                        page,
+                        info,
+                        tab.device_ratio,
+                    )
+                    .ok()
+                });
+                if let Some(key) = key
+                    && self.visible_thumbnails.len() < crate::thumbnails::MAX_VISIBLE
+                {
+                    self.visible_thumbnails.push(key);
+                }
+                let current = page == tab.page;
+                let (row, response) = ui.allocate_exact_size(
+                    egui::vec2(ui.available_width(), ROW),
+                    egui::Sense::click(),
+                );
+                let name = format!("Page {}", page + 1);
+                response.widget_info(|| {
+                    egui::WidgetInfo::selected(
+                        egui::WidgetType::SelectableLabel,
+                        ui.is_enabled(),
+                        current,
+                        &name,
+                    )
+                });
+                let painter = ui.painter();
+                if current || response.hovered() || response.has_focus() {
+                    let fill = if current { colors.tint } else { colors.inset };
+                    let tile = egui::Rect::from_min_max(
+                        egui::pos2(row.left() + LINE * 2.0 + 2.0, row.top() + 3.0),
+                        egui::pos2(row.right() - 6.0, row.bottom() - 3.0),
+                    );
+                    painter.rect_filled(tile, 4.0, fill);
+                    if response.has_focus() {
+                        painter.rect_stroke(
+                            tile,
+                            4.0,
+                            egui::Stroke::new(2.0, colors.selection),
+                            egui::StrokeKind::Inside,
+                        );
+                    }
+                }
+                let stop = egui::pos2(row.left() + LINE, row.center().y);
+                let track = egui::Stroke::new(2.0, colors.selection);
+                let from = if page == 0 { stop.y } else { row.top() };
+                let to = if page + 1 == count {
+                    stop.y
+                } else {
+                    row.bottom()
+                };
+                painter.vline(stop.x, from..=to, track);
+                if current {
+                    painter.circle(
+                        stop,
+                        6.5,
+                        colors.signal,
+                        egui::Stroke::new(2.0, colors.selection),
+                    );
+                } else {
+                    painter.circle(stop, 4.0, colors.panel, track);
+                }
+                painter.text(
+                    egui::pos2(row.left() + LINE * 2.0 + 10.0, stop.y),
+                    egui::Align2::LEFT_CENTER,
+                    page + 1,
+                    crate::style::medium(13.0),
+                    if current {
+                        colors.on_tint
+                    } else {
+                        colors.muted
+                    },
+                );
+                let size = key.map_or(egui::vec2(96.0, 128.0), |key| key.display_size());
+                let middle = egui::pos2(
+                    (row.left() + LINE * 2.0 + 40.0 + row.right() - 6.0) / 2.0,
+                    stop.y,
+                );
+                let sheet = egui::Rect::from_center_size(middle, size);
+                painter.rect_filled(sheet, 0.0, egui::Color32::WHITE);
+                let entry = key.and_then(|key| self.thumbnails.get(key));
+                if let Some(texture) = entry.and_then(|entry| entry.texture.as_ref()) {
+                    painter.image(
+                        texture.id(),
+                        sheet,
+                        egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)),
+                        egui::Color32::WHITE,
+                    );
+                }
+                painter.rect_stroke(
+                    sheet,
+                    0.0,
+                    egui::Stroke::new(1.0, colors.border),
+                    egui::StrokeKind::Outside,
+                );
+                let failure = entry.and_then(|entry| entry.error.clone());
+                if response.clicked() {
+                    select = Some(page);
+                }
+                if let Some(failure) = failure {
+                    response.on_hover_text(format!("Preview unavailable: {failure}"));
+                }
+            }
+        });
+        self.listed_page = listed;
         if let Some(page) = select {
             self.perform(Action::Page(page), ui.ctx());
-        }
-        if let Some(action) = organize {
-            self.perform(action, ui.ctx());
         }
     }
 
@@ -141,12 +183,11 @@ impl EditorApp {
             self.search_focus = false;
         }
         if let Some(tab) = self.selected_mut() {
-            ui.label(egui::RichText::new("Search document").font(crate::style::medium(16.0)));
-            ui.add_space(4.0);
             let response = ui.add(
                 egui::TextEdit::singleline(&mut tab.search.draft)
                     .char_limit(MAX_QUERY_CHARS)
                     .hint_text("Search this document…")
+                    .desired_width(f32::INFINITY)
                     .id_salt(("search-query", tab.id)),
             );
             if request_focus {
@@ -247,7 +288,7 @@ impl EditorApp {
                 })
                 .small()
                 .color(if tab.status.dirty {
-                    colors.copper
+                    colors.selection
                 } else {
                     colors.muted
                 }),
@@ -314,22 +355,10 @@ impl EditorApp {
                 ui.small("Preview may omit unsupported PDF features. Text search finds matching pages; canvas highlighting is not available yet.");
             });
         }
-        ui.add_space(16.0);
-        ui.separator();
-        ui.checkbox(&mut self.show_page_text, "Show extracted page text");
-        if self.show_page_text
-            && let Some(tab) = self.selected()
-        {
-            page_text(ui, tab);
-        }
     }
 }
 
 fn page_text(ui: &mut egui::Ui, tab: &Tab) {
-    ui.label(
-        egui::RichText::new(format!("Text · page {}", tab.page + 1))
-            .font(crate::style::medium(14.0)),
-    );
     if let Some(error) = &tab.text_error {
         ui.colored_label(ui.visuals().error_fg_color, error);
     } else if let Some(page) = &tab.text {

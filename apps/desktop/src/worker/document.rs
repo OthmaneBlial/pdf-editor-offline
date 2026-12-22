@@ -7,6 +7,7 @@ use pdf_worker::{PayloadKind, Reply, Request};
 use std::ffi::OsString;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 pub(super) fn embedded_report_invalid(run: &pdf_core::ContentTextRun) -> bool {
     run.embedded_font.as_ref().is_some_and(|font| {
@@ -30,8 +31,35 @@ pub(super) fn embedded_report_invalid(run: &pdf_core::ContentTextRun) -> bool {
     })
 }
 
+/// Cheaply cloned document bytes that compare like a plain vector.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(super) struct SharedBytes(Arc<Vec<u8>>);
+
+impl From<Vec<u8>> for SharedBytes {
+    fn from(bytes: Vec<u8>) -> Self {
+        Self(Arc::new(bytes))
+    }
+}
+impl std::ops::Deref for SharedBytes {
+    type Target = Vec<u8>;
+    fn deref(&self) -> &Vec<u8> {
+        &self.0
+    }
+}
+impl PartialEq<Vec<u8>> for SharedBytes {
+    fn eq(&self, other: &Vec<u8>) -> bool {
+        *self.0 == *other
+    }
+}
+impl PartialEq<SharedBytes> for Vec<u8> {
+    fn eq(&self, other: &SharedBytes) -> bool {
+        *self == *other.0
+    }
+}
+
 pub(super) struct Snapshot {
-    pub bytes: Vec<u8>,
+    // Shared with background viewing; a committed snapshot never changes.
+    pub bytes: SharedBytes,
     pub info: DocumentInfo,
     pub revision: u64,
 }
@@ -437,6 +465,37 @@ fn unlock_read(
     )
 }
 
+/// Read one committed snapshot in a bounded child process.
+pub(super) fn read_snapshot(
+    bytes: &[u8],
+    password: Option<&str>,
+    read: ReadOperation,
+) -> Result<(DocumentResult, Reply), String> {
+    if let Some(password) = password {
+        return unlock_read(read, bytes, password);
+    }
+    let operation = match read {
+        ReadOperation::Notes { page, offset } => Operation::Notes { page, offset },
+        ReadOperation::ContentText { page, offset } => Operation::ContentText { page, offset },
+        ReadOperation::Info => Operation::Info,
+        ReadOperation::Forms => Operation::Forms,
+        ReadOperation::ImageInstances { page } => Operation::ImageInstances { page },
+        ReadOperation::Metadata => Operation::Metadata,
+        ReadOperation::Text { page } => Operation::Text { page },
+        ReadOperation::Layout { page } => Operation::Layout { page },
+        ReadOperation::Render {
+            page,
+            scale,
+            logical_zoom,
+        } => Operation::Render {
+            page,
+            scale,
+            logical_zoom,
+        },
+    };
+    execute(operation, bytes)
+}
+
 pub(super) fn validate_info(info: &DocumentInfo) -> Result<(), String> {
     if info.version.len() > 128
         || info.page_count == 0
@@ -497,7 +556,7 @@ impl WorkingDocument {
         }
         Ok(OpenResult::Open(Self {
             current: Snapshot {
-                bytes,
+                bytes: SharedBytes::from(bytes),
                 info,
                 revision: 0,
             },
@@ -538,7 +597,7 @@ impl WorkingDocument {
         }
         Ok(OpenResult::Open(Self {
             current: Snapshot {
-                bytes,
+                bytes: SharedBytes::from(bytes),
                 info,
                 revision: 0,
             },
@@ -556,30 +615,15 @@ impl WorkingDocument {
     }
 
     pub fn read(&self, read: ReadOperation) -> Result<(DocumentResult, Reply), String> {
-        if let Some(password) = &self.password {
-            unlock_read(read, &self.current.bytes, password)
-        } else {
-            let operation = match read {
-                ReadOperation::Notes { page, offset } => Operation::Notes { page, offset },
-                ReadOperation::ContentText { page, offset } => {
-                    Operation::ContentText { page, offset }
-                }
-                ReadOperation::Info => Operation::Info,
-                ReadOperation::Forms => Operation::Forms,
-                ReadOperation::ImageInstances { page } => Operation::ImageInstances { page },
-                ReadOperation::Metadata => Operation::Metadata,
-                ReadOperation::Text { page } => Operation::Text { page },
-                ReadOperation::Render {
-                    page,
-                    scale,
-                    logical_zoom,
-                } => Operation::Render {
-                    page,
-                    scale,
-                    logical_zoom,
-                },
-            };
-            execute(operation, &self.current.bytes)
+        read_snapshot(&self.current.bytes, self.password.as_deref(), read)
+    }
+
+    pub fn source(&self) -> super::viewer::Source {
+        super::viewer::Source {
+            revision: self.current.revision,
+            bytes: self.current.bytes.clone(),
+            info: Arc::new(self.current.info.clone()),
+            password: self.password.clone(),
         }
     }
 
@@ -642,7 +686,7 @@ impl WorkingDocument {
         }
         Ok(Self {
             current: Snapshot {
-                bytes: reply.payload,
+                bytes: SharedBytes::from(reply.payload),
                 info,
                 revision: 0,
             },
@@ -704,7 +748,7 @@ impl WorkingDocument {
         }
         Ok(Self {
             current: Snapshot {
-                bytes: reply.payload,
+                bytes: SharedBytes::from(reply.payload),
                 info,
                 revision: 0,
             },
@@ -762,7 +806,7 @@ impl WorkingDocument {
         }
         Ok(Self {
             current: Snapshot {
-                bytes: reply.payload,
+                bytes: SharedBytes::from(reply.payload),
                 info,
                 revision: 0,
             },
@@ -881,7 +925,7 @@ impl WorkingDocument {
         Ok((
             Self {
                 current: Snapshot {
-                    bytes: reply.payload,
+                    bytes: SharedBytes::from(reply.payload),
                     info,
                     revision: 0,
                 },
@@ -995,7 +1039,7 @@ impl WorkingDocument {
         Ok((
             Self {
                 current: Snapshot {
-                    bytes: reply.payload,
+                    bytes: SharedBytes::from(reply.payload),
                     info,
                     revision: 0,
                 },
@@ -1057,7 +1101,7 @@ impl WorkingDocument {
         Ok((
             Self {
                 current: Snapshot {
-                    bytes: reply.payload,
+                    bytes: SharedBytes::from(reply.payload),
                     info,
                     revision: 0,
                 },
@@ -1275,7 +1319,7 @@ impl WorkingDocument {
             owned.extend_from_slice(bytes);
             result.push(Self {
                 current: Snapshot {
-                    bytes: owned,
+                    bytes: SharedBytes::from(owned),
                     info: part.info,
                     revision: 0,
                 },
@@ -1406,8 +1450,7 @@ impl WorkingDocument {
                 if remaining == 0 {
                     return Err("No input budget remains for the font".into());
                 }
-                let font =
-                    pdf_core::read_input_bytes(&font_file, remaining).map_err(|e| e.to_string())?;
+                let font = crate::fonts::read(&font_file, remaining)?;
                 if font.is_empty() {
                     return Err("Choose a nonempty TrueType font".into());
                 }
@@ -1596,8 +1639,7 @@ impl WorkingDocument {
                 if page == 0 || page as usize > self.current.info.page_count {
                     return Err("Numbering selection page is invalid".into());
                 }
-                let font = pdf_core::read_input_bytes(&font_file, 16 * 1024 * 1024)
-                    .map_err(|e| e.to_string())?;
+                let font = crate::fonts::read(&font_file, 16 * 1024 * 1024)?;
                 let combined = self
                     .current
                     .bytes
@@ -1638,8 +1680,7 @@ impl WorkingDocument {
                 {
                     return Err("Overlay page or text value is invalid".into());
                 }
-                let font = pdf_core::read_input_bytes(&font_file, 16 * 1024 * 1024)
-                    .map_err(|e| e.to_string())?;
+                let font = crate::fonts::read(&font_file, 16 * 1024 * 1024)?;
                 let combined = self
                     .current
                     .bytes
@@ -1744,8 +1785,7 @@ impl WorkingDocument {
                 {
                     return Err("Text and button changes exceed the bounded form request".into());
                 }
-                let font = pdf_core::read_input_bytes(&font_file, 16 * 1024 * 1024)
-                    .map_err(|error| error.to_string())?;
+                let font = crate::fonts::read(&font_file, 16 * 1024 * 1024)?;
                 if font.is_empty()
                     || self
                         .current
@@ -1911,7 +1951,7 @@ impl WorkingDocument {
             .checked_add(1)
             .ok_or("Document revision counter exhausted")?;
         let snapshot = Snapshot {
-            bytes: reply.payload,
+            bytes: SharedBytes::from(reply.payload),
             info,
             revision: self.next_revision,
         };

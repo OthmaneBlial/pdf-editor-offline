@@ -127,44 +127,111 @@ impl EditorApp {
         let mut page_change = None;
         let mut apply = false;
         let mut discard = false;
-        egui::Window::new("Remove complete images")
-            .collapsible(false).default_width(470.0)
-            .max_width((context.content_rect().width()-32.0).max(240.0))
-            .show(context,|ui|{
-                if let Some(report)=&d.removal_report {
-                    ui.label(format!("Removed {} draws, {} image assets and {} mask assets into a new copy.",report.removed_draws.len(),report.removed_image_objects,report.removed_mask_objects));
-                    ui.label(format!("Cleanup: {} Info links, {} XMP links, {} embedded-file name trees, {} associated-file links, {} attachment icons, {} action links and {} automatic triggers removed.",report.cleanup.info_links_removed,report.cleanup.xmp_links_removed,report.cleanup.embedded_file_name_trees_removed,report.cleanup.associated_file_links_removed,report.cleanup.attachment_annotations_removed.len(),report.cleanup.action_links_removed,report.cleanup.automatic_triggers_removed));
-                    ui.label("Use Save As on the new tab. This is whole-image removal, not partial-pixel redaction, OCR or a general privacy certificate.");
-                    for limitation in &report.limitations {ui.small(limitation);}
-                    if ui.button("Close report").clicked(){discard=true;}
-                    return;
+        crate::style::tool_panel(context, "Redact images").show(context, |ui| {
+            let danger = ui.visuals().error_fg_color;
+            if let Some(report) = &d.removal_report {
+                ui.label(format!(
+                    "{} images removed from {} places. Save the new tab as a new file.",
+                    report.removed_image_objects,
+                    report.removed_draws.len()
+                ));
+                let cleanup = &report.cleanup;
+                egui::Grid::new("image-redaction-report").num_columns(2).show(ui, |ui| {
+                    for (name, count) in [
+                        ("Image masks", report.removed_mask_objects),
+                        ("Document properties", cleanup.info_links_removed),
+                        ("XMP metadata", cleanup.xmp_links_removed),
+                        ("Embedded file lists", cleanup.embedded_file_name_trees_removed),
+                        ("Associated files", cleanup.associated_file_links_removed),
+                        ("Attachment icons", cleanup.attachment_annotations_removed.len()),
+                        ("Actions", cleanup.action_links_removed),
+                        ("Automatic triggers", cleanup.automatic_triggers_removed),
+                    ] {
+                        if count > 0 {
+                            ui.label(name);
+                            ui.label(format!("{count} removed"));
+                            ui.end_row();
+                        }
+                    }
+                });
+                crate::style::limits(ui, &report.limitations.join(" "));
+                if ui.button("Close").clicked() {
+                    discard = true;
                 }
-                ui.label("Select each draw of every image asset you intend to remove. Shared uses on other pages and shared masks must also be included; the verifier refuses incomplete selections. The full rewrite also removes supported metadata, attachments and action carriers, which are listed in the result.");
-                ui.horizontal(|ui|{
-                    ui.label(format!("Page {} of {page_count}",d.request.page));
-                    if ui.add_enabled(enabled && d.request.page>1,egui::Button::new("Previous page")).clicked(){page_change=Some(d.request.page-1);}
-                    if ui.add_enabled(enabled && (d.request.page as usize)<page_count,egui::Button::new("Next page")).clicked(){page_change=Some(d.request.page+1);}
-                });
-                instances::controls(d,ui,enabled);
-                if ui.add_enabled(enabled && d.selected_instance.and_then(|i|d.instances.get(i)).is_some_and(|i|i.replaceable),egui::Button::new("Include selected draw")).clicked()
-                    && let Some(image)=d.selected_instance.and_then(|i|d.instances.get(i)) {
-                    if d.removal_selections.len()>=10000 {d.error=Some("10000 selected-draw limit; selection retained".into());}
-                    else if !d.removal_selections.contains(&image.selection){d.removal_selections.push(image.selection.clone());d.removal_confirmed=false;}
+                return;
+            }
+            ui.label("Pick each image to remove, on every page where it appears. The result is a new copy.");
+            ui.horizontal(|ui| {
+                use crate::{icons, style::icon_button};
+                let page = d.request.page;
+                if icon_button(ui, icons::CHEVRON_LEFT, "Previous page", enabled && page > 1, false).clicked() {
+                    page_change = Some(page - 1);
                 }
-                egui::ScrollArea::vertical().max_height(140.0).show(ui,|ui|{
-                    for selection in &d.removal_selections {ui.label(format!("Page {} · Do {} · image object {} {}",selection.page,selection.operator,selection.image_id.0,selection.image_id.1));}
-                });
-                ui.label(format!("{} draws selected",d.removal_selections.len()));
-                if ui.add_enabled(enabled && !d.removal_selections.is_empty(),egui::Button::new("Clear removal selection")).clicked(){d.removal_selections.clear();d.removal_confirmed=false;}
-                ui.add_enabled(enabled,egui::Checkbox::new(&mut d.removal_confirmed,"Remove these complete assets from a separate copy"));
-                ui.small("Preview: RGB/Gray 8-bit plain/Flate images and soft masks with standard-Type1 ASCII text only. JPEG, predictors, ICC, embedded fonts and opaque carriers refuse. Source plus verification output must fit 128 MiB. Original files/history/recovery copies remain; no secure erasure of them is claimed.");
-                if d.stale{ui.colored_label(egui::Color32::YELLOW,"Source changed; selection retained. Discard and reopen.");}
-                if let Some(error)=&d.error{ui.colored_label(egui::Color32::LIGHT_RED,error);}
-                ui.horizontal_wrapped(|ui|{
-                    if ui.add_enabled(enabled && d.removal_confirmed && !d.removal_selections.is_empty() && self.tabs.len()<crate::worker::MAX_TABS,egui::Button::new("Create image-redacted copy")).clicked(){apply=true;}
-                    if ui.add_enabled(!d.submitting,egui::Button::new("Discard image draft")).clicked(){discard=true;}
-                });
+                ui.label(format!("Page {page} of {page_count}"));
+                let more = enabled && (page as usize) < page_count;
+                if icon_button(ui, icons::CHEVRON_RIGHT, "Next page", more, false).clicked() {
+                    page_change = Some(page + 1);
+                }
             });
+            instances::controls(d, ui, enabled);
+            let candidate = d
+                .selected_instance
+                .and_then(|i| d.instances.get(i))
+                .filter(|image| image.replaceable)
+                .map(|image| image.selection.clone());
+            if ui
+                .add_enabled(enabled && candidate.is_some(), egui::Button::new("Add to the list"))
+                .clicked()
+                && let Some(selection) = candidate
+            {
+                if d.removal_selections.len() >= 10000 {
+                    d.error = Some("The list is full: at most 10000 images.".into());
+                } else if !d.removal_selections.contains(&selection) {
+                    d.removal_selections.push(selection);
+                    d.removal_confirmed = false;
+                }
+            }
+            if !d.removal_selections.is_empty() {
+                egui::ScrollArea::vertical().max_height(140.0).show(ui, |ui| {
+                    for (index, selection) in d.removal_selections.iter().enumerate() {
+                        ui.label(format!(
+                            "{}. Page {}, image {}",
+                            index + 1,
+                            selection.page,
+                            selection.image_id.0
+                        ));
+                    }
+                });
+                if ui.add_enabled(enabled, egui::Button::new("Clear the list")).clicked() {
+                    d.removal_selections.clear();
+                    d.removal_confirmed = false;
+                }
+            }
+            ui.add_enabled(
+                enabled,
+                egui::Checkbox::new(&mut d.removal_confirmed, "Also remove document properties, attachments and actions"),
+            );
+            crate::style::limits(ui, "Removes whole images, not a part of one. Works on simple pages for now: 8-bit RGB or gray images without JPEG or color profiles, next to standard text. Other pages are refused. If an image is used in several places, add them all. The original file and its history still contain the images.");
+            if d.stale {
+                ui.colored_label(danger, "The document changed. Cancel and start again.");
+            }
+            if let Some(error) = &d.error {
+                ui.colored_label(danger, error);
+            }
+            ui.add_space(6.0);
+            ui.horizontal_wrapped(|ui| {
+                let ready = enabled
+                    && d.removal_confirmed
+                    && !d.removal_selections.is_empty()
+                    && self.tabs.len() < crate::worker::MAX_TABS;
+                apply = ui
+                    .add_enabled(ready, crate::style::primary("Create redacted copy", ui.visuals().dark_mode))
+                    .clicked();
+                discard = ui
+                    .add_enabled(!d.submitting, egui::Button::new("Discard image"))
+                    .clicked();
+            });
+        });
         if let Some(page) = page_change {
             let Some(key) = self.image_dialog.as_ref().map(|d| d.key) else {
                 return;
@@ -262,7 +329,6 @@ mod tests {
         let context = egui::Context::default();
         let mut app = super::super::tests::editor(&context);
         app.image_dialog = None;
-        app.tabs[0].needs_render = false;
         app.open_image_redaction();
         settle(&mut app, &context);
         let key = app.image_dialog.as_ref().unwrap().key;
@@ -327,7 +393,6 @@ mod tests {
         let context = egui::Context::default();
         let mut app = super::super::tests::editor(&context);
         app.image_dialog = None;
-        app.tabs[0].needs_render = false;
         app.open_image_redaction();
         settle(&mut app, &context);
         let key = app.image_dialog.as_ref().unwrap().key;

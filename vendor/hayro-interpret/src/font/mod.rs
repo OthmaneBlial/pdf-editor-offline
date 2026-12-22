@@ -249,6 +249,11 @@ impl<'a> Type3Glyph<'a> {
     pub fn as_unicode(&self) -> Option<BfString> {
         self.font.char_code_to_unicode(self.char_code)
     }
+
+    /// Get the advance width for this glyph, assuming an upem value of 1000.
+    pub fn advance_width(&self) -> f32 {
+        self.font.glyph_width(self.char_code as u8)
+    }
 }
 
 impl CacheKey for Type3Glyph<'_> {
