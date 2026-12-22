@@ -5,7 +5,7 @@ use crate::interpret::state::TextStateFont;
 use crate::{DrawMode, FillRule};
 use hayro_syntax::object;
 use hayro_syntax::page::Resources;
-use kurbo::{Affine, BezPath};
+use kurbo::{Affine, BezPath, Vec2};
 
 pub(crate) fn show_text_string<'a>(
     ctx: &mut Context<'a>,
@@ -53,10 +53,24 @@ pub(crate) fn append_text_string<'a>(
                 * Affine::translate(origin_displacement);
             let glyph = font.get_glyph(font.map_code(code), code, ctx, resources);
 
-            ctx.glyph_scratch.push(PositionedGlyph { glyph, transform });
+            ctx.glyph_scratch.push(PositionedGlyph {
+                glyph,
+                transform,
+                code,
+                code_length: adv,
+                advance: Vec2::ZERO,
+            });
         }
 
+        let before = ctx.get().text_state.full_transform().translation();
         ctx.get_mut().text_state.apply_code_advance(code, adv);
+        let after = ctx.get().text_state.full_transform().translation();
+        if show_glyphs
+            && ctx.ocg_state.is_visible()
+            && let Some(shown) = ctx.glyph_scratch.last_mut()
+        {
+            shown.advance = after - before;
+        }
     }
 }
 

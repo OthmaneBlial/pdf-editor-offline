@@ -25,6 +25,10 @@ are unchanged. The editor obtains nominal standard14 advances through this
 accessor rather than copying AFM tables or adding a second metric source.
 Original MIT/Apache licensing and upstream commit provenance still apply.
 
+`PositionedGlyph::code` and `PositionedGlyph::advance` expose the character code, the
+number of string bytes it used and the resulting text movement. The text editor needs
+them to find the bytes of each visible glyph; painting is unchanged.
+
 `Type3Glyph::advance_width` exposes the width already used to advance the text
 cursor. Positioned text extraction needs it; painting is unchanged.
 
@@ -156,3 +160,10 @@ The mapping follows ISO 32000-1:2008 §9.7.4.2, and full `FontFile3 /OpenType`
 programs use the PDF 1.6 representation described by §9.9/Table 126. Original
 font files, programs, Unicode maps and charset data establish the mapping; a
 resource name or private provenance attachment does not.
+
+### Text of Type 3 fonts without a Unicode map
+
+`Type3::char_code_to_unicode` falls back to the glyph names of the encoding when
+the font has no `ToUnicode`: standard names, `uniXXXX`, and single-letter names
+whose number equals the character code (`/a65`), as bitmap font tools write
+them. Only printable ASCII is read from numbers. Drawing does not change.

@@ -2,8 +2,10 @@
 
 #![forbid(unsafe_code)]
 
+mod glyphs;
 mod layout;
 mod standard_metrics;
+pub use glyphs::{MAX_SHOWN_GLYPHS, ShownGlyph, shown_glyphs};
 pub use layout::{LayoutGlyph, MAX_LAYOUT_GLYPHS, PageLayout, page_layout};
 pub use standard_metrics::standard_ascii_width;
 

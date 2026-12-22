@@ -1,6 +1,8 @@
 //! Explicit TrueType/CID CFF1 embedding and bounded OpenType shaping.
 #[path = "cff.rs"]
 mod cff;
+#[path = "subset.rs"]
+mod subset;
 use crate::{Error, Result};
 use harfrust::{BufferClusterLevel, Direction, ShapeOptions, ShaperData, UnicodeBuffer};
 use lopdf::{Document, Object, ObjectId, Stream, dictionary};
@@ -47,7 +49,7 @@ fn script_runs(text: &str) -> Result<Vec<(std::ops::Range<usize>, Script)>> {
 }
 
 #[derive(Clone)]
-pub(in crate::forms) struct Glyph {
+pub(crate) struct Glyph {
     pub cid: u16,
     pub x: f64,
     pub y: f64,
@@ -60,12 +62,12 @@ fn ignorable(c: char) -> bool {
         0xfe00..=0xfe0f | 0xfeff | 0xfff0..=0xfff8 | 0x1d173..=0x1d17a | 0xe0000..=0xe0fff)
 }
 #[derive(Clone)]
-pub(in crate::forms) struct Line {
+pub(crate) struct Line {
     pub glyphs: Vec<Glyph>,
     pub bounds: [f64; 4],
     pub advance: f64,
 }
-pub(in crate::forms) struct FontPlan<'a> {
+pub(crate) struct FontPlan<'a> {
     bytes: &'a [u8],
     face: FontRef<'a>,
     shaper: ShaperData,
@@ -77,9 +79,11 @@ pub(in crate::forms) struct FontPlan<'a> {
     mapping_bytes: usize,
     outlined: std::collections::BTreeSet<u16>,
     cff: Option<cff::CffPlan<'a>>,
+    /// Write only the glyphs in use.
+    pub subset: bool,
 }
 
-pub(in crate::forms) fn unicode_string(text: &str) -> Object {
+pub(crate) fn unicode_string(text: &str) -> Object {
     let mut bytes = vec![0xfe, 0xff];
     for unit in text.encode_utf16() {
         bytes.extend_from_slice(&unit.to_be_bytes());
@@ -158,6 +162,7 @@ impl<'a> FontPlan<'a> {
             mapping_bytes: 0,
             outlined: std::collections::BTreeSet::new(),
             cff,
+            subset: false,
         })
     }
 
@@ -185,6 +190,21 @@ impl<'a> FontPlan<'a> {
             .map_err(|_| Error::Limit("glyph mapping overflow"))?;
         self.mappings.insert(key, cid);
         Ok(cid)
+    }
+
+    /// Width for one unit of size and text of a shaped glyph.
+    pub fn shown(&self, cid: u16) -> Result<(f64, &str)> {
+        let ((gid, text), _) = self
+            .mappings
+            .iter()
+            .find(|(_, known)| **known == cid)
+            .ok_or(Error::Invalid("missing direct font mapping"))?;
+        let width = self
+            .face
+            .glyph_metrics(Size::unscaled(), LocationRef::default())
+            .advance_width(GlyphId::new(u32::from(*gid)))
+            .ok_or(Error::Refused("font glyph has no advance"))?;
+        Ok((f64::from(width) / self.em, text))
     }
 
     pub fn shape(&mut self, text: &str) -> Result<Line> {
@@ -587,16 +607,39 @@ impl<'a> FontPlan<'a> {
             .ok_or(Error::Refused("font has no outline bounds"))?;
         let scale = 1000.0 / self.em;
         let number = |value: f32| Object::Real((f64::from(value) * scale) as f32);
+        let smaller = (self.subset && self.cff.is_none() && existing.is_none())
+            .then(|| subset::subset(&self.face, self.mappings.keys().map(|(gid, _)| *gid)))
+            .flatten();
+        // A partial font carries a tag made from its contents.
+        let name = match &smaller {
+            Some(bytes) => {
+                let mut tag: String = bytes
+                    .chunks(7)
+                    .fold([0u32; 6], |mut sums, chunk| {
+                        for (sum, byte) in sums.iter_mut().zip(chunk) {
+                            *sum = sum.wrapping_mul(31).wrapping_add(u32::from(*byte));
+                        }
+                        sums
+                    })
+                    .iter()
+                    .map(|sum| char::from(b'A' + (sum % 26) as u8))
+                    .collect();
+                tag.push('+');
+                tag + &self.name
+            }
+            None => self.name.clone(),
+        };
+        let bytes = smaller.as_deref().unwrap_or(self.bytes);
         let program = existing.unwrap_or_else(|| {
             let dict = if self.cff.is_some() {
                 dictionary! {"Subtype"=>"CIDFontType0C"}
             } else {
-                dictionary! {"Length1"=>self.bytes.len() as i64}
+                dictionary! {"Length1"=>bytes.len() as i64}
             };
-            document.add_object(Stream::new(dict, self.bytes.to_vec()))
+            document.add_object(Stream::new(dict, bytes.to_vec()))
         });
         let mut descriptor = dictionary! {
-            "Type"=>"FontDescriptor", "FontName"=>Object::Name(self.name.as_bytes().to_vec()), "Flags"=>4,
+            "Type"=>"FontDescriptor", "FontName"=>Object::Name(name.as_bytes().to_vec()), "Flags"=>4,
             "ItalicAngle"=>metrics.italic_angle, "Ascent"=>number(metrics.ascent), "Descent"=>number(metrics.descent),
             "CapHeight"=>number(metrics.cap_height.unwrap_or(metrics.ascent)), "StemV"=>80,
             "FontBBox"=>vec![number(bounds.x_min),number(bounds.y_min),number(bounds.x_max),number(bounds.y_max)],
@@ -650,18 +693,18 @@ impl<'a> FontPlan<'a> {
         let unicode = document.add_object(Stream::new(dictionary! {}, cmap.into_bytes()));
         let (descendant, encoding) = if let Some(cff) = &self.cff {
             let (descendant, encoding) =
-                cff.embed_descendant(document, descriptor, self.name.as_bytes(), &cff_mappings)?;
+                cff.embed_descendant(document, descriptor, name.as_bytes(), &cff_mappings)?;
             (descendant, Object::Reference(encoding))
         } else {
             let map = document.add_object(Stream::new(dictionary! {}, gids));
             let descendant = document.add_object(dictionary! {
-            "Type"=>"Font", "Subtype"=>"CIDFontType2", "BaseFont"=>Object::Name(self.name.as_bytes().to_vec()),
+            "Type"=>"Font", "Subtype"=>"CIDFontType2", "BaseFont"=>Object::Name(name.as_bytes().to_vec()),
             "CIDSystemInfo"=>dictionary! {"Registry"=>Object::string_literal("Adobe"),"Ordering"=>Object::string_literal("Identity"),"Supplement"=>0},
             "FontDescriptor"=>descriptor,"CIDToGIDMap"=>map,"DW"=>0,"W"=>vec![1.into(),Object::Array(widths)],
         });
             (descendant, Object::Name(b"Identity-H".to_vec()))
         };
-        Ok(document.add_object(dictionary! {"Type"=>"Font","Subtype"=>"Type0","BaseFont"=>Object::Name(self.name.as_bytes().to_vec()),"Encoding"=>encoding,"DescendantFonts"=>vec![descendant.into()],"ToUnicode"=>unicode}))
+        Ok(document.add_object(dictionary! {"Type"=>"Font","Subtype"=>"Type0","BaseFont"=>Object::Name(name.as_bytes().to_vec()),"Encoding"=>encoding,"DescendantFonts"=>vec![descendant.into()],"ToUnicode"=>unicode}))
     }
 }
 

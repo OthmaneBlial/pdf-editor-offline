@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 mod appearance;
+pub(crate) use appearance::fonts::FontPlan;
 pub(crate) mod content_font;
 pub use appearance::TextChange;
 pub(crate) mod image_instances;

@@ -2703,6 +2703,7 @@ dependencies = [
  "encoding_rs",
  "harfrust",
  "lopdf",
+ "pdf-fonts",
  "pdf-render",
  "rustix 1.1.5",
  "serde",
@@ -2747,6 +2748,13 @@ dependencies = [
  "serde_json",
  "tempfile",
  "winit",
+]
+
+[[package]]
+name = "pdf-fonts"
+version = "4.0.0-preview.4"
+dependencies = [
+ "serde",
 ]
 
 [[package]]

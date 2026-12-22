@@ -111,12 +111,25 @@ impl Glyph<'_> {
 pub struct PositionedGlyph<'a> {
     pub(crate) glyph: Glyph<'a>,
     pub(crate) transform: Affine,
+    pub(crate) code: u32,
+    pub(crate) code_length: usize,
+    pub(crate) advance: Vec2,
 }
 
 impl PositionedGlyph<'_> {
     /// Return the transform that places this glyph in text space.
     pub fn transform(&self) -> Affine {
         self.transform
+    }
+
+    /// Return the character code and the number of string bytes it was read from.
+    pub fn code(&self) -> (u32, usize) {
+        (self.code, self.code_length)
+    }
+
+    /// Return the movement of the text position after this glyph, spacing included.
+    pub fn advance(&self) -> Vec2 {
+        self.advance
     }
 }
 

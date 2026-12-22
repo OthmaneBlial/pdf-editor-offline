@@ -52,7 +52,7 @@ pub(crate) fn serialize_bounded(document: &Document, limit: usize) -> Result<Vec
 }
 
 fn carrier(object: &Object) -> bool {
-    matches!(object.type_name(), Ok(b"ObjStm" | b"XRef"))
+    matches!(object.type_name(), Ok(b"ObjStm" | b"XRef" | b"Linearized"))
 }
 
 fn references_carrier(object: &Object, carriers: &BTreeSet<ObjectId>) -> bool {
