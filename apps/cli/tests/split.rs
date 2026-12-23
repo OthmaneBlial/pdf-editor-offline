@@ -75,12 +75,6 @@ fn usage_signed_and_structural_refusals_create_no_directory() {
             4,
             "refused",
         ),
-        (
-            include_bytes!("../../../tests/fixtures/pdfs/bookmarks.pdf").to_vec(),
-            "1",
-            4,
-            "refused",
-        ),
     ] {
         let source = temp.path().join("source.pdf");
         std::fs::write(&source, &bytes).unwrap();

@@ -11,6 +11,8 @@ pub struct Robot {
     pub frame: eframe::Frame,
     pub time: f64,
     pub pointer: Pos2,
+    /// Keys held down while the mouse is used.
+    pub held: Modifiers,
     pub shapes: Vec<egui::epaint::ClippedShape>,
 }
 
@@ -26,6 +28,7 @@ impl Robot {
             frame: eframe::Frame::_new_kittest(),
             time: 0.0,
             pointer: Pos2::ZERO,
+            held: Modifiers::NONE,
             shapes: vec![],
         };
         robot.wait("the document", |app| app.selected().is_some());
@@ -33,7 +36,8 @@ impl Robot {
         robot
     }
 
-    pub fn step(&mut self, events: Vec<Event>) {
+    pub fn step(&mut self, mut events: Vec<Event>) {
+        events.insert(0, Event::ModifiersChanged(self.held));
         self.time += 0.05;
         let input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, vec2(1400.0, 900.0))),

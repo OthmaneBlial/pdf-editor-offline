@@ -49,3 +49,5 @@ remain separate protections.
 
 - Object streams: skip comments before an object. pdfTeX writes `% 12 0 obj` before each
   object when object compression is off, and those objects were lost before.
+- Damaged stream lengths: `endstream` directly after the data, without a line break, also ends
+  a stream when it is the only one before `endobj`. Ghostscript writes compressed streams so.

@@ -137,10 +137,10 @@ fn stale_collision_unsupported_input_and_journal_failure_leave_original_committe
         )
         .is_err()
     );
-    let advanced = temp.path().join("forms.pdf");
+    let advanced = temp.path().join("signed.pdf");
     std::fs::write(
         &advanced,
-        include_bytes!("../../../../tests/fixtures/pdfs/forms.pdf"),
+        include_bytes!("../../../../tests/fixtures/pdfs/signed.pdf"),
     )
     .unwrap();
     assert!(process_with_journal(&mut docs, command(&advanced, 0), Some(&mut journal)).is_err());

@@ -224,7 +224,7 @@ fn revision_two_permissions_do_not_interpret_reserved_later_revision_bits() {
 }
 
 #[test]
-fn reference_cycles_missing_targets_and_oversized_filenames_fail_safely() {
+fn reference_cycles_and_oversized_filenames_fail_safely() {
     let mut source = fixture();
     let action = source.new_object_id();
     source
@@ -237,7 +237,8 @@ fn reference_cycles_missing_targets_and_oversized_filenames_fail_safely() {
         .catalog_mut()
         .unwrap()
         .set("OpenAction", Object::Reference((9999, 0)));
-    assert!(load(source).inspect_security().is_err());
+    // A missing object means null, so nothing is wrong with this file.
+    assert!(load(source).inspect_security().is_ok());
     let mut source = fixture();
     source.add_object(
         dictionary! { "EF" => dictionary! {}, "F" => Object::string_literal(vec![b'a'; 4097]) },

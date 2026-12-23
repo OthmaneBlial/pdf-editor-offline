@@ -104,6 +104,10 @@ impl EditorApp {
             .show(ui, |ui| {
                 ui.add_enabled_ui(free, |ui| self.rail(ui));
             });
+        if self.grid_tab().is_some() {
+            self.grid_ui(ui);
+            return;
+        }
         if self.show_sidebar {
             egui::Panel::left("document-sidebar")
                 .default_size(248.0)
@@ -352,8 +356,12 @@ impl EditorApp {
             (icons::SEARCH, "Search", SidebarMode::Search),
             (icons::FILE_TEXT, "Page text", SidebarMode::Text),
         ] {
-            let current = self.show_sidebar && self.sidebar_mode == mode;
+            let arranging = self.grid_tab().is_some();
+            let current = self.show_sidebar && self.sidebar_mode == mode && !arranging;
             if icon_button(ui, glyph, name, true, current).clicked() {
+                if arranging {
+                    self.grid = None;
+                }
                 if current {
                     self.perform(Action::ToggleSidebar, ui.ctx());
                     continue;
@@ -430,6 +438,26 @@ impl EditorApp {
                     }
                 }
                 divider(ui);
+                let open = self.grid_tab().is_some();
+                let name = "Arrange pages";
+                let clicked = if labels {
+                    ui.scope(|ui| {
+                        crate::style::flat(ui);
+                        ui.add(
+                            egui::Button::new((icon(icons::GRID_2X2, 16.0), "Arrange"))
+                                .selected(open)
+                                .min_size(egui::vec2(0.0, 30.0)),
+                        )
+                        .on_hover_text(name)
+                        .clicked()
+                    })
+                    .inner
+                } else {
+                    icon_button(ui, icons::GRID_2X2, name, true, open).clicked()
+                };
+                if clicked {
+                    action = Some(Action::Arrange);
+                }
                 let rotate = Action::Rotate(90);
                 if icon_button(
                     ui,

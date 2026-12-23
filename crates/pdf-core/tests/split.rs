@@ -23,18 +23,18 @@ fn fixture(count: usize) -> Vec<u8> {
     bytes
 }
 #[test]
-fn verified_chunks_preserve_order_geometry_source_and_keep_unreachable_data_honestly() {
+fn verified_chunks_preserve_order_geometry_and_source_without_other_pages() {
     let bytes = fixture(5);
     let doc = PdfDocument::from_bytes(&bytes, None).unwrap();
     let before = doc.to_bytes().unwrap();
     let source = doc.info().unwrap();
     let parts = doc.split_every(2).unwrap();
     assert!(
-        parts[0]
+        !parts[0]
             .bytes
             .windows(b"PAGE 5".len())
             .any(|value| value == b"PAGE 5"),
-        "unreachable other-page content remains; split is not erasure"
+        "a part holds only its own pages"
     );
     assert_eq!(
         parts
@@ -65,7 +65,7 @@ fn verified_chunks_preserve_order_geometry_source_and_keep_unreachable_data_hone
     assert!(matches!(doc.split_every(0), Err(Error::Pages(_))));
 }
 #[test]
-fn exclusive_directory_and_advanced_refusals_never_replace_or_create_outputs() {
+fn an_existing_directory_is_never_changed() {
     let temp = tempfile::tempdir().unwrap();
     let doc = PdfDocument::from_bytes(&fixture(3), None).unwrap();
     let output = temp.path().join("new");
@@ -83,9 +83,9 @@ fn exclusive_directory_and_advanced_refusals_never_replace_or_create_outputs() {
         None,
     )
     .unwrap();
-    let refused = temp.path().join("refused");
-    assert!(advanced.split_new_directory(1, &refused).is_err());
-    assert!(!refused.exists());
+    let bookmarked = temp.path().join("bookmarked");
+    let parts = advanced.split_new_directory(1, &bookmarked).unwrap();
+    assert_eq!(parts.len(), advanced.page_count());
     let huge = PdfDocument::from_bytes(&fixture(1025), None).unwrap();
     assert!(matches!(huge.split_every(1), Err(Error::Limit(_))));
 }

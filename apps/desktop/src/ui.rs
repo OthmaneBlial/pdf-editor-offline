@@ -7,6 +7,7 @@ mod commands;
 mod dialogs;
 mod flow;
 mod forms;
+mod grid;
 mod home;
 mod image_overlay;
 mod merge;
@@ -91,6 +92,7 @@ enum Action {
     Theme,
     Quit,
     Recovery,
+    Arrange,
     ExtractPages,
     DeletePages,
     DuplicatePages,
@@ -159,6 +161,7 @@ pub struct EditorApp {
     words: text_selection::State,
     forms_generation: u64,
     pages_dialog: Option<pages::Dialog>,
+    grid: Option<grid::Grid>,
     sanitize_dialog: Option<sanitize::Dialog>,
     redaction_dialog: Option<redaction::Dialog>,
     split_dialog: Option<split::Dialog>,
@@ -232,6 +235,7 @@ impl EditorApp {
             words: Default::default(),
             forms_generation: 0,
             pages_dialog: None,
+            grid: None,
             sanitize_dialog: None,
             redaction_dialog: None,
             split_dialog: None,
@@ -373,10 +377,14 @@ impl EditorApp {
                     }
                 }
                 Event::Extracted { id, path, status } => {
-                    if self
-                        .pages_dialog
-                        .as_ref()
-                        .is_some_and(|dialog| dialog.submitting && dialog.expected_id == Some(id))
+                    let from_grid = self
+                        .grid
+                        .as_mut()
+                        .is_some_and(|grid| grid.expected.take_if(|new| *new == id).is_some());
+                    if (from_grid
+                        || self.pages_dialog.as_ref().is_some_and(|dialog| {
+                            dialog.submitting && dialog.expected_id == Some(id)
+                        }))
                         && id != 0
                         && id != u64::MAX
                         && !self.tabs.iter().any(|tab| tab.id == id)
@@ -523,11 +531,13 @@ impl EditorApp {
                         }
                     }
                     if let Some(tab) = self.tabs.iter_mut().find(|tab| tab.id == id) {
+                        let before = (tab.status.revision, tab.status.info.page_count);
                         tab.update(status);
                         if let Some(page) = selected_page {
                             tab.set_page(page);
                         }
                         tab.error = None;
+                        self.grid_updated(id, before.0, before.1);
                     }
                     self.message = if save_cancelled {
                         "Save given up. The document keeps its unsaved changes."
@@ -771,6 +781,9 @@ impl EditorApp {
                         self.message = message;
                         continue;
                     }
+                    if task.is_none() && self.grid_refused(id, &message) {
+                        continue;
+                    }
                     if let Some(pending) = self.pending_saves.get_mut(&id) {
                         pending.submitting = false;
                         pending.message = message.clone();
@@ -943,6 +956,18 @@ impl EditorApp {
         };
         let mut jobs = Vec::new();
         let count = tab.status.info.page_count;
+        if self.grid_tab().is_some() {
+            jobs.extend(
+                self.visible_thumbnails
+                    .iter()
+                    .copied()
+                    .filter(|key| {
+                        self.thumbnail_is_current(*key) && !self.thumbnails.contains(*key)
+                    })
+                    .map(Job::Thumbnail),
+            );
+            return jobs;
+        }
         let mut visible = vec![tab.page];
         visible.extend(
             self.visible_pages
@@ -1246,7 +1271,7 @@ impl EditorApp {
     }
 
     fn perform(&mut self, action: Action, context: &egui::Context) {
-        if !self.text_allows(action) {
+        if !self.text_allows(action) || self.grid_action(action) {
             return;
         }
         match action {
@@ -1414,6 +1439,7 @@ impl EditorApp {
             }
             Action::Quit => self.request_exit(context),
             Action::Recovery => self.open_recovery(),
+            Action::Arrange => self.toggle_grid(),
             Action::ExtractPages => self.open_page_ranges(pages::Mode::Extract),
             Action::DeletePages => self.open_page_ranges(pages::Mode::Delete),
             Action::DuplicatePages => self.open_page_ranges(pages::Mode::Duplicate),
@@ -1443,6 +1469,7 @@ impl eframe::App for EditorApp {
             || self.password_dialog.is_some()
             || !self.pending_saves.is_empty();
         if !blocked && !self.locked() {
+            self.grid_keys(&context);
             self.shortcuts(&context);
             self.selection_keys(&context);
         } else if context
@@ -1766,6 +1793,7 @@ mod tests {
             Some(Action::InsertBlank),
             Some(Action::Crop),
             Some(Action::DuplicatePages),
+            Some(Action::Arrange),
             Some(Action::Sanitize),
         ] {
             let creation = eframe::CreationContext::_new_kittest(egui::Context::default());

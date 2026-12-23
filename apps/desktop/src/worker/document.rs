@@ -1741,6 +1741,61 @@ impl WorkingDocument {
                 Mutation::DeletePages { pages, page }
             }
             Edit::Rotate(page, degrees) => Mutation::Rotate { page, degrees },
+            Edit::RotatePages {
+                revision,
+                pages,
+                degrees,
+            } => {
+                if revision != self.current.revision {
+                    return Err("Page selection is stale. Select pages again.".into());
+                }
+                validate_selection(&pages, self.current.info.page_count)?;
+                Mutation::RotatePages { pages, degrees }
+            }
+            Edit::Arrange {
+                revision,
+                order,
+                page,
+            } => {
+                let count = self.current.info.page_count;
+                if revision != self.current.revision {
+                    return Err("The page order is stale. Move the pages again.".into());
+                }
+                validate_selection(&order, count)?;
+                let next = order
+                    .iter()
+                    .position(|old| *old == page)
+                    .filter(|_| order.len() == count)
+                    .ok_or("The new order must name every page")?;
+                expected_duplicate = Some((count, next));
+                Mutation::Arrange { order, page }
+            }
+            Edit::InsertPages {
+                revision,
+                path,
+                position,
+            } => {
+                if revision != self.current.revision {
+                    return Err("The document changed. Choose the place again.".into());
+                }
+                if position == 0 || position as usize > self.current.info.page_count + 1 {
+                    return Err("Insert position is outside the document".into());
+                }
+                let room = pdf_worker::MAX_PDF_BYTES.saturating_sub(self.current.bytes.len());
+                let other = pdf_core::read_input_bytes(&path, room)
+                    .map_err(|error| format!("{}: {error}", path.display()))?;
+                let mut payload = Vec::new();
+                payload
+                    .try_reserve_exact(self.current.bytes.len() + other.len())
+                    .map_err(|_| "Not enough memory for both documents")?;
+                payload.extend_from_slice(&self.current.bytes);
+                payload.extend_from_slice(&other);
+                text_payload = Some(payload);
+                Mutation::InsertPages {
+                    position,
+                    pdf_bytes_len: other.len() as u32,
+                }
+            }
             Edit::Move { page, earlier } => Mutation::Move { page, earlier },
             Edit::Reverse { page } => Mutation::Reverse { page },
             Edit::InsertBlank {

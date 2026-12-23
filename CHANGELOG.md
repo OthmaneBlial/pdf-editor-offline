@@ -21,6 +21,11 @@
   marker mode highlights each text you drag over. New CLI command: `mark-text`.
 - Show every search result on the page and scroll to it. Place notes with a click, and
   choose notes and marks on the page or in the list.
+- Arrange pages in an overview: select several, drag them, rotate, duplicate, extract or
+  delete them, and insert another PDF. New CLI command: `insert-pages`.
+- Merge, split, extract, delete, duplicate and reorder real documents. Bookmarks, links,
+  named places, form fields, layers, tags and page labels follow their pages; before,
+  such files were refused. Extracted files no longer carry objects of other pages.
 - Show highlights of other programs without hiding the marked words.
 - Show file names and ages when unsaved work can be recovered.
 

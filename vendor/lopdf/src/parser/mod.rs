@@ -355,7 +355,8 @@ fn recover_stream_length(input: ParserInput) -> Option<(ParserInput, ParserInput
         } else if input[..position].ends_with(b"\n") || input[..position].ends_with(b"\r") {
             position - 1
         } else {
-            continue;
+            // Ghostscript writes the keyword straight after compressed data.
+            position
         };
         let after_endstream = &input[position + ENDSTREAM.len()..];
         let Ok((after_endobj, _)) = preceded(space, tag(&b"endobj"[..])).parse(after_endstream) else {

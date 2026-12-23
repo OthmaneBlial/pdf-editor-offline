@@ -198,8 +198,8 @@ impl EditorApp {
                 }
             }
             crate::style::limits(ui, match dialog.mode {
-                Mode::Delete => "Documents with forms, bookmarks or tags can be refused, because removing pages would break them. Deleted pages can remain recoverable in the file: this is not redaction.",
-                _ => "Documents with forms, bookmarks or tags can be refused, because copying pages would break them.",
+                Mode::Delete => "Bookmarks, links and form fields of the deleted pages go with them. Words can remain in parts that other pages share: this is not redaction.",
+                _ => "Bookmarks, links and form fields that lead to other pages are left out. Form fields become plain pictures on copied pages.",
             });
             if !current {
                 ui.colored_label(danger, "The document changed. Cancel and start again.");

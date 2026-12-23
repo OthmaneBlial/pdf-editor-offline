@@ -160,7 +160,7 @@ impl EditorApp {
                 "Opens {}. Save each one where you want it. This document stays unchanged.",
                 crate::style::count(count, "new tab")
             ));
-            crate::style::limits(ui, "Documents with bookmarks, forms, annotations or tags are refused, because splitting would break them. Signed and encrypted documents too. The parts together must stay under 128 MiB. A part can still carry unused data from other pages: splitting is not redaction.");
+            crate::style::limits(ui, "Bookmarks and links that lead to another part are left out. Signed and encrypted documents are refused. The parts together must stay under 128 MiB. Pages can share data, so a part can still carry some of another: splitting is not redaction.");
             if !current {
                 ui.colored_label(ui.visuals().error_fg_color, "The document changed. Cancel and start again.");
             }

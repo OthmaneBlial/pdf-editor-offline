@@ -80,6 +80,7 @@ impl Entry {
             Action::Move(false) => i::ARROW_DOWN,
             Action::InsertBlank => i::FILE,
             Action::DuplicatePages => i::COPY,
+            Action::Arrange => i::GRID_2X2,
             Action::ExtractPages => i::FILE_OUTPUT,
             Action::DeletePages => i::TRASH_2,
             Action::VisualSignature | Action::TypedSignature | Action::ImageSignature => {
@@ -127,6 +128,7 @@ impl Entry {
             Action::Crop => "trim margins cut",
             Action::InsertBlank => "add empty new",
             Action::DuplicatePages => "copy repeat",
+            Action::Arrange => "organize sort reorder thumbnails overview insert pdf",
             Action::ExtractPages => "separate export split keep",
             Action::DeletePages => "remove",
             Action::VisualSignature | Action::TypedSignature | Action::ImageSignature => {
@@ -217,7 +219,9 @@ pub(super) const COMMANDS: &[Entry] = &[
         Action::Mark(NoteKind::StrikeOut),
     ),
     entry(Menu::Insert, "Number pages…", Action::NumberPages),
-    entry(Menu::Pages, "Rotate page left", Action::Rotate(-90)),
+    entry(Menu::Pages, "Arrange pages", Action::Arrange)
+        .help("All pages side by side: drag, turn, copy, delete, or insert another PDF."),
+    entry(Menu::Pages, "Rotate page left", Action::Rotate(-90)).group(),
     entry(Menu::Pages, "Rotate page right", Action::Rotate(90)),
     entry(Menu::Pages, "Crop this page…", Action::Crop),
     entry(Menu::Pages, "Move page earlier", Action::Move(true)).group(),
@@ -304,7 +308,8 @@ impl EditorApp {
             | Action::Fit(_)
             | Action::Scroll(_)
             | Action::Search
-            | Action::PageText => open,
+            | Action::PageText
+            | Action::Arrange => open,
             Action::NextTab => self.tabs.len() > 1,
             Action::View(_)
             | Action::Fullscreen

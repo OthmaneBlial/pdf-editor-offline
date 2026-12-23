@@ -7,6 +7,8 @@ use std::hash::Hash;
 pub const MAX_BYTES: usize = 32 * 1024 * 1024;
 pub const MAX_ENTRIES: usize = 128;
 pub const MAX_VISIBLE: usize = 16;
+/// Pages shown at once while pages are arranged.
+pub const MAX_GRID: usize = 96;
 pub const MAX_SIDE: u32 = 512;
 const LOGICAL_SIDE: f32 = 128.0;
 
@@ -146,6 +148,17 @@ impl<K: Copy + Eq + Hash> Cache<K> {
             },
         );
         self.lru.push_back(key);
+    }
+
+    /// Show a picture under another key too, so moved pages need no new drawing.
+    pub fn share(&mut self, from: K, to: K) {
+        let texture = self
+            .entries
+            .get(&from)
+            .and_then(|entry| entry.texture.clone());
+        if texture.is_some() {
+            self.insert(to, texture, None);
+        }
     }
 
     /// Keep the colors behind the words of a picture for as long as the picture.

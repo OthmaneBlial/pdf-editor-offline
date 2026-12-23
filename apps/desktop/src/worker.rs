@@ -107,6 +107,23 @@ pub enum Edit {
         page: u32,
     },
     Rotate(u32, i64),
+    RotatePages {
+        revision: u64,
+        pages: Vec<u32>,
+        degrees: i64,
+    },
+    /// All pages in their new order.
+    Arrange {
+        revision: u64,
+        order: Vec<u32>,
+        page: u32,
+    },
+    /// Every page of another PDF before the page at this position.
+    InsertPages {
+        revision: u64,
+        path: PathBuf,
+        position: u32,
+    },
     Move {
         page: u32,
         earlier: bool,

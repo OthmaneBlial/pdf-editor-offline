@@ -268,7 +268,7 @@ fn invalid_or_stale_selections_and_advanced_catalogs_leave_all_state_unchanged()
         let mut documents = HashMap::new();
         load(&mut documents, &mut journal, &source);
         let original = documents[&1].current.bytes.clone();
-        let mut commands = vec![
+        let commands = vec![
             extract(1, vec![1]),
             extract(0, vec![]),
             extract(0, vec![0]),
@@ -284,13 +284,6 @@ fn invalid_or_stale_selections_and_advanced_catalogs_leave_all_state_unchanged()
             duplicate(0, vec![1, 1], 1),
             duplicate(0, vec![1], 0),
         ];
-        if advanced {
-            commands.extend([
-                extract(0, vec![1]),
-                delete(0, vec![1], 1),
-                duplicate(0, vec![1], 1),
-            ]);
-        }
         for command in commands {
             assert!(process_with_journal(&mut documents, command, Some(&mut journal)).is_err());
             assert_eq!(documents.len(), 1);

@@ -74,9 +74,9 @@ manual platform verification claim.
   placements and general extraction/optimization are unsupported. Original image
   objects can remain recoverable. Manual picker/canvas/other-platform behavior
   remains a separate gate; an insertion frame is a placement guide before Apply.
-- Merge, subsets, notes and image import support restricted structures. See the
-  [CLI guide](../apps/cli/README.md) for refusal boundaries. Indexed page labels
-  prevent unsupported reordering/insertion rather than being silently dropped.
+- Merged and inserted pages bring links, bookmarks, form fields and layers, but not the
+  attachments, tags, scripts or XFA forms of their file. Signed and encrypted files are
+  refused. See the [CLI guide](../apps/cli/README.md).
 - Current desktop and CLI source builds use bounded document subprocesses.
   The published CLI `4.0.0-preview.4` includes CLI isolation. Resource limits do
   not provide a filesystem or network sandbox. See [CLI limits](CLI_ISOLATION.md).

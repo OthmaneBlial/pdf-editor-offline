@@ -1,6 +1,7 @@
 //! Offline PDF processing. Page numbers in this public API are one-based.
 //! Saving creates a verified new copy and never replaces an existing file.
 
+mod assemble;
 mod content_edit;
 pub(crate) mod content_spans;
 mod error;

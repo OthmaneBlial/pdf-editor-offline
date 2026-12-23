@@ -555,7 +555,23 @@ enum Command {
         #[arg(long)]
         dry_run: bool,
     },
-    /// Save selected pages in supplied order; complex structures may be refused.
+    /// Insert pages of another PDF before a one-based position; count + 1 appends.
+    InsertPages {
+        input: PathBuf,
+        /// The PDF the pages come from.
+        #[arg(long)]
+        from: PathBuf,
+        /// Pages of the other PDF in the wanted order; all of them when omitted.
+        #[arg(long)]
+        pages: Option<String>,
+        #[arg(long)]
+        position: u32,
+        #[arg(short, long)]
+        output: PathBuf,
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Save selected pages in supplied order, with their links, bookmarks and fields.
     ExtractPages {
         input: PathBuf,
         #[arg(long)]
@@ -565,7 +581,7 @@ enum Command {
         #[arg(long)]
         dry_run: bool,
     },
-    /// Duplicate selected pages after each original; complex structures may be refused.
+    /// Duplicate selected pages after each original.
     DuplicatePages {
         input: PathBuf,
         #[arg(long)]
@@ -1289,7 +1305,7 @@ fn run(cli: &Cli, password: Option<&str>) -> pdf_core::Result<Value> {
             }
             Ok(
                 json!({"operation": "merge", "inputs": inputs.iter().map(|path| json_path(path)).collect::<Vec<_>>(), "page_count": merged.page_count(),
-                "scope": "simple_documents_matching_inert_metadata", "output": json_path(output), "dry_run": dry_run}),
+                "scope": "pages_links_bookmarks_forms_and_layers", "output": json_path(output), "dry_run": dry_run}),
             )
         }
         Command::Reverse {
@@ -1358,6 +1374,28 @@ fn run(cli: &Cli, password: Option<&str>) -> pdf_core::Result<Value> {
             }
             Ok(
                 json!({"operation": "insert-blank", "position": position, "width": width, "height": height, "page_count": document.page_count(), "output": json_path(output), "dry_run": dry_run}),
+            )
+        }
+        Command::InsertPages {
+            input,
+            from,
+            pages,
+            position,
+            output,
+            dry_run,
+        } => {
+            let mut document = open(input)?;
+            let other = open(from)?;
+            let pages = match pages {
+                Some(pages) => selection::parse_unique(pages, other.page_count())?,
+                None => other.all_pages(),
+            };
+            document.insert_pages(&other, &pages, *position)?;
+            if !dry_run {
+                document.save_new(output)?;
+            }
+            Ok(
+                json!({"operation": "insert-pages", "from": json_path(from), "pages": pages, "position": position, "page_count": document.page_count(), "output": json_path(output), "dry_run": dry_run}),
             )
         }
         Command::ExtractPages {
@@ -1435,7 +1473,7 @@ fn run(cli: &Cli, password: Option<&str>) -> pdf_core::Result<Value> {
         }
         Command::Capabilities => Ok(
             json!({ "runtime": "rust-native", "version": env!("CARGO_PKG_VERSION"), "migration_preview": true,
-            "commands": ["list-text", "edit-text", "replace-text", "redact-images", "set-content-text-font", "redact-text", "verify-redaction", "number-pages", "list-image-instances", "replace-image", "add-image-overlay", "add-vector-overlay", "set-content-text-properties", "split", "add-text-overlay", "inspect-content-text", "replace-content-text", "info", "sanitize", "list-forms", "list-choices", "fill-button", "fill-text", "fill-choice", "metadata", "set-metadata", "remove-metadata", "inspect-security", "list-notes", "add-note", "edit-note", "remove-note", "extract-text", "render-page", "images-to-pdf", "rotate", "compress", "merge", "reverse", "reorder", "crop", "insert-blank", "extract-pages", "duplicate-pages", "delete-pages", "search", "compare", "capabilities", "completions"],
+            "commands": ["list-text", "edit-text", "replace-text", "redact-images", "set-content-text-font", "redact-text", "verify-redaction", "number-pages", "list-image-instances", "replace-image", "add-image-overlay", "add-vector-overlay", "set-content-text-properties", "split", "add-text-overlay", "inspect-content-text", "replace-content-text", "info", "sanitize", "list-forms", "list-choices", "fill-button", "fill-text", "fill-choice", "metadata", "set-metadata", "remove-metadata", "inspect-security", "list-notes", "add-note", "edit-note", "remove-note", "extract-text", "render-page", "images-to-pdf", "rotate", "compress", "merge", "reverse", "reorder", "crop", "insert-blank", "insert-pages", "extract-pages", "duplicate-pages", "delete-pages", "search", "compare", "capabilities", "completions"],
             "image_redaction":"whole_selected_source_bound_rgb_gray8_plain_flate_smask_assets_full_rewrite_gc_all_shared_uses_required_not_partial_pixel_or_general_privacy_verification",
             "text_redaction":"exact_ascii_standard_font_profile_full_rewrite_strict_actual_byte_verification_not_arbitrary_pdf_redaction",
             "vector_overlays":"new_rectangle_ellipse_line_bounded_polyline_and_multi_stroke_visual_signatures_with_stroke_fill_paint_alpha_not_redaction_or_cryptographic_signing",

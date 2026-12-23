@@ -193,6 +193,20 @@ pub enum Mutation {
         page: u32,
         degrees: i64,
     },
+    RotatePages {
+        pages: Vec<u32>,
+        degrees: i64,
+    },
+    /// All pages in their new order.
+    Arrange {
+        order: Vec<u32>,
+        page: u32,
+    },
+    /// Every page of a second document, sent behind the first, before `position`.
+    InsertPages {
+        position: u32,
+        pdf_bytes_len: u32,
+    },
     Move {
         page: u32,
         earlier: bool,
@@ -701,6 +715,29 @@ fn execute(request: Request) -> Result<Reply, String> {
             .add_page_numbers(numbering, font)
             .map_err(|e| e.to_string())?;
         return document_reply(document, Some(*page as usize - 1));
+    }
+    if let Operation::Edit {
+        mutation: Mutation::InsertPages {
+            position,
+            pdf_bytes_len,
+        },
+    } = &operation
+    {
+        let split = request
+            .payload
+            .len()
+            .checked_sub(*pdf_bytes_len as usize)
+            .filter(|split| *split > 0 && *pdf_bytes_len > 0)
+            .ok_or("Both documents need content")?;
+        let (pdf, other) = request.payload.split_at(split);
+        let mut document = PdfDocument::from_bytes(pdf, None).map_err(|error| error.to_string())?;
+        let other = PdfDocument::from_bytes(other, None)
+            .map_err(|error| format!("The other document cannot be used: {error}"))?;
+        let pages = other.all_pages();
+        document
+            .insert_pages(&other, &pages, *position)
+            .map_err(|error| error.to_string())?;
+        return document_reply(document, Some(*position as usize - 1));
     }
     if let Operation::Edit {
         mutation:
@@ -1413,6 +1450,7 @@ fn apply(document: &mut PdfDocument, mutation: Mutation) -> Result<Option<usize>
         | Mutation::ContentTextEmbeddedFont { .. }
         | Mutation::PageNumbers { .. }
         | Mutation::ImageOverlay { .. }
+        | Mutation::InsertPages { .. }
         | Mutation::ReplaceImage { .. } => {
             return Err("Text font payload was not split before PDF parsing".into());
         }
@@ -1458,6 +1496,23 @@ fn apply(document: &mut PdfDocument, mutation: Mutation) -> Result<Option<usize>
                 .rotate(&[page], degrees)
                 .map_err(|error| error.to_string())?;
             None
+        }
+        Mutation::RotatePages { pages, degrees } => {
+            document
+                .rotate(&pages, degrees)
+                .map_err(|error| error.to_string())?;
+            None
+        }
+        Mutation::Arrange { order, page } => {
+            document
+                .reorder(&order)
+                .map_err(|error| error.to_string())?;
+            Some(
+                order
+                    .iter()
+                    .position(|old| *old == page)
+                    .ok_or("Current page is outside the document")?,
+            )
         }
         Mutation::Move { page, earlier } => {
             let count = document.page_count();

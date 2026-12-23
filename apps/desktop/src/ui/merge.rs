@@ -14,7 +14,7 @@ pub(super) struct Dialog {
     pub error: Option<String>,
 }
 
-const RESTRICTIONS: &str = "The result opens in a new tab and the files stay unchanged. Documents with forms, bookmarks, attachments, layers or tags can be refused, because merging would break them. Signed and encrypted files too, and files with different document properties. All files together must stay under 128 MiB.";
+const RESTRICTIONS: &str = "The result opens in a new tab and the files stay unchanged. Links, bookmarks, form fields and layers come along. Document properties are those of the first file. Attachments and accessibility tags of the other files are left out. Signed and encrypted files are refused. All files together must stay under 128 MiB.";
 impl EditorApp {
     pub(super) fn open_merge(&mut self) {
         if self.busy || !self.pending_saves.is_empty() || self.tabs.len() >= crate::worker::MAX_TABS

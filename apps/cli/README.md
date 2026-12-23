@@ -85,12 +85,11 @@ Keep the results and choose a fresh directory for retry. A crash or failed worke
 reply can leave files without a final report; inspect the directory rather than
 assuming nothing was written. This does not promise atomic power-loss recovery.
 
-The guarded subset engine refuses structures that still require remapping, such
-as bookmarks, forms, page annotations, tags and some external page references.
-Signed/decrypted inputs are read only. Limits are 1,024 chunks, 128 MiB total
-serialized output and logical-copy payload, and a conservative two-million-value
-aggregate copy estimate. Splitting organizes visible pages; unreachable objects
-from other pages can remain in each chunk. **This is not privacy cleanup or
+Bookmarks, links, form fields and tags stay with their pages; those that lead to
+another chunk are left out. Signed/decrypted inputs are read only. Limits are 1,024
+chunks, 128 MiB total serialized output and logical-copy payload, and a conservative
+two-million-value aggregate copy estimate. Objects only other pages use are left out,
+but shared resources can still hold their data. **This is not privacy cleanup or
 secure redaction.** The input file is retained unchanged.
 
 The independent development gate checks every published chunk with qpdf 12.4.2,
@@ -270,37 +269,40 @@ ordinary removal:
 `reorder --order` requires every page exactly once, in the supplied order; it does
 not sort or silently remove duplicates. `extract-pages` also preserves supplied
 order. Reorder, page extraction and deletion refuse duplicate selections. Reverse
-and reorder retain page object identities and document-level structures; page
-labels are refused until remapping exists. Inserting at `page_count + 1` appends;
+and reorder retain page object identities and document-level structures. Page labels
+such as “iv” move with their pages. Inserting at `page_count + 1` appends;
 blank dimensions default to 612×792 PDF points.
+
+`insert-pages` puts pages of another PDF at a position:
+
+```sh
+pdf-editor-offline insert-pages report.pdf --from annex.pdf --pages 3,1 --position 2 -o out.pdf
+```
 
 Crop coordinates are unrotated PDF user-space points, ordered `X0 Y0 X1 Y1`, and
 must fit inside each selected page's MediaBox. Crop only changes the visible box;
-underlying content remains recoverable. Extraction/deletion refuse catalogs or
-pages with bookmarks, forms, annotations, layers, tags, actions or references that
-are not safely remapped by the current core. They are not privacy operations:
-unreachable content may remain in the saved copy. Deleting every page is refused.
-`duplicate-pages` is available in current source builds. It inserts one new page
-dictionary immediately after each selected original, retaining original document
-order even for `--pages 3,1`. Page dictionaries have distinct identities; content
-and resource objects remain shared. The core refuses advanced catalogs,
-annotations/actions/tag structures, unknown page fields and custom references to
-page leaves. Inline copies, page counts and object identifiers are bounded before
-publication. This command is not in the published `4.0.0-preview.1` CLI.
+underlying content remains recoverable. Extraction and deletion remove the bookmarks,
+links, named places, form fields and tags that lead to pages which are gone, and
+objects nothing uses any more. They are not privacy operations: shared resources can
+still hold data of other pages. Deleting every page is refused.
+`duplicate-pages` inserts one copy immediately after each selected original, in
+document order even for `--pages 3,1`. A copy has its own annotations; its form fields
+become plain pictures, because two fields of one name would share their value. Content
+and resource objects remain shared.
 
 All supported organization commands support `--dry-run`, `--json` and the global
 `--password-stdin` policy; every actual save requires a fresh output path.
 
-`merge` requires at least two inputs and appends pages in caller order. It is a
-restricted beta for simple PDFs with matching inert string metadata; conflicting
-metadata, unsupported catalog/trailer structures, annotations, forms, bookmarks,
-tags, layers, object streams, linearization and unresolved references are refused.
+`merge` requires at least two inputs and appends pages in caller order. Links,
+bookmarks, form fields (renamed when a name is taken), layers and page labels come
+along. Document properties are those of the first input. Attachments, tags, scripts,
+XFA forms and page actions of the other inputs are left out.
 Signed or encrypted inputs are refused in any position. A shared password can
 be read through `--password-stdin` for opening, but does not permit exporting an
 encrypted input. All inputs are read-only; the output is published once, after
 every append succeeds. `--dry-run` validates all appends without creating output.
 Existing output files/symlinks are never overwritten. Merge remaps object IDs;
-it is not a privacy operation or a claim of general document-merging parity.
+it is not a privacy operation.
 
 `render-page` exports exactly one one-based page as an opaque RGBA8 PNG. Scale
 is finite positive pixels per PDF point (default 1); CropBox and page rotation
