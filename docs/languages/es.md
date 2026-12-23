@@ -13,10 +13,10 @@ Haz clic en un párrafo y escribe. Las líneas se ajustan y se alinean como ante
 | | |
 | --- | --- |
 | **Editar texto** | Cambiar, dar formato, mover o borrar párrafos, títulos y celdas de tablas. Reemplazar una palabra en todo el documento. |
-| **Añadir** | Texto, dibujos, imágenes, una firma dibujada o escrita, números de página, encabezados y pies de página, marcas de agua. |
+| **Añadir** | Texto, dibujos, imágenes, una firma dibujada o escrita, números arriba o abajo de las páginas, marcas de agua. |
 | **Comentar** | Resaltar, subrayar o tachar palabras, poner notas y ver todos los comentarios en una lista. |
 | **Ordenar páginas** | Arrastrar, girar, duplicar, borrar, extraer, recortar, insertar páginas de otro PDF, unir y dividir. Los marcadores, enlaces y campos de formulario siguen a sus páginas. |
-| **Rellenar formularios** | Casillas, campos de texto y listas. El formulario terminado se puede acoplar a la página. |
+| **Rellenar formularios** | Hacer clic en un campo de la página y escribir: textos, casillas y listas. El formulario terminado se puede acoplar a la página. |
 | **Censurar** | Cubrir para siempre nombres, direcciones de correo o zonas. No queda nada debajo de los recuadros y la copia terminada se comprueba. |
 | **Proteger** | Guardar una copia con contraseña (AES-256), o sin ella si la conoces. Quitar datos ocultos. |
 | **Leer escaneos** | Hacer que se pueda buscar en páginas escaneadas con [Tesseract](https://github.com/tesseract-ocr/tesseract), en tu propio ordenador. |

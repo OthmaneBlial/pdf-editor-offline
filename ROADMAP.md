@@ -1,18 +1,21 @@
 # Roadmap
 
-PDF Editor Offline is becoming a native Rust workstation for private PDF work. The current preview already opens, renders, searches, organizes pages, edits document properties, imports supported images, and saves verified copies. [Native status](docs/RUST_STATUS.md) records the tested scope.
+The [migration matrix](docs/MIGRATION_MATRIX.md) lists what works and what is open, and
+[known limitations](docs/KNOWN_LIMITATIONS.md) says what to expect today.
 
-## Next milestones
+## Next
 
-1. **Keep work safe:** integrate the recovery journal into the desktop and isolate CLI processing; extend interruption, failure, and restoration evidence beyond the tested desktop child boundary.
-2. **Finish the organizer:** desktop merge, extraction, splitting, duplication, and destination-preserving page operations.
-3. **Edit with precision:** persisted annotations, text/image overlays, selection, accessibility, and guarded existing-content changes.
-4. **Fill, sign, and protect:** AcroForms, explicit visual signatures, certificate verification/signing, and supported encrypted workflows.
-5. **Redact and verify:** remove sensitive content and hidden data, then independently check exported copies. Ordinary metadata edits and note removal are not sanitization.
-6. **Read and convert:** local OCR, coordinate-aware search, wider image support, and quality-tested conversions.
-7. **Make installation easy:** verified native releases, an optional npm CLI installer, platform installers, provenance, and actual installed-app checks.
-8. **Measure and share:** broader fidelity fixtures, memory/latency benchmarks, real workflow demonstrations, and translated documentation.
+1. **Edit more kinds of text:** right-to-left and vertical text, and blocks that move down when
+   the text above them grows.
+2. **Mark up:** arrows, stamps and free text as PDF comments, and a library of your own
+   signatures.
+3. **Sign with a certificate:** create and verify digital signatures, with clear words about
+   what they prove.
+4. **Make files smaller:** compress pictures with a quality choice, and show the size before
+   and after.
+5. **Correct recognized text,** and offer text recognition without a separate program.
+6. **Convert more:** HTML, Office files and PDF/A, each checked with an independent program.
+7. **Easy installation:** signed packages for Windows and macOS.
+8. **Accessibility:** a complete review with screen readers.
 
-These are acceptance gates, not promised dates. [The migration matrix](docs/MIGRATION_MATRIX.md) retains the full feature inventory; a partial implementation does not close a parity gate.
-
-A successful release means a new user can install, complete a useful task, save a copy, and reopen it confidently. Stars and community growth follow useful releases; no star count is guaranteed.
+These are goals without dates. A partial feature stays marked as partial in the matrix.

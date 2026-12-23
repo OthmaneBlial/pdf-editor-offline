@@ -1,17 +1,19 @@
-# Native development captures
+# Pictures of the program
 
-These are actual native eframe windows from macOS, not mockups or legacy web
-screenshots. Only the repository's synthetic demonstration PDF was used.
+Real windows of the desktop program, without editing. Only documents of this repository are shown.
 
-- `rotation-save-2026-10-12.png`: rotated PDF after successful verified Save As.
-- `unsaved-guard-2026-10-12.png`: close prompt retaining unsaved edits.
-- `editorial-light-2026-10-12.png`: reading workspace with search and inspector.
-- `editorial-dark-2026-10-12.png`: the native dark theme.
-- `thumbnails-light-2026-10-12.png`: page thumbnails beside the reading canvas.
-- `organizer-crop-2026-10-12.png`: page organizer and crop controls.
-- `properties-cjk-2026-10-12.png`: document properties with Chinese, Japanese and Korean text.
+## 23 December 2026, Linux, version 4.0.0-preview.4 and later source
 
-Captures record the build used on 12 October 2026. They do not demonstrate later
-session-recovery or child-process isolation changes.
+- `2026-12-23-main.png`, `2026-12-23-dark.png`: reading, in the light and the dark theme
+- `2026-12-23-edit-text.png`: a paragraph being edited
+- `2026-12-23-highlight-words.png`: selected and highlighted words
+- `2026-12-23-arrange-pages.png`: the overview of the pages
+- `2026-12-23-form.png`: a form being filled in on the page
+- `2026-12-23-redact.png`, `2026-12-23-redacted-copy.png`: names covered, and the finished copy
+- `2026-12-23-read-scans.png`: a scanned letter after its text was read
+- `2026-12-23-bookmarks-watermark.png`, `2026-12-23-export.png`: bookmarks with a watermark, and exports
 
-See [scope and independent validation](../../../NATIVE_DESKTOP_EVIDENCE.md).
+## October 2026, macOS
+
+The pictures dated 2026-10 show earlier versions and an earlier design. Older reports refer to
+them. See [scope and independent validation](../../../NATIVE_DESKTOP_EVIDENCE.md).

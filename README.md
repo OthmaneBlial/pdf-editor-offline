@@ -20,10 +20,10 @@ document. The original file stays as it is: you always save a new copy.
 | | |
 | --- | --- |
 | **Edit text** | Change, restyle, move or delete paragraphs, titles and table cells. Replace a word in the whole document. |
-| **Add** | Text, drawings, pictures, signatures you draw or type, page numbers, headers and footers, watermarks. |
+| **Add** | Text, drawings, pictures, signatures you draw or type, page numbers in the header or footer, watermarks. |
 | **Comment** | Highlight, underline or strike out words, place notes, and see every comment in one list. |
 | **Arrange pages** | Drag, rotate, duplicate, delete, extract, crop, insert pages of another PDF, merge and split. Bookmarks, links and form fields follow their pages. |
-| **Fill in forms** | Check boxes, text fields and lists. Flatten the finished form. |
+| **Fill in forms** | Click a field on the page and type: text, check boxes and lists. Flatten the finished form. |
 | **Redact** | Cover names, email addresses or areas for good. Nothing stays under the boxes, and the finished copy is checked. |
 | **Protect** | Save a copy with a password (AES-256), or one without if you know the password. Remove hidden data. |
 | **Read scans** | Make scanned pages searchable with [Tesseract](https://github.com/tesseract-ocr/tesseract) on your own computer. |

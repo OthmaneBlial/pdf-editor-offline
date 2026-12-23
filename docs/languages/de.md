@@ -13,10 +13,10 @@ Klicke auf einen Absatz und schreibe. Die Zeilen brechen um und richten sich aus
 | | |
 | --- | --- |
 | **Text bearbeiten** | Absätze, Titel und Tabellenzellen ändern, gestalten, verschieben oder löschen. Ein Wort im ganzen Dokument ersetzen. |
-| **Hinzufügen** | Text, Zeichnungen, Bilder, gezeichnete oder getippte Unterschriften, Seitenzahlen, Kopf- und Fußzeilen, Wasserzeichen. |
+| **Hinzufügen** | Text, Zeichnungen, Bilder, gezeichnete oder getippte Unterschriften, Seitenzahlen oben oder unten, Wasserzeichen. |
 | **Kommentieren** | Wörter hervorheben, unterstreichen oder durchstreichen, Notizen setzen und alle Kommentare in einer Liste sehen. |
 | **Seiten ordnen** | Ziehen, drehen, verdoppeln, löschen, herauslösen, zuschneiden, Seiten eines anderen PDFs einfügen, zusammenfügen und teilen. Lesezeichen, Links und Formularfelder wandern mit ihren Seiten. |
-| **Formulare ausfüllen** | Kästchen, Textfelder und Listen. Das fertige Formular lässt sich fest in die Seite übernehmen. |
+| **Formulare ausfüllen** | Ein Feld auf der Seite anklicken und schreiben: Texte, Kästchen und Listen. Das fertige Formular lässt sich fest in die Seite übernehmen. |
 | **Schwärzen** | Namen, E-Mail-Adressen oder Flächen endgültig abdecken. Unter den Balken bleibt nichts zurück, und die fertige Kopie wird geprüft. |
 | **Schützen** | Eine Kopie mit Passwort speichern (AES-256), oder ohne, wenn du das Passwort kennst. Verborgene Daten entfernen. |
 | **Scans lesen** | Gescannte Seiten mit [Tesseract](https://github.com/tesseract-ocr/tesseract) auf dem eigenen Computer durchsuchbar machen. |
