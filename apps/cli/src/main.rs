@@ -518,7 +518,7 @@ enum Command {
         #[arg(long)]
         dry_run: bool,
     },
-    /// Extract encoded text; scanned documents require OCR (not yet migrated).
+    /// Extract encoded text; scans need the ocr command first.
     ExtractText {
         input: PathBuf,
         #[arg(long)]
@@ -573,7 +573,7 @@ enum Command {
         #[arg(long)]
         dry_run: bool,
     },
-    /// Beta: merge simple PDFs in caller order, requiring matching inert metadata.
+    /// Join PDFs in the given order, with their links, bookmarks, fields and layers.
     Merge {
         #[arg(required = true, num_args = 2..)]
         inputs: Vec<PathBuf>,

@@ -1,99 +1,107 @@
 # PDF Editor Offline
 
-**Neu im Quellcode:** PNG/JPEG auf einer vorhandenen Seite einfügen, verschieben, skalieren und in Vierteldrehungen drehen, mit Rückgängig/Wiederholen. [Bildanleitung](../IMAGE_OVERLAYS_RUST.md) (Englisch). In der veröffentlichten CLI `4.0.0-preview.3` noch nicht enthalten; vorhandene Bilder lassen sich noch nicht ersetzen.
-
-**Verfolge die Entwicklung:** [neueste Änderungen](https://github.com/OthmaneBlial/pdf-editor-offline/commits/main/) · [native Tests](https://github.com/OthmaneBlial/pdf-editor-offline/actions/workflows/rust.yml) · [Roadmap](../../ROADMAP.md). Probiere einen Ablauf aus und trage mit einer Beispieldatei ohne private Daten bei. Wenn das Werkzeug hilfreich ist, [gib dem Projekt einen Stern](https://github.com/OthmaneBlial/pdf-editor-offline).
-
-**Neu im Quellcode:** neuen Text mit Ziehen und Größenänderungsgriffen platzieren, PDFs in neue Tabs aufteilen und geschützte Dokumente über einen Passwortdialog öffnen. Verschlüsselte Dateien bleiben schreibgeschützt; entschlüsselte Inhalte und Passwörter werden nicht in der Wiederherstellung gespeichert. Die veröffentlichte CLI bleibt `4.0.0-preview.3`.
-
-[Encrypted viewing](../ENCRYPTED_VIEWING_RUST.md) · [Canvas text placement](../TEXT_OVERLAYS_RUST.md) · [Split workflow](../../apps/desktop/README.md)
-
-**Ein Offline-PDF-Editor in Rust. Deine Dateien bleiben auf deinem Rechner.**
+**Ein kostenloser PDF-Editor für deinen Computer. Er funktioniert ohne Konto und schickt deine Dateien nirgendwohin.**
 
 [English](../../README.md) · [Français](fr.md) · [العربية](ar.md) · [Español](es.md) · [Português](pt-BR.md) · [Deutsch](de.md) · [简体中文](zh-CN.md) · [日本語](ja.md) · [한국어](ko.md)
 
-[![Native Rust CI](https://github.com/OthmaneBlial/pdf-editor-offline/actions/workflows/rust.yml/badge.svg)](https://github.com/OthmaneBlial/pdf-editor-offline/actions/workflows/rust.yml) · [MIT](../../LICENSE)
+![Ein Klick auf einen Absatz in einem PDF, dann wird ein neuer Satz getippt. Die Zeilen brechen um und bleiben im Blocksatz](../assets/edit-text-2026-12-23.gif)
 
-**Im aktuellen Quellcode:** Füge kompatible PDFs zu einer neuen Kopie zusammen, ergänze Unicode-Text auf einer Seite und bearbeite einfache Notizen mit Rückgängig/Wiederholen. Baue die App aus dem Quellcode, um dies zu testen; die veröffentlichte CLI bleibt bei `4.0.0-preview.3`. [Textbeispiele](../TEXT_OVERLAYS_RUST.md) · [Notizen](../NOTES_RUST.md) (englische Anleitungen). Neuer Text und gewöhnliches Entfernen von Notizen löschen keine vertraulichen Daten sicher.
+Klicke auf einen Absatz und schreibe. Die Zeilen brechen um und richten sich aus wie zuvor, in der Schrift des Dokuments. Die Originaldatei bleibt, wie sie ist: Du speicherst immer eine neue Kopie.
 
-Öffne ein PDF, finde die gewünschte Seite, ordne das Dokument und speichere eine neue Kopie. PDF Editor Offline ist eine kostenlose, quelloffene Desktop-App mit Kommandozeilenwerkzeug. Kein Konto, Abo oder Hochladen von Dokumenten ist erforderlich.
+## Was er kann
 
-Dies ist die native Rust-Vorschau. Baue die Desktop-App aus dem Quellcode, um sie zu testen. Zielplattformen sind macOS, Windows und Linux; die tatsächliche Desktop-Bedienung wurde vor allem unter macOS geprüft. Desktop-Installationspakete und vollständige PDF-Bearbeitung sind noch in Arbeit. Die [native CLI-Vorschau 4.0.0-preview.3](https://github.com/OthmaneBlial/pdf-editor-offline/releases/tag/v4.0.0-preview.3) ist verfügbar; das [Archiv der Desktop-Versionen](https://github.com/OthmaneBlial/pdf-editor-offline/releases) enthält frühere Builds.
-
-![Echtes natives App-Fenster unter macOS mit lokaler Suche, PDF-Seite und Dokumenteigenschaften](../assets/screenshots/native/editorial-light-2026-10-12.png)
-
-## Was bereits funktioniert
-
-| Aufgabe | Verfügbar |
+| | |
 | --- | --- |
-| Lesen und suchen | Tabs, Zoom, sichtbare Seitenminiaturen, Textansicht, wörtliche Suche und helle/dunkle Darstellung; Informationen, Textextraktion und begrenzter Vergleich per CLI. |
-| Seiten ordnen | Verschieben, Reihenfolge umkehren, drehen, leere Seiten einfügen, zuschneiden und rückgängig/wiederholen in der App; geprüftes Extrahieren/Löschen und Zusammenführen einfacher Kataloge per CLI. |
-| Eigenschaften | Sechs Standardfelder mit Unicode lesen und bearbeiten: Title, Author, Subject, Keywords, Creator und Producer. |
-| Bilder und Kommentare | PDF-Seiten aus unterstützten PNG/JPEG-Dateien; eine Seite als PNG exportieren und einfache Text-Notizen per CLI hinzufügen/auflisten/eingeschränkt bearbeiten/entfernen. |
-| Prüfen und speichern | Aktions-, Anhang-, Formular- und Ebenenmerkmale per CLI nur lesend erfassen; Streams verlustfrei komprimieren und geprüfte neue Kopien ohne Überschreiben speichern. |
+| **Text bearbeiten** | Absätze, Titel und Tabellenzellen ändern, gestalten, verschieben oder löschen. Ein Wort im ganzen Dokument ersetzen. |
+| **Hinzufügen** | Text, Zeichnungen, Bilder, gezeichnete oder getippte Unterschriften, Seitenzahlen, Kopf- und Fußzeilen, Wasserzeichen. |
+| **Kommentieren** | Wörter hervorheben, unterstreichen oder durchstreichen, Notizen setzen und alle Kommentare in einer Liste sehen. |
+| **Seiten ordnen** | Ziehen, drehen, verdoppeln, löschen, herauslösen, zuschneiden, Seiten eines anderen PDFs einfügen, zusammenfügen und teilen. Lesezeichen, Links und Formularfelder wandern mit ihren Seiten. |
+| **Formulare ausfüllen** | Kästchen, Textfelder und Listen. Das fertige Formular lässt sich fest in die Seite übernehmen. |
+| **Schwärzen** | Namen, E-Mail-Adressen oder Flächen endgültig abdecken. Unter den Balken bleibt nichts zurück, und die fertige Kopie wird geprüft. |
+| **Schützen** | Eine Kopie mit Passwort speichern (AES-256), oder ohne, wenn du das Passwort kennst. Verborgene Daten entfernen. |
+| **Scans lesen** | Gescannte Seiten mit [Tesseract](https://github.com/tesseract-ocr/tesseract) auf dem eigenen Computer durchsuchbar machen. |
+| **Exportieren** | Seiten als PNG oder JPEG, Bilder aus der Datei, Text als Markdown oder einfacher Text. Ein PDF aus Bildern erstellen. |
+| **Sich zurechtfinden** | Suche, Lesezeichen, Links, fortlaufende Seiten, Tabs, Befehlssuche mit <kbd>Strg</kbd>+<kbd>K</kbd>, helles und dunkles Design. |
 
-Zusammenführen, Seitenauswahl, Notizen und Bildkonvertierung haben klare Grenzen. Nicht unterstützte Strukturen werden abgewiesen; siehe [CLI-Anleitung](../../apps/cli/README.md). Komprimierung garantiert keine kleinere Datei. Zuschneiden versteckt Inhalte; beim Entfernen von Metadaten oder Notizen können alte Werte erhalten bleiben. Das ist kein sicheres Löschen. OCR, erweiterte Textfelder (Kammfelder oder Rich Text), digitale Signaturen, freie Textbearbeitung und allgemeine Dokumentkonvertierung fehlen noch. Nicht unterstützte Inhalte können beim Rendern fehlen. Prüfe exportierte Dokumente. Signierte und erfolgreich entschlüsselte Dateien sind nur lesbar.
+Jede Änderung lässt sich rückgängig machen. Beschädigte Dateien werden wenn möglich im Speicher repariert, und nach einem Absturz lässt sich ungespeicherte Arbeit wiederherstellen.
 
-Der aktuelle Quellcode erkennt AcroForm-Felder und füllt unterstützte Kontrollkästchen und Optionsfelder mit vorhandenen Darstellungen. [Beispiele und Grenzen](../FORMS_RUST.md). Die veröffentlichte npm-CLI `4.0.0-preview.3` unterstützt das Ausfüllen dieser Schaltflächenfelder.
+<table>
+<tr>
+<td width="50%"><img src="../assets/screenshots/native/2026-12-23-redact.png" alt="Jede Stelle abdecken, an der ein Name steht"><br>Jede Stelle abdecken, an der ein Name steht</td>
+<td width="50%"><img src="../assets/screenshots/native/2026-12-23-arrange-pages.png" alt="Seiten in einer Übersicht ordnen"><br>Seiten in einer Übersicht ordnen</td>
+</tr>
+<tr>
+<td width="50%"><img src="../assets/screenshots/native/2026-12-23-read-scans.png" alt="Den Text eines Scans durchsuchen und kopieren"><br>Den Text eines Scans durchsuchen und kopieren</td>
+<td width="50%"><img src="../assets/screenshots/native/2026-12-23-dark.png" alt="Das dunkle Design"><br>Das dunkle Design</td>
+</tr>
+</table>
 
-Nur im aktuellen Quellcode können unterstützte ein- und mehrzeilige Textfelder mit Unicode und einer ausdrücklich gewählten TrueType- oder CID-CFF1-Schrift ausgefüllt werden, die den gesamten Wert abdeckt. Mehrzeilige Felder behalten Zeilenumbrüche bei und umbrechen Text entsprechend der Feldbreite. Die Anpassung hat feste Grenzen: Überlauf, fehlende Glyphen und nicht unterstützte Layouts werden ohne Abschneiden des Textes abgewiesen.
+Die Bilder zeigen das echte Programm unter Linux mit den [Beispieldokumenten](../../examples/sample_pdfs) aus diesem Repository. Die Oberfläche des Programms ist auf Englisch.
 
-Im aktuellen Quellcode werden unterstützte Dropdowns und Listen einschließlich Mehrfachauswahl über bei null beginnende Optionsindizes mit einer ausdrücklich gewählten Schrift ausgefüllt. Text- und Auswahlfelder sind nicht in der veröffentlichten CLI `4.0.0-preview.3` enthalten; frei beschreibbare Dropdowns und nicht unterstützte Layouts werden abgewiesen.
+## Installieren
 
-Die Oberfläche ist derzeit auf Englisch. Diese Übersetzungen bedeuten keine lokalisierte GUI oder vollständige Unterstützung für Rechts-nach-links-Layouts. Lokale Schriften enthalten getestete chinesische, japanische und koreanische Zeichen, decken aber nicht jede Schrift ab.
+**Desktop-Programm.** Es gibt noch keinen Download. Du kannst es mit einem Befehl [selbst bauen](#build) oder ein [Paket erstellen](../../packaging/README.md): `.deb` oder AppImage für Linux, `.msi` oder `.zip` für Windows, `.dmg` für macOS.
 
-## Native CLI installieren (optional)
-
-Die npm-Installation und ihr Launcher benötigen Node.js 22+. Die eigenständige CLI-Binärdatei braucht kein Node.js. Die Desktop-App wird weiterhin aus dem Rust-Quellcode gebaut.
+**Befehlszeile.** Version 4.0.0-preview.4 ist für macOS, Windows und Linux veröffentlicht:
 
 ```sh
 npm install --global pdf-editor-offline
-pdf-editor-offline --help
 ```
 
-### Mit deiner PDF ausprobieren
+Die Installation braucht Node.js 22 oder neuer. Du kannst auch [nur das Programm herunterladen](https://github.com/OthmaneBlial/pdf-editor-offline/releases/tag/v4.0.0-preview.4) und es ohne Node.js verwenden. Diese Version ist älter als der Quelltext hier. Das [Änderungsprotokoll](../../CHANGELOG.md) nennt die Neuerungen.
 
-Ersetze `input.pdf` durch eine lokale Datei. Der erste Befehl liest die Informationen; der zweite prüft die Drehung ohne zu schreiben; der dritte erstellt eine neue Kopie. Wähle einen noch nicht vorhandenen Ausgabenamen.
+## Die Befehlszeile benutzen
+
+Diese Befehle funktionieren mit dem Quelltext aus diesem Repository:
 
 ```sh
-pdf-editor-offline info input.pdf --json
-pdf-editor-offline rotate input.pdf --pages 1 --degrees 90 -o rotated.pdf --dry-run --json
-pdf-editor-offline rotate input.pdf --pages 1 --degrees 90 -o rotated.pdf --json
+pdf-editor-offline replace-text report.pdf --find 2025 --replace 2026 -o updated.pdf
+pdf-editor-offline merge cover.pdf report.pdf -o complete.pdf
+pdf-editor-offline redact-areas letter.pdf --find "Alex Morgan" --emails -o public.pdf
+pdf-editor-offline ocr scan.pdf --languages eng+fra -o searchable.pdf
+pdf-editor-offline export-pages report.pdf --format jpeg --output-dir pictures
 ```
+
+Jeder Befehl schreibt eine neue Datei und ersetzt nie eine vorhandene. Mit `--dry-run` wird nur geprüft und nichts geschrieben. [Alle Befehle](../../apps/cli/README.md) (auf Englisch)
+
+## Grenzen
+
+Dies ist eine Vorschauversion. Speichere Kopien und sieh sie dir an, bevor du dich auf sie verlässt.
+
+- Text, der von rechts nach links oder senkrecht läuft, lässt sich nicht bearbeiten. Text in Scans lässt sich lesen, aber nicht bearbeiten.
+- Wird ein Absatz länger, rückt der Text darunter nicht nach.
+- Unterschriften sind Zeichnungen. Sie sind keine Zertifikate und beweisen nicht, wer unterschrieben hat.
+- Signierte Dokumente lassen sich nur lesen.
+- Geschwärzte Seiten werden zu Bildern: Ihr Text lässt sich durchsuchen, aber nicht mehr bearbeiten.
+- Die Pakete tragen keine Entwicklersignatur. Windows und macOS warnen deshalb beim ersten Start.
+
+[Alle bekannten Grenzen](../KNOWN_LIMITATIONS.md) (auf Englisch)
+
+<a id="build"></a>
 
 ## Bauen und starten
 
-Installiere Rust 1.95+ und die nativen Bibliotheken deiner Plattform. Der erste Download der Abhängigkeiten braucht eine Verbindung. Für Linux stehen die Systempakete in der [nativen CI](../../.github/workflows/rust.yml).
+Du brauchst Rust 1.95 oder neuer. Installiere unter Linux zuerst die [Systembibliotheken](../../.github/workflows/rust.yml), die in der Build-Datei stehen.
 
 ```sh
 git clone https://github.com/OthmaneBlial/pdf-editor-offline.git
 cd pdf-editor-offline
-cargo build --release --locked -p pdf-editor-offline-native -p pdf-editor-offline-cli
-./target/release/pdf-editor-offline-native
+cargo run --release --locked -p pdf-editor-offline-native
 ```
 
-```sh
-./target/release/pdf-editor-offline info examples/sample_pdfs/demo-basic.pdf --json
-./target/release/pdf-editor-offline rotate examples/sample_pdfs/demo-basic.pdf --pages 1 --degrees 90 -o rotated.pdf --dry-run --json
-./target/release/pdf-editor-offline rotate examples/sample_pdfs/demo-basic.pdf --pages 1 --degrees 90 -o rotated.pdf --json
-./target/release/pdf-editor-offline capabilities --json
-```
+`cargo build --release --locked -p pdf-editor-offline-cli` baut das Programm für die Befehlszeile.
 
-Unter Windows starte `target\release\pdf-editor-offline-native.exe`. Seiten werden ab 1 gezählt. `--dry-run` prüft ohne zu schreiben. Wähle einen neuen Ausgabepfad: bestehende Dateien und symbolische Links werden nie überschrieben.
+## Datenschutz und Sicherheit
 
-## Lokal und nachvollziehbar
+- Dokumente werden auf deinem Computer geöffnet, geändert und gespeichert, ohne Hochladen, Konto oder Nutzungsstatistik. [Datenschutz](../PRIVACY.md)
+- Jeder Schritt läuft in einem eigenen Prozess mit Grenzen für Zeit und Speicher. [Bedrohungsmodell](../THREAT_MODEL.md)
+- Wiederherstellungskopien bleiben in einem privaten Ordner auf deiner Festplatte, bis du sie löschst. [Wiederherstellung](../DESKTOP_RECOVERY.md)
 
-PDF-Operationen laufen auf deinem Rechner, ohne entfernten Rendering- oder Konvertierungsdienst. Das beweist weder die Sicherheit jedes PDFs noch das Entfernen aller versteckten Informationen. Der [CLI-Nachweis](../RUST_BENCHMARKS.md) enthält 44 Operationsprüfungen mit qpdf/Poppler, Prozesszeiten und Hashes, einschließlich eines synthetischen PDFs mit 1.000 Seiten. Daraus folgen keine allgemeine Dokumenttreue, Desktop-Reaktionszeit oder universelle Beschleunigung.
+Gespeicherte Dateien werden zusätzlich mit qpdf und Poppler geprüft, zwei unabhängigen PDF-Programmen. [Stand und Nachweise](../RUST_STATUS.md)
 
-Hilfreich sind reproduzierbare Fehler mit synthetischen PDFs, Rendering-Vergleiche, Barrierefreiheitstests, Übersetzungskorrekturen und kleine Rust-Änderungen. Teile keine privaten Dokumente in öffentlichen Berichten.
+## Mithelfen
 
-```sh
-cargo test --workspace --locked
-cargo clippy --workspace --all-targets --locked -- -D warnings
-```
+Eine Datei funktioniert nicht? [Melde es](https://github.com/OthmaneBlial/pdf-editor-offline/issues/new/choose) mit einem kleinen erfundenen Dokument, nie mit einem privaten.
+Auch Korrekturen an den Übersetzungen und kleine Änderungen sind willkommen: siehe [Mitwirken](../../.github/CONTRIBUTING.md) und den [Fahrplan](../../ROADMAP.md).
 
-[Status](../RUST_STATUS.md) · [Desktop](../../apps/desktop/README.md) · [CLI](../../apps/cli/README.md) · [Security](../SECURITY_INSPECTION_RUST.md) · [Screenshots](../assets/screenshots/native/)
-
-Wenn dir ein lokaler PDF-Editor wichtig ist, gib dem Repository einen Stern, damit andere ihn leichter finden.
-
-MIT-Lizenz; Schriften und Abhängigkeiten behalten ihre eigenen Hinweise.
+[MIT-Lizenz](../../LICENSE). Enthaltene Schriften und Bibliotheken behalten ihre eigenen Hinweise.

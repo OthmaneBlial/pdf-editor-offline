@@ -1,99 +1,107 @@
 # PDF Editor Offline
 
-**源码新增：** 在现有页面插入 PNG/JPEG，移动、调整大小并按 90 度旋转，支持撤销与重做。[图片指南](../IMAGE_OVERLAYS_RUST.md)（英文）。已发布的 CLI `4.0.0-preview.3` 不包含此功能；替换现有图片仍待实现。
-
-**关注项目进展：** [最新提交](https://github.com/OthmaneBlial/pdf-editor-offline/commits/main/) · [原生测试](https://github.com/OthmaneBlial/pdf-editor-offline/actions/workflows/rust.yml) · [路线图](../../ROADMAP.md)。试用一个工作流程，并使用不含私人数据的示例 PDF 参与改进。如果工具对你有用，欢迎[为项目点星](https://github.com/OthmaneBlial/pdf-editor-offline)。
-
-**源码新功能：**通过拖动和调整大小手柄放置新增文字，将 PDF 拆分到新标签页，并使用密码对话框打开受保护的文档。加密文件保持只读；恢复记录不会保存解密内容或密码。已发布的 CLI 仍为 `4.0.0-preview.3`。
-
-[Encrypted viewing](../ENCRYPTED_VIEWING_RUST.md) · [Canvas text placement](../TEXT_OVERLAYS_RUST.md) · [Split workflow](../../apps/desktop/README.md)
-
-**用 Rust 编写的离线 PDF 编辑器。文件始终留在你的电脑上。**
+**一款在本机运行的免费 PDF 编辑器。无需账号，也绝不会把你的文件发送到任何地方。**
 
 [English](../../README.md) · [Français](fr.md) · [العربية](ar.md) · [Español](es.md) · [Português](pt-BR.md) · [Deutsch](de.md) · [简体中文](zh-CN.md) · [日本語](ja.md) · [한국어](ko.md)
 
-[![Native Rust CI](https://github.com/OthmaneBlial/pdf-editor-offline/actions/workflows/rust.yml/badge.svg)](https://github.com/OthmaneBlial/pdf-editor-offline/actions/workflows/rust.yml) · [MIT](../../LICENSE)
+![点击 PDF 中的一个段落并输入新的句子，文字自动换行并保持两端对齐](../assets/edit-text-2026-12-23.gif)
 
-**当前源码的新功能：** 将兼容的 PDF 合并为新副本，在页面上添加 Unicode 文本，并管理基本便笺，支持撤销和重做。体验这些功能需要从源码构建；已发布的 CLI 仍为 `4.0.0-preview.3`。[文本示例](../TEXT_OVERLAYS_RUST.md) · [便笺说明](../NOTES_RUST.md)（英文指南）。添加文本或普通删除便笺并不等于安全擦除敏感数据。
+点击一个段落，直接输入。文字会像原来一样换行和对齐，并沿用文档本身的字体。原始文件不会改变：保存时总是生成新的副本。
 
-打开 PDF，找到需要的页面，调整文档，然后保存一份新副本。PDF Editor Offline 提供免费、开源的桌面应用和命令行工具，无需账号、订阅或上传文档。
+## 功能
 
-目前是原生 Rust 预览版。请从源码构建桌面应用以体验当前版本。目标平台为 macOS、Windows 和 Linux；实际桌面交互验证主要在 macOS 上进行。桌面安装包和完整 PDF 编辑功能仍在开发。[原生 CLI 预发布版 4.0.0-preview.3](https://github.com/OthmaneBlial/pdf-editor-offline/releases/tag/v4.0.0-preview.3)现已提供；[历史桌面发行版本](https://github.com/OthmaneBlial/pdf-editor-offline/releases)属于早期构建。
-
-![macOS 上真实的原生应用窗口，显示本地搜索、PDF 页面和文档属性](../assets/screenshots/native/editorial-light-2026-10-12.png)
-
-## 当前可用功能
-
-| 任务 | 可用功能 |
+| | |
 | --- | --- |
-| 阅读与搜索 | 桌面提供标签页、缩放、可见页面缩略图、文本视图、字面搜索和明暗主题；CLI 提供信息查询、文本提取和有限的文本/几何比较。 |
-| 页面整理 | 桌面支持移动、反转、旋转、插入空白页、裁剪以及撤销/重做；CLI 支持受限制的页面提取/删除和简单目录结构的合并。 |
-| 文档属性 | 读取和编辑六个标准字段，支持 Unicode：Title、Author、Subject、Keywords、Creator、Producer。 |
-| 图像与注释 | 将支持的 PNG/JPEG 转为 PDF 页面；CLI 可导出单页 PNG，并添加、列出、有限编辑和删除 Text 便笺。 |
-| 检查与保存 | CLI 只读检查动作、附件、表单和图层标记，进行无损流压缩；保存经验证的新副本，不覆盖已有文件。 |
+| **编辑文字** | 修改、设置格式、移动或删除段落、标题和表格单元格。在整个文档中替换某个词。 |
+| **添加内容** | 文字、绘图、图片、手绘或键入的签名、页码、页眉页脚、水印。 |
+| **批注** | 给文字加高亮、下划线或删除线，添加便笺，并在一个列表中查看所有批注。 |
+| **整理页面** | 拖动、旋转、复制、删除、提取、裁剪，插入其他 PDF 的页面，合并与拆分。书签、链接和表单域会跟随所在页面。 |
+| **填写表单** | 复选框、文本域和列表。填好的表单可以固定为页面内容。 |
+| **涂黑遮盖** | 永久遮盖姓名、电子邮件地址或指定区域。黑框下面不会留下任何内容，完成的副本会再次检查。 |
+| **保护** | 保存带密码的副本（AES-256）；如果你知道密码，也可以保存不带密码的副本。清除隐藏数据。 |
+| **识别扫描件** | 在自己的电脑上用 [Tesseract](https://github.com/tesseract-ocr/tesseract) 让扫描页面可以搜索。 |
+| **导出** | 把页面导出为 PNG 或 JPEG，导出文件中的图片，把文字导出为 Markdown 或纯文本。用图片制作 PDF。 |
+| **查找与浏览** | 搜索、书签、链接、连续页面、标签页，用 <kbd>Ctrl</kbd>+<kbd>K</kbd> 搜索命令，浅色和深色主题。 |
 
-合并、页面子集、便笺编辑和图像转换均有明确限制。不支持的结构会被拒绝，详见 [CLI 指南](../../apps/cli/README.md)。压缩不保证文件变小。裁剪只是隐藏内容；删除元数据或便笺可能留下旧值，不等于安全擦除。预览版尚不支持 OCR、高级文本字段（分格或富文本）填写、数字签名、任意页面文本编辑或通用文档转换。渲染器可能遗漏不支持的内容，请检查导出的文档。已签名及成功解密的输入仅可读取。
+每一步修改都可以撤销。损坏的文件会尽可能在内存中修复，程序崩溃后可以恢复未保存的工作。
 
-当前源代码可识别 AcroForm 字段，并填写受支持的复选框和单选按钮，保留原有外观流。[示例与限制](../FORMS_RUST.md)。已发布的 npm CLI `4.0.0-preview.3` 支持填写这些按钮字段。
+<table>
+<tr>
+<td width="50%"><img src="../assets/screenshots/native/2026-12-23-redact.png" alt="遮盖一个姓名出现的所有位置"><br>遮盖一个姓名出现的所有位置</td>
+<td width="50%"><img src="../assets/screenshots/native/2026-12-23-arrange-pages.png" alt="在总览中整理页面"><br>在总览中整理页面</td>
+</tr>
+<tr>
+<td width="50%"><img src="../assets/screenshots/native/2026-12-23-read-scans.png" alt="搜索和复制扫描件中的文字"><br>搜索和复制扫描件中的文字</td>
+<td width="50%"><img src="../assets/screenshots/native/2026-12-23-dark.png" alt="深色主题"><br>深色主题</td>
+</tr>
+</table>
 
-仅在当前源代码中，受支持的单行和多行文本字段可填写 Unicode 文本，须明确选择覆盖完整值的 TrueType 或 CID CFF1 字体。多行字段保留显式换行，并按字段宽度自动换行。排版适配有明确限制：溢出、缺失字形或不支持的布局会被拒绝，不会截断文本。
+以上图片是程序在 Linux 上的真实截图，使用的是本仓库的[示例文档](../../examples/sample_pdfs)。程序界面目前为英文。
 
-当前源码可使用从零开始的选项索引和用户明确选择的字体，填写受支持的下拉框、单选列表和多选列表。文本与选项字段填写尚未包含在已发布的 CLI `4.0.0-preview.3` 中；可自由输入的下拉框及不支持的布局会被拒绝。
+## 安装
 
-界面目前为英语。这些说明文档翻译不代表 GUI 已本地化，也不代表完整支持从右到左的布局。离线字体包含已测试的中文、日文和韩文字形，但不能覆盖所有文字系统。
+**桌面程序。** 目前还没有提供下载。你可以用一条命令[自行编译](#build)，或[制作安装包](../../packaging/README.md)：Linux 为 `.deb` 或 AppImage，Windows 为 `.msi` 或 `.zip`，macOS 为 `.dmg`。
 
-## 安装原生 CLI（可选）
-
-通过 npm 安装及使用其启动器需要 Node.js 22+。独立的 CLI 可执行文件不需要 Node.js。桌面应用仍需从 Rust 源码构建。
+**命令行。** 4.0.0-preview.4 版已发布，支持 macOS、Windows 和 Linux：
 
 ```sh
 npm install --global pdf-editor-offline
-pdf-editor-offline --help
 ```
 
-### 用自己的 PDF 试一试
+安装需要 Node.js 22 或更高版本。你也可以[单独下载程序](https://github.com/OthmaneBlial/pdf-editor-offline/releases/tag/v4.0.0-preview.4)，无需 Node.js 即可运行。 该版本比本仓库的源代码旧，新增内容见[更新日志](../../CHANGELOG.md)。
 
-将 `input.pdf` 替换为本地文件。第一条命令读取文档信息，第二条验证旋转操作但不写入，第三条创建新副本。请选择尚不存在的输出文件名。
+## 使用命令行
+
+以下命令适用于本仓库的源代码：
 
 ```sh
-pdf-editor-offline info input.pdf --json
-pdf-editor-offline rotate input.pdf --pages 1 --degrees 90 -o rotated.pdf --dry-run --json
-pdf-editor-offline rotate input.pdf --pages 1 --degrees 90 -o rotated.pdf --json
+pdf-editor-offline replace-text report.pdf --find 2025 --replace 2026 -o updated.pdf
+pdf-editor-offline merge cover.pdf report.pdf -o complete.pdf
+pdf-editor-offline redact-areas letter.pdf --find "Alex Morgan" --emails -o public.pdf
+pdf-editor-offline ocr scan.pdf --languages eng+fra -o searchable.pdf
+pdf-editor-offline export-pages report.pdf --format jpeg --output-dir pictures
 ```
 
-## 构建与运行
+每条命令都写入新文件，绝不覆盖已有文件。加上 `--dry-run` 只检查而不写入。[全部命令](../../apps/cli/README.md)（英文）
 
-安装 Rust 1.95+ 以及平台所需的原生构建库。首次下载依赖需要联网。Linux 系统包请参考[原生 CI 配置](../../.github/workflows/rust.yml)。
+## 限制
+
+这是预览版。请保存副本，并在使用前查看结果。
+
+- 无法编辑从右到左或竖排的文字。扫描件中的文字只能识别，不能编辑。
+- 段落变长时，下方的文字不会下移。
+- 签名只是图形，不是数字证书，不能证明签名者的身份。
+- 已签名的文档只能以只读方式打开。
+- 涂黑后的页面会变成图片：文字可以搜索，但不能再编辑。
+- 安装包没有开发者签名，因此首次启动时 Windows 和 macOS 会显示警告。
+
+[全部已知限制](../KNOWN_LIMITATIONS.md)（英文）
+
+<a id="build"></a>
+
+## 编译与运行
+
+需要 Rust 1.95 或更高版本。在 Linux 上，请先安装构建文件中列出的[系统库](../../.github/workflows/rust.yml)。
 
 ```sh
 git clone https://github.com/OthmaneBlial/pdf-editor-offline.git
 cd pdf-editor-offline
-cargo build --release --locked -p pdf-editor-offline-native -p pdf-editor-offline-cli
-./target/release/pdf-editor-offline-native
+cargo run --release --locked -p pdf-editor-offline-native
 ```
 
-```sh
-./target/release/pdf-editor-offline info examples/sample_pdfs/demo-basic.pdf --json
-./target/release/pdf-editor-offline rotate examples/sample_pdfs/demo-basic.pdf --pages 1 --degrees 90 -o rotated.pdf --dry-run --json
-./target/release/pdf-editor-offline rotate examples/sample_pdfs/demo-basic.pdf --pages 1 --degrees 90 -o rotated.pdf --json
-./target/release/pdf-editor-offline capabilities --json
-```
+`cargo build --release --locked -p pdf-editor-offline-cli` 用于编译命令行程序。
 
-Windows 使用 `target\release\pdf-editor-offline-native.exe`。页码从 1 开始。`--dry-run` 只验证，不写文件。请选择新的输出路径；已有文件和符号链接不会被覆盖。
+## 隐私与安全
 
-## 本地处理，可核对结果
+- 文档在你的电脑上打开、修改和保存，不上传、不需要账号，也不收集使用统计。[隐私](../PRIVACY.md)
+- 每个步骤都在独立进程中运行，并限制时间和内存。[威胁模型](../THREAT_MODEL.md)
+- 恢复副本保存在你磁盘上的私有文件夹中，直到你删除它们。[恢复](../DESKTOP_RECOVERY.md)
 
-PDF 操作在本机完成，不使用远程渲染或云转换服务。这并不能证明每份 PDF 都安全，也不能证明所有隐藏信息已被清除。[CLI 验证记录](../RUST_BENCHMARKS.md)包含 44 项操作检查、qpdf/Poppler 独立验证、实际进程耗时和哈希，其中包括一份生成的 1,000 页 PDF。这些结果不证明所有文档都能完整还原、桌面响应流畅或普遍提速。
+保存的文件还会用两个独立的 PDF 程序 qpdf 和 Poppler 检查。[状态与证据](../RUST_STATUS.md)
 
-欢迎提供可复现的合成 PDF 测试案例、渲染对比、无障碍测试、翻译修正和小型 Rust 改动。请勿在公开报告中附上私人文档。
+## 参与
 
-```sh
-cargo test --workspace --locked
-cargo clippy --workspace --all-targets --locked -- -D warnings
-```
+有文件无法正常使用？请附上一个虚构的小文档[提交问题](https://github.com/OthmaneBlial/pdf-editor-offline/issues/new/choose)，切勿上传私人文档。
+也欢迎修正翻译和提交小改动：参见[贡献指南](../../.github/CONTRIBUTING.md)和[路线图](../../ROADMAP.md)。
 
-[Status](../RUST_STATUS.md) · [Desktop](../../apps/desktop/README.md) · [CLI](../../apps/cli/README.md) · [Security](../SECURITY_INSPECTION_RUST.md) · [Screenshots](../assets/screenshots/native/)
-
-如果你需要在本地工作的 PDF 编辑器，欢迎给仓库点一颗星，帮助更多人找到它。
-
-采用 MIT 许可证；字体和依赖保留各自的许可声明。
+[MIT 许可证](../../LICENSE)。随附的字体和库保留各自的声明。
