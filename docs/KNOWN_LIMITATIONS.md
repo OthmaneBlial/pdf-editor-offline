@@ -7,7 +7,9 @@ image placement/replacement and visual drawings. Its combined validation belongs
 to [native status](RUST_STATUS.md); source support is not a published-release or
 manual platform verification claim.
 
-- Desktop installers are not published. Build the desktop from source; native
+- Desktop installers are not published yet. `packaging/package.py` makes them, see
+  [packaging](../packaging/README.md). They carry no developer signature, so Windows and
+  macOS warn before the first start. On macOS "Open with" does not pass the file. Native
   CLI downloads and the optional npm installer are available for five platforms.
 - Rendering may omit unsupported PDF content. Reopen exported copies in another
   reader; the tested fixtures do not establish all-document fidelity.

@@ -1,4 +1,6 @@
 #![forbid(unsafe_code)]
+// No console window beside the program.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod backdrop;
 mod brand;
@@ -28,8 +30,13 @@ fn main() -> eframe::Result {
         .filter(|argument| !argument.as_encoded_bytes().starts_with(b"-"))
         .map(std::path::PathBuf::from)
         .collect::<Vec<_>>();
+    let icon =
+        eframe::icon_data::from_png_bytes(include_bytes!("../../../packaging/icons/icon-256.png"))
+            .unwrap_or_default();
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
+            .with_icon(icon)
+            .with_app_id("io.github.othmaneblial.PdfEditorOffline")
             .with_title("PDF Editor Offline")
             .with_inner_size([1260.0, 860.0])
             .with_min_inner_size([640.0, 420.0]),

@@ -21,6 +21,9 @@ tempfile.workspace = true
 [target.'cfg(target_os = "macos")'.dependencies]
 winit = { version = "0.30.13", default-features = false, features = ["rwh_06"] }
 
+[target.'cfg(windows)'.build-dependencies]
+winresource = { version = "0.1", default-features = false }
+
 [dev-dependencies]
 lopdf = { version = "0.45.0", default-features = false }
 tempfile = "3.27"
