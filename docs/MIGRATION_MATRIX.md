@@ -30,7 +30,7 @@ the measurements in [benchmarks](RUST_BENCHMARKS.md).
 | Export | PNG and JPEG pages, pictures, Markdown and plain text | HTML, SVG, EPUB and Office files, PDF/A |
 | Compression | lossless streams; photos and scans stored again with a chosen quality and resolution | CMYK and black and white pictures |
 | CLI | every operation above, JSON reports, dry run, completions | batches over several files |
-| Packages | .deb and .AppImage, .msi and .zip, .dmg, each built and opened by one workflow | code signing; no result for macOS yet, since GitHub gave the trial runs no macOS machine |
+| Packages | .deb and .AppImage, .msi and .zip, .dmg, each built and opened by one workflow | code signing; the Intel package for macOS has not been built yet |
 
 ## Full acceptance inventory
 

@@ -31,8 +31,11 @@ Beyond the automated tests, a list of 935 PDF files found on one Linux computer 
 These files are not part of the repository. The forms among them are few, so forms from
 other programs can still show new problems.
 
-A trial of the CI on a fork passed on Linux (x86-64 and ARM) and Windows. The macOS jobs did
-not start because GitHub had no machine for them, so this source is not verified on macOS.
+A trial of the CI on a fork passed on Linux (x86-64 and ARM) and Windows, with the quality
+job and its Poppler and qpdf comparisons (44 of 44 baseline operations). On macOS with Apple
+silicon, the package was built, and the program ran from it for some seconds without
+stopping; nobody saw its window. The macOS test suite and the Intel package did not start,
+because GitHub had no machine for them.
 
 The sections below are the record of October. Where they call something open or refused,
 the list above and the [migration matrix](MIGRATION_MATRIX.md) are newer.

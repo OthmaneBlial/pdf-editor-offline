@@ -73,7 +73,7 @@ difference. Save copies and look at them before you rely on them.
 - [Recovery copies](DESKTOP_RECOVERY.md) are not encrypted and stay on the disk until you
   delete them. Overwritten or deleted copies are not securely erased.
 - Worker processes have time and memory limits. They are no sandbox for files or the network.
-- The new desktop was tried by hand on Linux. On Windows and macOS only the automatic tests
-  run.
+- The new desktop was tried by hand on Linux only. On Windows the automatic tests pass. On
+  macOS the program was only built and started; its tests have not run there yet.
 
 [Status and evidence](RUST_STATUS.md) · [Migration matrix](MIGRATION_MATRIX.md)
