@@ -2,7 +2,7 @@
 
 ## 23 December: editing on the page, forms, redaction, OCR and packages
 
-`cargo test --workspace --all-features` on commit `722df1a`: **885 passed, 0 failed, 68
+`cargo test --workspace --all-features` on commit `7876c4e`: **903 passed, 0 failed, 68
 ignored** on Linux. The ignored tests need pinned Poppler and qpdf programs, or a list of
 local PDF files. The first group runs in CI.
 
@@ -15,6 +15,7 @@ What was added since the October sections below:
 - merging, inserting and splitting that keep bookmarks, links, form fields and layers;
 - passwords, unprotected copies, watermark, exports, redaction by area and by words;
 - [forms](FORMS_RUST.md) filled in on the page, also when a field has no picture;
+- photos and scans stored again in fewer bytes, arrows, and drawn signatures kept for later;
 - text recognition in scans through an installed Tesseract;
 - packages for Linux, Windows and macOS.
 
@@ -24,6 +25,7 @@ Beyond the automated tests, a list of 935 PDF files found on one Linux computer 
 | --- | --- |
 | Extract, insert and duplicate pages | 929 of 931 opened files; the other two are signed and refused on purpose |
 | Phrases that Poppler finds and this search finds too | 92.7 % of 58,939; most others are right-to-left text or accents that Poppler splits |
+| Reduce the file size (quality 75, 150 dpi) | all but 6 files opened and saved: 2 are not PDFs, 2 are broken on purpose, 2 are signed; 18 files had pictures worth reducing, from 18.2 to 12.1 MB together; pages drawn by Poppler differ by less than 1 % on average |
 | Text fields filled in | 42 of 42, in 8 files with a form; most of these are this project's own examples |
 
 These files are not part of the repository. The forms among them are few, so forms from
