@@ -197,6 +197,7 @@ impl EditorApp {
             self.image_canvas(ui, id, revision, &info, rectangle);
             self.text_canvas(ui, page, &info, rectangle);
             self.areas_canvas(ui, page, &info, rectangle);
+            self.forms_canvas(ui, page, &info, rectangle);
         }
         ui.set_clip_rect(old_clip);
     }

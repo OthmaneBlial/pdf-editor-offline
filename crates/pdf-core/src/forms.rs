@@ -22,6 +22,7 @@ pub use image_redaction::{ImageRedactionReport, RemovedImageDraw};
 mod image_overlay;
 pub use image_overlay::ImageOverlay;
 mod flatten;
+mod fresh;
 pub use flatten::{Flatten, FlattenReport};
 mod numbering;
 mod overlay;
@@ -214,6 +215,8 @@ impl PdfDocument {
         }
         let fields = self.list_form_fields()?;
         let mut updates = Vec::new();
+        let mut drawings = Vec::new();
+        let mut budget = Budget::new();
         let mut names = BTreeSet::new();
         for change in changes {
             if !names.insert(change.name.as_str()) {
@@ -261,6 +264,13 @@ impl PdfDocument {
                 .to_vec();
             updates.push((field.object_id, b"V".to_vec(), value.clone()));
             for widget in &field.widgets {
+                let dictionary = self.document.get_dictionary(widget.object_id)?;
+                if button_appearance(&self.document, dictionary, &mut budget).is_err() {
+                    let radio = field.kind == FormFieldKind::RadioButton;
+                    let pictures = fresh::button(&self.document, dictionary, radio, &mut budget)?;
+                    let on = widget.on_state.clone().unwrap_or_else(|| b"Yes".to_vec());
+                    drawings.push((widget.object_id, on, pictures));
+                }
                 let on = selected.is_some_and(|selected| {
                     if field.kind == FormFieldKind::RadioButton && field.flags & UNISON == 0 {
                         widget.object_id == selected.object_id
@@ -282,13 +292,26 @@ impl PdfDocument {
                 .get_dictionary_mut(id)?
                 .set(key, Object::Name(value));
         }
+        for (widget, name, [off, on]) in drawings {
+            let off = candidate.document.add_object(off);
+            let on = candidate.document.add_object(on);
+            let mut normal = Dictionary::new();
+            normal.set("Off", off);
+            normal.set(name, on);
+            let pictures = lopdf::dictionary! { "N" => normal };
+            candidate
+                .document
+                .get_dictionary_mut(widget)?
+                .set("AP", pictures);
+        }
+        drop_other_form(&mut candidate.document)?;
         let candidate = Self::from_document(candidate.document, candidate.encrypted_input)?;
         // Revalidate every affected value/appearance relationship before commit.
         let after = candidate.list_form_fields()?;
         for change in changes {
             if !after
                 .iter()
-                .any(|field| field.name == change.name && field.writable_button)
+                .any(|field| field.name == change.name && consistent(field))
             {
                 return Err(Error::Verification(
                     "filled button relationship did not validate",
@@ -298,6 +321,28 @@ impl PdfDocument {
         *self = candidate;
         Ok(())
     }
+}
+
+fn consistent(field: &FormField) -> bool {
+    let radio = field.kind == FormFieldKind::RadioButton;
+    field.writable_button
+        && relationship(
+            &field.value,
+            &field.widgets,
+            radio,
+            field.flags & UNISON != 0,
+        )
+}
+
+/// XFA repeats the answers in a form of its own, which would now be out of date.
+fn drop_other_form(document: &mut Document) -> Result<()> {
+    let form = document.catalog()?.get(b"AcroForm")?.clone();
+    if let Object::Reference(id) = form {
+        document.get_dictionary_mut(id)?.remove(b"XFA");
+    } else if let Ok(form) = document.catalog_mut()?.get_mut(b"AcroForm") {
+        form.as_dict_mut()?.remove(b"XFA");
+    }
+    Ok(())
 }
 
 fn inherited<'a>(
@@ -462,55 +507,12 @@ fn appearance(document: &Document, object: &Object, budget: &mut Budget) -> Resu
     Ok(())
 }
 
-fn form_readonly(
-    pdf: &PdfDocument,
-    document: &Document,
-    form: &Dictionary,
-    catalog: &Dictionary,
-    budget: &mut Budget,
-) -> Result<Option<&'static str>> {
-    let document_scripts = catalog
-        .get(b"Names")
-        .ok()
-        .map(|names| {
-            budget
-                .resolve(document, names)
-                .and_then(|(_, names)| Ok(names.as_dict()?.has(b"JavaScript")))
-        })
-        .transpose()?
-        .unwrap_or(false);
-    let page_actions = pdf.pages.iter().any(|id| {
-        document
-            .objects
-            .get(id)
-            .and_then(|object| object.as_dict().ok())
-            .is_some_and(|page| page.has(b"AA"))
-    });
+/// Scripts of the form never run: calculated answers stay as they are.
+fn form_readonly(pdf: &PdfDocument) -> Result<Option<&'static str>> {
     let readonly = if pdf.encrypted_input {
         Some("Encrypted input is read-only")
     } else if pdf.info()?.signature_fields > 0 {
         Some("Signature-bearing input is read-only")
-    } else if form.has(b"XFA") {
-        Some("XFA requires a separate filling implementation")
-    } else if form.has(b"CO")
-        || catalog.has(b"AA")
-        || catalog.has(b"OpenAction")
-        || document_scripts
-        || page_actions
-    {
-        Some("Form calculations or automatic document actions are unsupported")
-    } else if form
-        .get(b"NeedAppearances")
-        .ok()
-        .map(|value| {
-            budget
-                .resolve(document, value)
-                .and_then(|(_, value)| Ok(value.as_bool()?))
-        })
-        .transpose()?
-        .unwrap_or(false)
-    {
-        Some("NeedAppearances documents require complete appearance regeneration")
     } else {
         None
     };
@@ -528,11 +530,11 @@ fn discover(pdf: &PdfDocument) -> Result<Vec<FormField>> {
         return Ok(Vec::new());
     };
     let form = budget.resolve(document, form)?.1.as_dict()?;
-    let readonly = form_readonly(pdf, document, form, catalog, &mut budget)?;
-    let roots = budget
-        .resolve(document, form.get(b"Fields")?)?
-        .1
-        .as_array()?;
+    let readonly = form_readonly(pdf)?;
+    let Ok(roots) = form.get(b"Fields") else {
+        return Ok(Vec::new());
+    };
+    let roots = budget.resolve(document, roots)?.1.as_array()?;
     if roots.len() > MAX_NODES {
         return Err(Error::Limit("more than 100000 form roots"));
     }
@@ -584,10 +586,8 @@ fn discover(pdf: &PdfDocument) -> Result<Vec<FormField>> {
             })
             .transpose()?
             .unwrap_or_default();
-        if part.contains('.') || part.contains('\0') {
-            return Err(Error::Refused(
-                "partial field names containing periods or NUL are unsupported",
-            ));
+        if part.contains('\0') {
+            return Err(Error::Refused("field names containing NUL are unsupported"));
         }
         let name = if prefix.is_empty() {
             part
@@ -695,15 +695,15 @@ fn discover(pdf: &PdfDocument) -> Result<Vec<FormField>> {
             &mut budget,
         )?;
         let button = matches!(kind, FormFieldKind::CheckBox | FormFieldKind::RadioButton);
-        let is_text = kind == FormFieldKind::Text;
+        const FREE_ENTRY: u32 = 1 << 17 | 1 << 18;
+        let is_text = kind == FormFieldKind::Text
+            || kind == FormFieldKind::Choice && flags & FREE_ENTRY == FREE_ENTRY;
         let mut reason = readonly.or(if flags & 1 != 0 {
             Some("ReadOnly field")
-        } else if !button && kind != FormFieldKind::Text {
+        } else if !button && !is_text {
             Some("This field type needs a later appearance-generation or signing stage")
         } else if button && widgets.is_empty() {
             Some("Button has no visible widget")
-        } else if button && dictionary.has(b"Opt") {
-            Some("Button Opt export mapping is unsupported")
         } else {
             None
         });
@@ -731,26 +731,19 @@ fn discover(pdf: &PdfDocument) -> Result<Vec<FormField>> {
                 if parent != Some(id) || dict.has(b"Kids") {
                     return Err(Error::Invalid("widget parent or Kids edge is invalid"));
                 }
-                if [b"FT".as_slice(), b"Ff", b"V", b"DV"]
-                    .iter()
-                    .any(|key| dict.has(key))
-                {
+                if dict.has(b"V") {
                     reason = Some("Widget field attributes require grouped-field support");
                 }
             }
-            let page = *placements
-                .get(&widget)
-                .ok_or(Error::Invalid("widget is absent from page annotations"))?;
-            if let Ok(p) = dict.get(b"P")
-                && budget.resolve(document, p)?.0 != Some(pdf.pages[page as usize - 1])
-            {
-                return Err(Error::Invalid(
-                    "widget page reference disagrees with annotation placement",
-                ));
-            }
-            let rectangle = numeric::<4>(document, dict.get(b"Rect")?, &mut budget)?;
-            if !(rectangle[2] > rectangle[0] && rectangle[3] > rectangle[1]) {
-                return Err(Error::Invalid("empty widget rectangle"));
+            // Some programs leave widgets behind when they remove pages.
+            let Some(&page) = placements.get(&widget) else {
+                continue;
+            };
+            let [a, b, c, d] = numeric::<4>(document, dict.get(b"Rect")?, &mut budget)?;
+            let rectangle = [a.min(c), b.min(d), a.max(c), b.max(d)];
+            // Nothing to see, for example a hidden signature.
+            if rectangle[0] == rectangle[2] || rectangle[1] == rectangle[3] {
+                continue;
             }
             let state = dict
                 .get(b"AS")
@@ -770,7 +763,9 @@ fn discover(pdf: &PdfDocument) -> Result<Vec<FormField>> {
                 match button_appearance(document, dict, &mut budget) {
                     Ok(on) => on_state = Some(on),
                     Err(Error::Limit(message)) => return Err(Error::Limit(message)),
-                    Err(_) => reason = Some("Button lacks valid Off/on appearance streams"),
+                    // Drawn when the field is filled in. Radio buttons need names of their own.
+                    Err(_) if kind == FormFieldKind::CheckBox => on_state = Some(b"Yes".to_vec()),
+                    Err(_) => on_state = Some(format!("Option{}", entries.len() + 1).into_bytes()),
                 }
             }
             let annotation_flags = dict
@@ -783,16 +778,8 @@ fn discover(pdf: &PdfDocument) -> Result<Vec<FormField>> {
                 })
                 .transpose()?
                 .unwrap_or(0);
-            if annotation_flags & (128 | 512) != 0 {
+            if annotation_flags & 512 != 0 {
                 reason = Some("Locked widget");
-            }
-            if dict.has(b"A") || dict.has(b"AA") {
-                reason = Some("Widget actions require a separate semantics implementation");
-            }
-            if dict.has(b"StructParent") {
-                reason = Some(
-                    "Tagged widget accessibility state requires a separate update implementation",
-                );
             }
             budget.report(
                 state.as_ref().map_or(0, Vec::len) + on_state.as_ref().map_or(0, Vec::len),
@@ -804,21 +791,6 @@ fn discover(pdf: &PdfDocument) -> Result<Vec<FormField>> {
                 appearance_state: state,
                 on_state,
             });
-        }
-        if inherited(document, id, b"AA", &mut budget)?.is_some()
-            || inherited(document, id, b"A", &mut budget)?.is_some()
-        {
-            reason = Some("Field actions require a separate semantics implementation");
-        }
-        if button
-            && !relationship(
-                &current,
-                &entries,
-                kind == FormFieldKind::RadioButton,
-                flags & UNISON != 0,
-            )
-        {
-            reason = Some("Button V and widget AS are inconsistent");
         }
         budget.report(name.len())?;
         let mut field = FormField {
@@ -856,11 +828,6 @@ fn discover(pdf: &PdfDocument) -> Result<Vec<FormField>> {
         }
         fields.push(field);
     }
-    if placements.keys().any(|id| !seen.contains(id)) {
-        return Err(Error::Invalid(
-            "page widget is not represented by the field tree",
-        ));
-    }
     let mut counts = BTreeMap::new();
     for field in &fields {
         *counts.entry(field.name.as_str()).or_insert(0usize) += 1;
@@ -890,10 +857,9 @@ fn button_appearance(
 ) -> Result<Vec<u8>> {
     let ap = budget.resolve(document, widget.get(b"AP")?)?.1.as_dict()?;
     let normal = budget.resolve(document, ap.get(b"N")?)?.1.as_dict()?;
-    if normal.len() != 2 || !normal.has(b"Off") {
-        return Err(Error::Refused(
-            "button needs exactly Off and one on appearance",
-        ));
+    // Many forms have no picture for the unchecked state.
+    if normal.len() != 1 + usize::from(normal.has(b"Off")) {
+        return Err(Error::Refused("button needs exactly one on appearance"));
     }
     let mut on = None;
     for (name, stream) in normal.iter() {
@@ -916,9 +882,7 @@ fn relationship(value: &FormValue, widgets: &[FormWidget], radio: bool, unison: 
     };
     let mut on = 0;
     for widget in widgets {
-        let Some(state) = widget.appearance_state.as_deref() else {
-            return false;
-        };
+        let state = widget.appearance_state.as_deref().unwrap_or(b"Off");
         if state != b"Off" {
             if Some(state) != widget.on_state.as_deref() || state != name {
                 return false;

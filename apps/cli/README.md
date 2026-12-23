@@ -112,12 +112,8 @@ describe password stdin, native paths, output budgets and interrupted writes.
 Use an explicit current-source binary for the features below; installed releases
 can differ.
 
-Current source also provides `list-forms` and guarded `fill-button` for existing
-checkbox/radio appearances. Select a full field name and `--off` or a discovered
-`--widget OBJECT GENERATION`; dry-run and verified new-copy saving are supported.
-Supported text filling uses an explicit covering, editable font and real appearances;
-complete text/layout parity, choice filling and signing remain unfinished. See the [form guide](../../docs/FORMS_RUST.md)
-for runnable synthetic examples, refusal policies and pinned independent checks.
+`list-forms`, `fill-text`, `fill-button`, `list-choices` and `fill-choice` fill in PDF
+forms. See the [form guide](../../docs/FORMS_RUST.md) for examples and limits.
 
 Build with Rust 1.95+ from the repository root. Use explicit binary paths during
 development to avoid running an older installed version with the same name.
@@ -389,17 +385,12 @@ duplicated strings, custom data and font/image/internal metadata may remain.
 Original files and filesystem history remain. See the
 [supported core tier and independent checks](../../crates/pdf-core/README.md).
 
-`fill-text INPUT --field NAME --value VALUE --font-file FONT.ttf -o NEW.pdf`
-fills a supported single/multiline AcroForm text field with an explicitly supplied
-complete, editable TrueType or supported static CID-keyed CFF1 OpenType font and
-a real embedded appearance. Use `FONT.otf` for the latter. The bounded
-child reads at most 16 MiB of font data from a regular file. Missing glyphs,
-unsupported fonts, field structures or layouts, and values that do not fit are
-refused; no fallback font, truncation or viewer regeneration is claimed.
-`--dry-run` validates the actual appearance without writing. Signed/encrypted
-inputs remain read only, and normal no-clobber, password-stdin and JSON errors
-apply. This changes form fields, not arbitrary existing page content; old values
-can remain recoverable and this is not secure erasure.
+`fill-text INPUT --field NAME --value VALUE --font-file FONT.ttf -o NEW.pdf` fills in a text
+field, also one with a box per letter, or a list that accepts an answer of its own. The font
+has to contain every letter and allow embedding: TrueType, or a static CID-keyed CFF1 font
+(`FONT.otf`). Long answers are written smaller, down to 4 points, and refused beyond that.
+Scripts of the form do not run. Signed and encrypted files are read only. Earlier answers can
+remain in older copies: this is not secure deletion.
 
 `list-choices INPUT --json` reports dropdown/list export/display options and
 zero-based indices, selection, scroll position and structural refusal reasons.
@@ -410,8 +401,8 @@ indices are refused. Use `--clear` instead of indices to clear an eligible field
 Optional `--top-index N` sets a list's first visible option; dropdowns refuse it.
 Automatic list scrolling reveals a selected row and retains other selections.
 The same explicit TrueType/CFF font, dry-run, bounded child, password-stdin,
-no-clobber, signature and read-only restrictions apply. Editable combo free-entry,
-unsupported layouts and missing glyphs are refused; old values can remain.
+no-clobber, signature and read-only restrictions apply. Missing glyphs are
+refused; old values can remain.
 
 Insert a PNG/JPEG as new page content:
 

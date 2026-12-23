@@ -166,15 +166,7 @@ impl PdfDocument {
         {
             return Ok(vec![]);
         }
-        let catalog = budget
-            .resolve(&self.document, self.document.trailer.get(b"Root")?)?
-            .1
-            .as_dict()?;
-        let form = budget
-            .resolve(&self.document, catalog.get(b"AcroForm")?)?
-            .1
-            .as_dict()?;
-        let readonly = super::form_readonly(self, &self.document, form, catalog, &mut budget)?;
+        let readonly = super::form_readonly(self)?;
         let mut result = Vec::new();
         for field in fields
             .into_iter()
@@ -211,37 +203,42 @@ impl PdfDocument {
                     });
                 }
             }
-            let indices = inherited(&self.document, field.object_id, b"I", &mut budget)?
-                .map(|array| {
-                    let array = array.as_array()?;
+            let indices =
+                inherited(&self.document, field.object_id, b"I", &mut budget)?.and_then(|array| {
+                    // A list that makes no sense counts as no list: the answer decides.
+                    let array = array.as_array().ok()?;
                     if array.len() > options.len() {
-                        return Err(Error::Invalid("choice selection exceeds option count"));
+                        return None;
                     }
                     let mut indices = Vec::new();
                     for entry in array {
-                        let index = budget.resolve(&self.document, entry)?.1.as_i64()?;
+                        let index = budget
+                            .resolve(&self.document, entry)
+                            .ok()?
+                            .1
+                            .as_i64()
+                            .ok()?;
                         if index < 0
                             || index as usize >= options.len()
                             || indices
                                 .last()
                                 .is_some_and(|previous| *previous >= index as u32)
                         {
-                            return Err(Error::Invalid(
-                                "choice indices must be sorted unique and in range",
-                            ));
+                            return None;
                         }
                         indices.push(index as u32);
                     }
-                    Ok(indices)
-                })
-                .transpose()?;
+                    Some(indices)
+                });
             let top = inherited(&self.document, field.object_id, b"TI", &mut budget)?
                 .map(Object::as_i64)
                 .transpose()?
                 .unwrap_or(0);
-            if top < 0 || top as usize >= options.len().max(1) {
-                return Err(Error::Invalid("choice top index is outside options"));
-            }
+            let top = if (0..options.len() as i64).contains(&top) {
+                top
+            } else {
+                0
+            };
             let default = value(
                 &self.document,
                 inherited(&self.document, field.object_id, b"DV", &mut budget)?,
@@ -251,6 +248,7 @@ impl PdfDocument {
             let chosen = selected(&options, &field.value, indices);
             let combo = field.flags & (1 << 17) != 0;
             let multi_select = field.flags & (1 << 21) != 0;
+            let chosen = chosen.filter(|indices| multi_select || indices.len() < 2);
             let editable_combo = field.flags & (1 << 18) != 0;
             let mut reason = readonly.map(str::to_owned);
             if let Some(guard) = field
@@ -266,23 +264,8 @@ impl PdfDocument {
             if options.is_empty() {
                 reason = Some("Choice field has no options".into());
             }
-            if editable_combo {
-                reason =
-                    Some("Editable combos require a separate free-entry implementation".into());
-            }
             if combo && multi_select {
                 reason = Some("Combo cannot allow multiple selection".into());
-            }
-            if chosen
-                .as_ref()
-                .is_none_or(|indices| !multi_select && indices.len() > 1)
-            {
-                reason = Some("Choice V and I cannot identify a consistent selection".into());
-            }
-            for key in [b"A".as_slice(), b"AA"] {
-                if inherited(&self.document, field.object_id, key, &mut budget)?.is_some() {
-                    reason = Some("Choice actions are unsupported".into());
-                }
             }
             if reason.is_none() {
                 for widget in &field.widgets {
@@ -454,13 +437,16 @@ impl PdfDocument {
                         .iter()
                         .map(|line| line.bounds[3] - line.bounds[1])
                         .fold(0.0, f64::max);
-                    let size = if plan.style.size == 0.0 {
-                        12.0_f64
-                            .min((inner_h - 4.0) / tallest)
-                            .min(if widest > 0.0 { inner_w / widest } else { 12.0 })
+                    let wanted = if plan.style.size == 0.0 {
+                        12.0
                     } else {
                         plan.style.size
                     };
+                    let size = wanted.min((inner_h - 4.0) / tallest).min(if widest > 0.0 {
+                        inner_w / widest
+                    } else {
+                        wanted
+                    });
                     let row_height = tallest * size + 4.0;
                     if !size.is_finite()
                         || size < 1.0

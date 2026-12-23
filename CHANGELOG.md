@@ -48,6 +48,11 @@
 - Read, add, rename, move and delete bookmarks, list every note and mark of the document,
   and follow links by clicking them. Web addresses are copied, never opened. New CLI
   commands: `list-bookmarks` and `set-bookmarks`.
+- Fill in forms on the page: click a field, type, and press Tab for the next one. Fields that
+  other programs left without a usable picture now work, as do fields with one box per
+  letter, lists that accept an answer of their own, formatted text, and forms with scripts
+  or an XFA copy. Scripts do not run. Long answers are written smaller, or refused when
+  they would be hard to read. Before, most real forms were refused.
 - Flatten a form, so the answers become ordinary page content, or flatten marks. New CLI
   command: `flatten`.
 - Desktop packages: `.deb` and AppImage for Linux, `.msi` and `.zip` for Windows, `.dmg`

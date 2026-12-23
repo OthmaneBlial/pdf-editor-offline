@@ -70,11 +70,18 @@ fn paired_duplicate_exports_require_consistent_authoritative_indices() {
     let pdf = PdfDocument::from_bytes(&bytes(&mut source), None).unwrap();
     let report = pdf.list_choice_fields().unwrap();
     assert_eq!(report[0].selected_indices, None);
-    assert!(!report[0].writable);
+    // An answer outside the list does not prevent choosing one from it.
+    assert!(report[0].writable);
+    let mut pdf = pdf;
+    pdf.fill_choice(&[change(&[1], None)], FONT).unwrap();
+    assert_eq!(
+        pdf.list_choice_fields().unwrap()[0].selected_indices,
+        Some(vec![1])
+    );
 }
 
 #[test]
-fn malformed_options_indices_and_top_indices_are_explicit_errors() {
+fn malformed_options_are_errors_and_malformed_selections_are_ignored() {
     for (key, value) in [
         (
             "Opt",
@@ -91,7 +98,19 @@ fn malformed_options_indices_and_top_indices_are_explicit_errors() {
         let mut source = Document::load_mem(SOURCE).unwrap();
         source.get_dictionary_mut((14, 0)).unwrap().set(key, value);
         let pdf = PdfDocument::from_bytes(&bytes(&mut source), None).unwrap();
-        assert!(pdf.list_choice_fields().is_err(), "{key}");
+        if key == "Opt" {
+            assert!(pdf.list_choice_fields().is_err(), "{key}");
+            continue;
+        }
+        let mut pdf = pdf;
+        assert_eq!(pdf.list_choice_fields().unwrap()[0].top_index, 0, "{key}");
+        pdf.fill_choice(&[change(&[2], None)], FONT).unwrap();
+        let saved = PdfDocument::from_bytes(&pdf.verified_bytes().unwrap(), None).unwrap();
+        assert_eq!(
+            saved.list_choice_fields().unwrap()[0].selected_indices,
+            Some(vec![2]),
+            "{key}"
+        );
     }
 }
 
@@ -300,7 +319,7 @@ fn invalid_late_requests_fonts_flags_and_layouts_are_atomic() {
             .is_err()
     );
     assert_eq!(pdf.to_bytes().unwrap(), before);
-    for flag in [1, 1 << 18, (1 << 17) | (1 << 21)] {
+    for flag in [1, (1 << 17) | (1 << 21)] {
         let mut source = Document::load_mem(SOURCE).unwrap();
         source.get_dictionary_mut((14, 0)).unwrap().set("Ff", flag);
         let mut pdf = PdfDocument::from_bytes(&bytes(&mut source), None).unwrap();
@@ -483,16 +502,8 @@ fn inherited_options_flags_values_defaults_and_empty_legacy_value_are_preserved(
 }
 
 #[test]
-fn actions_hidden_tagged_signed_xfa_missing_glyph_and_oversized_options_refuse() {
-    for (key, value) in [
-        (
-            "A",
-            Object::Dictionary(lopdf::dictionary! {"S"=>"JavaScript","JS"=>string("ignored")}),
-        ),
-        ("F", Object::Integer(2)),
-        ("F", Object::Integer(32)),
-        ("StructParent", Object::Integer(0)),
-    ] {
+fn hidden_signed_missing_glyph_and_oversized_options_refuse() {
+    for (key, value) in [("F", Object::Integer(2)), ("F", Object::Integer(32))] {
         let mut source = Document::load_mem(SOURCE).unwrap();
         source.get_dictionary_mut((14, 0)).unwrap().set(key, value);
         let mut pdf = PdfDocument::from_bytes(&bytes(&mut source), None).unwrap();
@@ -501,26 +512,13 @@ fn actions_hidden_tagged_signed_xfa_missing_glyph_and_oversized_options_refuse()
         assert!(pdf.fill_choice(&[change(&[0], None)], FONT).is_err());
         assert_eq!(pdf.to_bytes().unwrap(), before);
     }
-    for signed in [false, true] {
-        let mut source = Document::load_mem(SOURCE).unwrap();
-        if signed {
-            source.add_object(lopdf::dictionary! {"FT"=>"Sig"});
-        } else {
-            source
-                .get_dictionary_mut((1, 0))
-                .unwrap()
-                .get_mut(b"AcroForm")
-                .unwrap()
-                .as_dict_mut()
-                .unwrap()
-                .set("XFA", string("unsupported packet"));
-        }
-        let mut pdf = PdfDocument::from_bytes(&bytes(&mut source), None).unwrap();
-        let before = pdf.list_choice_fields().unwrap();
-        assert!(!before[0].writable);
-        assert!(pdf.fill_choice(&[change(&[0], None)], FONT).is_err());
-        assert_eq!(pdf.list_choice_fields().unwrap(), before);
-    }
+    let mut source = Document::load_mem(SOURCE).unwrap();
+    source.add_object(lopdf::dictionary! {"FT"=>"Sig"});
+    let mut pdf = PdfDocument::from_bytes(&bytes(&mut source), None).unwrap();
+    let before = pdf.list_choice_fields().unwrap();
+    assert!(!before[0].writable);
+    assert!(pdf.fill_choice(&[change(&[0], None)], FONT).is_err());
+    assert_eq!(pdf.list_choice_fields().unwrap(), before);
     let mut source = Document::load_mem(SOURCE).unwrap();
     source
         .get_dictionary_mut((14, 0))
@@ -539,7 +537,37 @@ fn actions_hidden_tagged_signed_xfa_missing_glyph_and_oversized_options_refuse()
 }
 
 #[test]
-fn cross_boundary_graphics_and_pending_artwork_paths_are_refused_atomically() {
+fn scripts_tags_and_a_second_xfa_form_do_not_prevent_a_choice() {
+    for (key, value) in [
+        (
+            "A",
+            Object::Dictionary(lopdf::dictionary! {"S"=>"JavaScript","JS"=>string("ignored")}),
+        ),
+        ("StructParent", Object::Integer(0)),
+        ("XFA", string("another copy of the form")),
+    ] {
+        let mut source = Document::load_mem(SOURCE).unwrap();
+        if key == "XFA" {
+            let root = source.get_dictionary_mut((1, 0)).unwrap();
+            let form = root.get_mut(b"AcroForm").unwrap().as_dict_mut().unwrap();
+            form.set(key, value);
+        } else {
+            source.get_dictionary_mut((14, 0)).unwrap().set(key, value);
+        }
+        let mut pdf = PdfDocument::from_bytes(&bytes(&mut source), None).unwrap();
+        pdf.fill_choice(&[change(&[2], None)], FONT).unwrap();
+        let saved = Document::load_mem(&pdf.verified_bytes().unwrap()).unwrap();
+        let field = saved.get_dictionary((14, 0)).unwrap();
+        // Its script and its place in the tagged structure are left alone.
+        assert_eq!(field.has(key.as_bytes()), key != "XFA");
+        let form = saved.catalog().unwrap().get(b"AcroForm").unwrap();
+        let form = saved.dereference(form).unwrap().1.as_dict().unwrap();
+        assert!(!form.has(b"XFA"));
+    }
+}
+
+#[test]
+fn appearances_that_cannot_be_taken_apart_are_drawn_anew() {
     for content in [
         "q /Tx BMC Q BT /Helv 12 Tf (Normal) Tj ET q EMC Q",
         "/Tx BMC q BT /Helv 12 Tf (Normal) Tj ET EMC Q",
@@ -557,20 +585,37 @@ fn cross_boundary_graphics_and_pending_artwork_paths_are_refused_atomically() {
         stream.set_content(content.as_bytes().to_vec());
         let mut pdf = PdfDocument::from_bytes(&bytes(&mut source), None).unwrap();
         let before = pdf.to_bytes().unwrap();
-        let field = &pdf.list_choice_fields().unwrap()[0];
-        assert!(!field.writable);
-        assert!(
-            field
-                .refusal_reason
-                .as_ref()
-                .unwrap()
-                .contains("replacement boundary"),
-            "{:?}",
-            field.refusal_reason
-        );
-        assert!(pdf.fill_choice(&[change(&[2], None)], FONT).is_err());
+        assert!(pdf.list_choice_fields().unwrap()[0].writable);
         assert_eq!(pdf.to_bytes().unwrap(), before);
+        fresh(&mut pdf);
     }
+}
+
+/// Choose the last entry and check that only a newly drawn field shows it.
+fn fresh(pdf: &mut PdfDocument) {
+    let choice = pdf.list_choice_fields().unwrap().remove(0);
+    let last = choice.options.last().unwrap();
+    pdf.fill_choice(&[change(&[last.index], None)], FONT)
+        .unwrap();
+    let text = pdf.extract_text(&[1]).unwrap();
+    assert!(text.contains(&last.display), "{text}");
+    let saved = Document::load_mem(&pdf.verified_bytes().unwrap()).unwrap();
+    let field = saved.get_dictionary((14, 0)).unwrap();
+    let pictures = field.get(b"AP").unwrap().as_dict().unwrap();
+    let id = pictures.get(b"N").unwrap().as_reference().unwrap();
+    let picture = saved.get_object(id).unwrap().as_stream().unwrap();
+    let content = picture.get_plain_content().unwrap();
+    assert!(!content.windows(8).any(|part| part == b"(Normal)"));
+    let count = |name: &[u8]| {
+        lopdf::content::Content::decode(&content)
+            .unwrap()
+            .operations
+            .iter()
+            .filter(|operation| operation.operator.as_bytes() == name)
+            .count()
+    };
+    assert_eq!(count(b"q"), count(b"Q"));
+    assert_eq!((count(b"BMC"), count(b"BT")), (1, count(b"ET")));
 }
 
 #[test]
@@ -590,17 +635,9 @@ fn unisolated_choice_state_cannot_feed_later_artwork_but_isolated_art_survives()
         stream.set_content(content.as_bytes().to_vec());
         let mut pdf = PdfDocument::from_bytes(&bytes(&mut source), None).unwrap();
         let before = pdf.to_bytes().unwrap();
-        let report = pdf.list_choice_fields().unwrap();
-        assert!(!report[0].writable);
-        assert!(
-            report[0]
-                .refusal_reason
-                .as_ref()
-                .unwrap()
-                .contains("depends on replaced text state")
-        );
-        assert!(pdf.fill_choice(&[change(&[2], None)], FONT).is_err());
+        assert!(pdf.list_choice_fields().unwrap()[0].writable);
         assert_eq!(pdf.to_bytes().unwrap(), before);
+        fresh(&mut pdf);
     }
     let mut source = Document::load_mem(SOURCE).unwrap();
     let stream = source

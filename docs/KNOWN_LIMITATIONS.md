@@ -36,8 +36,12 @@ difference. Save copies and look at them before you rely on them.
 
 ## Forms and signing
 
-- Password fields, file fields and formatted (rich text) fields cannot be filled in.
-  Scripts in forms do not run, so calculated fields stay as they are.
+- Password fields and file fields cannot be filled in. Fields that share one name are
+  read only. An answer in a formatted (rich text) field loses its formatting.
+- Scripts in forms do not run: totals are not calculated and formats are not checked. Forms
+  that exist only as XFA are not supported. Filling in a form removes its XFA copy.
+- Artwork inside a field is kept when only its text has to change. Otherwise the field is
+  drawn again with its background, border and text.
 - [Signatures](VISUAL_SIGNATURES_RUST.md) are drawings, text or pictures. They hold no
   certificate and prove nothing.
 - Signed documents open for reading only.

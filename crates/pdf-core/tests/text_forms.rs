@@ -237,24 +237,12 @@ fn persistent_text_state_cannot_change_dependent_outside_artwork_or_later_text()
             .into_iter()
             .find(|f| f.name == "full_name")
             .unwrap();
-        assert!(!field.writable_text);
-        assert!(
-            field
-                .text_refusal_reason
-                .unwrap()
-                .contains("depends on replaced text state")
-        );
-        assert!(
-            pdf.fill_text(
-                &[TextChange {
-                    name: "full_name".into(),
-                    value: "Changed".into()
-                }],
-                PLEX
-            )
-            .is_err()
-        );
+        assert!(field.writable_text);
         assert_eq!(pdf.to_bytes().unwrap(), before);
+        fill(&mut pdf, "Changed", PLEX);
+        assert!(pdf.extract_text(&[1]).unwrap().contains("Changed"));
+        let raster = pdf_render::render_page(&pdf.verified_bytes().unwrap(), 0, 1.0).unwrap();
+        assert!(raster.rgba.chunks_exact(4).any(|pixel| pixel[0] < 90));
     }
     let mut source = Document::load_mem(SOURCE).unwrap();
     let old = source.get_object((9, 0)).unwrap().as_stream().unwrap();
@@ -281,18 +269,12 @@ fn persistent_text_state_cannot_change_dependent_outside_artwork_or_later_text()
         .objects
         .insert((9, 0), Stream::new(dict, content.encode().unwrap()).into());
     let mut pdf = PdfDocument::from_bytes(&bytes(&mut source), None).unwrap();
-    let before = pdf.to_bytes().unwrap();
+    fill(&mut pdf, "Changed", PLEX);
+    let text = pdf.extract_text(&[1]).unwrap();
     assert!(
-        pdf.fill_text(
-            &[TextChange {
-                name: "full_name".into(),
-                value: "Changed".into()
-            }],
-            PLEX
-        )
-        .is_err()
+        text.contains("Changed") && !text.contains("Outside"),
+        "{text}"
     );
-    assert_eq!(pdf.to_bytes().unwrap(), before);
 }
 
 #[test]
@@ -360,7 +342,7 @@ fn an_isolated_replacement_preserves_state_used_by_surrounding_artwork() {
 }
 
 #[test]
-fn graphics_and_pending_paths_crossing_text_replacement_refuse_atomically() {
+fn graphics_and_pending_paths_crossing_the_text_make_the_field_drawn_anew() {
     for variant in 0..3 {
         let mut source = Document::load_mem(SOURCE).unwrap();
         let old = source.get_object((9, 0)).unwrap().as_stream().unwrap();
@@ -414,24 +396,12 @@ fn graphics_and_pending_paths_crossing_text_replacement_refuse_atomically() {
             .into_iter()
             .find(|field| field.name == "full_name")
             .unwrap();
-        assert!(!field.writable_text);
-        assert!(
-            field
-                .text_refusal_reason
-                .unwrap()
-                .contains("replacement boundary")
-        );
-        let error = pdf
-            .fill_text(
-                &[TextChange {
-                    name: "full_name".into(),
-                    value: "Replacement".into(),
-                }],
-                PLEX,
-            )
-            .unwrap_err();
-        assert!(matches!(error, pdf_core::Error::Refused(_)), "{error}");
+        assert!(field.writable_text);
         assert_eq!(pdf.to_bytes().unwrap(), before);
+        fill(&mut pdf, "Changed", PLEX);
+        assert!(pdf.extract_text(&[1]).unwrap().contains("Changed"));
+        let raster = pdf_render::render_page(&pdf.verified_bytes().unwrap(), 0, 1.0).unwrap();
+        assert!(raster.rgba.chunks_exact(4).any(|pixel| pixel[0] < 90));
     }
 }
 
@@ -831,7 +801,7 @@ fn shared_appearance_and_unrelated_artwork_survive_widget_local_replacement() {
 
 #[test]
 fn unsupported_layout_fonts_values_and_late_transaction_errors_are_atomic() {
-    for flags in [1, 1 << 13, 1 << 20, 1 << 24, 1 << 25] {
+    for flags in [1, 1 << 13, 1 << 20] {
         let mut source = Document::load_mem(SOURCE).unwrap();
         source.get_dictionary_mut((8, 0)).unwrap().set("Ff", flags);
         let source = bytes(&mut source);
@@ -870,9 +840,13 @@ fn unsupported_layout_fonts_values_and_late_transaction_errors_are_atomic() {
         .unwrap()
         .set("DA", Object::string_literal("/Helv 100 Tf 0 g"));
     source.get_dictionary_mut((8, 0)).unwrap().set("MaxLen", 3);
-    let mut pdf = PdfDocument::from_bytes(&bytes(&mut source), None).unwrap();
+    let limited = bytes(&mut source);
+    let mut pdf = PdfDocument::from_bytes(&limited, None).unwrap();
+    // A size too large for the field becomes one that fits.
+    fill(&mut pdf, "AAA", PLEX);
     let before = pdf.to_bytes().unwrap();
-    for value in ["AAAA", "AAA"] {
+    {
+        let value = "AAAA";
         assert!(
             pdf.fill_text(
                 &[TextChange {

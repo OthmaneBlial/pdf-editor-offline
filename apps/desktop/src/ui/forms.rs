@@ -1,4 +1,5 @@
 use super::EditorApp;
+use super::text_overlay::placement::PageMap;
 use crate::state::FormsReadKey;
 use crate::worker::{Command, Edit};
 use eframe::egui;
@@ -23,6 +24,15 @@ pub(super) struct Dialog {
     top_drafts: Vec<Option<u32>>,
     font_file: Option<std::path::PathBuf>,
     selected: usize,
+    /// Field last shown in the list, to follow a choice made on the page.
+    listed: usize,
+    /// Put the text cursor into the chosen field, once it is drawn.
+    focus: bool,
+}
+
+/// Letters a field accepts, when it says so.
+fn boxes(field: &FormField) -> bool {
+    field.flags & (1 << 24) != 0 && field.flags & (1 << 12 | 1 << 13 | 1 << 20) == 0
 }
 
 fn selection(field: &FormField) -> ButtonSelection {
@@ -57,6 +67,16 @@ fn option_label(options: &[pdf_core::ChoiceOption], option: &pdf_core::ChoiceOpt
     } else {
         name
     }
+}
+
+/// Size on screen of the text typed into a field.
+fn text_size(field: &FormField, height: f32, scale: f32) -> f32 {
+    if field.flags & (1 << 12) != 0 && field.kind == FormFieldKind::Text {
+        12.0 * scale
+    } else {
+        (height * 0.68).min(14.0 * scale)
+    }
+    .clamp(4.0, 200.0)
 }
 
 fn kind_label(kind: &FormFieldKind) -> &'static str {
@@ -113,6 +133,8 @@ impl Dialog {
             top_drafts: vec![],
             font_file: Some(crate::fonts::built_in()),
             selected: 0,
+            focus: false,
+            listed: 0,
         }
     }
     fn loaded(&mut self, fields: Vec<FormField>, choices: Vec<ChoiceField>) {
@@ -135,14 +157,7 @@ impl Dialog {
         self.text_drafts = self.text_original.clone();
         self.selected = fields
             .iter()
-            .position(|field| {
-                field.writable_button
-                    || field.writable_text
-                    || self
-                        .choices
-                        .iter()
-                        .any(|choice| choice.field.object_id == field.object_id && choice.writable)
-            })
+            .position(|field| self.open_for_answers(field))
             .unwrap_or(0);
         self.fields = Some(fields);
         self.error = None;
@@ -153,12 +168,87 @@ impl Dialog {
             || self.choice_original != self.choice_drafts
             || self.top_drafts.iter().any(Option::is_some)
     }
+    /// Whether an answer was typed instead of chosen in this list.
+    fn typed(&self, choice: &ChoiceField) -> bool {
+        self.fields
+            .iter()
+            .flatten()
+            .enumerate()
+            .any(|(index, field)| {
+                field.object_id == choice.field.object_id
+                    && self.text_original[index] != self.text_drafts[index]
+            })
+    }
+    /// Whether the field can be filled in here.
+    fn open_for_answers(&self, field: &FormField) -> bool {
+        field.writable_button
+            || field.writable_text
+            || self
+                .choices
+                .iter()
+                .any(|choice| choice.field.object_id == field.object_id && choice.writable)
+    }
+    /// The next field that can be filled in, in the order of the form.
+    fn step(&mut self, back: bool) {
+        let Some(fields) = &self.fields else { return };
+        let count = fields.len();
+        let next = (1..count)
+            .map(|step| {
+                let step = if back { count - step } else { step };
+                (self.selected + step) % count
+            })
+            .find(|index| self.open_for_answers(&fields[*index]));
+        if let Some(next) = next {
+            self.selected = next;
+            self.focus = true;
+        }
+    }
+    /// What the field will show, when it differs from the page.
+    fn draft(&self, index: usize) -> Option<String> {
+        let field = self.fields.as_ref()?.get(index)?;
+        if self.text_drafts[index] != self.text_original[index] {
+            return Some(self.text_drafts[index].clone());
+        }
+        let place = self
+            .choices
+            .iter()
+            .position(|choice| choice.field.object_id == field.object_id)?;
+        let chosen = &self.choice_drafts[place];
+        (*chosen != self.choice_original[place]).then(|| {
+            let names = chosen
+                .iter()
+                .filter_map(|index| self.choices[place].options.get(*index as usize))
+                .map(|option| preview(&option.display));
+            names.collect::<Vec<_>>().join(", ")
+        })
+    }
+    fn click(&mut self, index: usize, widget: &pdf_core::FormWidget) {
+        self.selected = index;
+        self.focus = true;
+        let Some(field) = self.fields.as_ref().and_then(|fields| fields.get(index)) else {
+            return;
+        };
+        if !field.writable_button {
+            return;
+        }
+        let on = ButtonSelection::On {
+            widget: widget.object_id,
+        };
+        let required = field.flags & 2 != 0;
+        let draft = &mut self.drafts[index];
+        if field.kind != FormFieldKind::CheckBox || *draft == ButtonSelection::Off {
+            *draft = on;
+        } else if !required {
+            *draft = ButtonSelection::Off;
+        }
+    }
     fn choice_changes(&self) -> Vec<ChoiceChange> {
         self.choices
             .iter()
             .enumerate()
             .filter(|(index, choice)| {
                 choice.writable
+                    && !self.typed(choice)
                     && (self.choice_original[*index] != self.choice_drafts[*index]
                         || self.top_drafts[*index].is_some())
             })
@@ -295,6 +385,210 @@ impl EditorApp {
         }
         true
     }
+    /// The fields on a page: click to choose one, type to fill it in where it stands.
+    pub(super) fn forms_canvas(
+        &mut self,
+        ui: &mut egui::Ui,
+        page: usize,
+        info: &pdf_core::PageInfo,
+        image: egui::Rect,
+    ) {
+        let free = !self.busy && self.pending_saves.is_empty() && ui.is_enabled();
+        let active = self.active;
+        let revision = self.selected().map(|tab| tab.status.revision);
+        let editable = self.selected().is_some_and(crate::state::Tab::editable);
+        let Some(dialog) = self.forms_dialog.as_mut().filter(|dialog| {
+            active == Some(dialog.key.tab)
+                && revision == Some(dialog.key.revision)
+                && !dialog.stale
+                && !dialog.submitting
+        }) else {
+            return;
+        };
+        let (Some(fields), Some(map)) = (&dialog.fields, PageMap::new(info, image)) else {
+            return;
+        };
+        let accent = crate::style::palette(ui.visuals().dark_mode).selection;
+        let ink = egui::Color32::from_gray(20);
+        let number = page as u32 + 1;
+        let scale = image.height() / (map.bounds[3] - map.bounds[1]) as f32;
+        let upright = info.rotation.rem_euclid(360) == 0;
+        let mut clicked = None;
+        let mut typing = None;
+        for (index, field) in fields.iter().enumerate() {
+            let open = editable && dialog.open_for_answers(field);
+            let chosen = dialog.selected == index;
+            for widget in field.widgets.iter().filter(|widget| widget.page == number) {
+                let bounds = widget.rectangle.map(f64::from);
+                let area = egui::Rect::from_two_pos(
+                    map.point([bounds[0], bounds[1]]),
+                    map.point([bounds[2], bounds[3]]),
+                )
+                .intersect(image);
+                if !area.is_positive() || !ui.is_rect_visible(area) {
+                    continue;
+                }
+                let id = egui::Id::new(("form-field", dialog.key.tab, widget.object_id));
+                let sense = if free {
+                    egui::Sense::click()
+                } else {
+                    egui::Sense::hover()
+                };
+                let response = ui.interact(area, id, sense);
+                response.widget_info(|| {
+                    egui::WidgetInfo::labeled(
+                        egui::WidgetType::Button,
+                        free && open,
+                        format!("Form field {}", preview(&field.name)),
+                    )
+                });
+                let painter = ui.painter();
+                if !open {
+                    painter.rect_stroke(
+                        area,
+                        1.0,
+                        egui::Stroke::new(1.0, egui::Color32::from_gray(150)),
+                        egui::StrokeKind::Inside,
+                    );
+                } else if chosen && field.writable_text && upright && free {
+                    typing = Some((index, area));
+                } else {
+                    let draft = dialog.draft(index);
+                    let fill = if draft.is_some() {
+                        egui::Color32::from_rgb(235, 241, 255)
+                    } else {
+                        accent.gamma_multiply(if response.hovered() { 0.2 } else { 0.09 })
+                    };
+                    painter.rect_filled(area, 1.0, fill);
+                    if let Some(draft) = draft {
+                        let size = text_size(field, area.height(), scale);
+                        let galley = painter.layout(
+                            draft,
+                            egui::FontId::proportional(size),
+                            ink,
+                            (area.width() - 4.0).max(1.0),
+                        );
+                        let top = if field.flags & (1 << 12) != 0 {
+                            area.top() + 2.0
+                        } else {
+                            (area.center().y - galley.size().y / 2.0).max(area.top())
+                        };
+                        painter.with_clip_rect(area).galley(
+                            egui::pos2(area.left() + 2.0, top),
+                            galley,
+                            ink,
+                        );
+                    }
+                    if field.writable_button && dialog.drafts[index] != dialog.original[index] {
+                        let on = dialog.drafts[index]
+                            == ButtonSelection::On {
+                                widget: widget.object_id,
+                            };
+                        let mark = area.shrink(area.width().min(area.height()) * 0.12);
+                        painter.rect_filled(mark, 1.0, egui::Color32::from_rgb(235, 241, 255));
+                        if on {
+                            painter.text(
+                                area.center(),
+                                egui::Align2::CENTER_CENTER,
+                                crate::icons::CHECK,
+                                crate::style::icon_font(mark.height().max(6.0)),
+                                ink,
+                            );
+                        }
+                    }
+                    painter.rect_stroke(
+                        area,
+                        1.0,
+                        egui::Stroke::new(if chosen { 2.0 } else { 1.0 }, accent),
+                        egui::StrokeKind::Inside,
+                    );
+                }
+                if response
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .on_hover_text(preview(&field.name))
+                    .clicked()
+                {
+                    clicked = Some((index, widget.clone()));
+                }
+            }
+        }
+        if let Some((index, area)) = typing {
+            let field = &fields[index];
+            let size = text_size(field, area.height(), scale);
+            let multiline = field.flags & (1 << 12) != 0;
+            let value = &mut dialog.text_drafts[index];
+            let edit = if multiline {
+                egui::TextEdit::multiline(value)
+            } else {
+                egui::TextEdit::singleline(value).vertical_align(egui::Align::Center)
+            };
+            ui.painter()
+                .rect_filled(area, 1.0, egui::Color32::from_rgb(235, 241, 255));
+            let id = egui::Id::new(("form-type", field.object_id));
+            // Tab goes to the next field, not to the next button of the window.
+            let step = ui.memory(|memory| memory.has_focus(id)).then(|| {
+                ui.input_mut(|input| {
+                    if input.consume_key(egui::Modifiers::SHIFT, egui::Key::Tab) {
+                        Some(true)
+                    } else {
+                        input
+                            .consume_key(egui::Modifiers::NONE, egui::Key::Tab)
+                            .then_some(false)
+                    }
+                })
+            });
+            let mut place = ui.new_child(egui::UiBuilder::new().max_rect(area));
+            place.set_clip_rect(area.intersect(ui.clip_rect()));
+            let response = place.add_sized(
+                area.size(),
+                edit.id(id)
+                    .font(egui::FontId::proportional(size))
+                    .text_color(ink)
+                    .frame(egui::Frame::NONE)
+                    .margin(egui::Margin::symmetric(2, 0)),
+            );
+            if std::mem::take(&mut dialog.focus) {
+                response.request_focus();
+            }
+            ui.memory_mut(|memory| {
+                let filter = egui::EventFilter {
+                    tab: true,
+                    ..Default::default()
+                };
+                memory.set_focus_lock_filter(id, filter);
+            });
+            ui.painter().rect_stroke(
+                area,
+                1.0,
+                egui::Stroke::new(2.0, accent),
+                egui::StrokeKind::Outside,
+            );
+            if let Some(back) = step.flatten() {
+                dialog.step(back);
+                self.show_field();
+                return;
+            }
+        }
+        if let Some((index, widget)) = clicked {
+            dialog.click(index, &widget);
+        }
+    }
+
+    /// Bring the chosen field into view.
+    fn show_field(&mut self) {
+        let Some(page) = self.forms_dialog.as_ref().and_then(|dialog| {
+            let field = dialog.fields.as_ref()?.get(dialog.selected)?;
+            Some(field.widgets.first()?.page as usize - 1)
+        }) else {
+            return;
+        };
+        if !self.visible_pages.contains(&page)
+            && let Some(tab) = self.selected_mut()
+        {
+            tab.set_page(page);
+        }
+    }
+
     pub(super) fn forms_dialog_ui(&mut self, context: &egui::Context) {
         if self.close_target.is_some() {
             return;
@@ -318,6 +612,7 @@ impl EditorApp {
         let mut open = true;
         let mut apply = false;
         let mut close = false;
+        let mut chosen = false;
         let mut window = crate::style::tool_panel(context, "Form fields");
         if !dialog.submitting {
             window = window.open(&mut open);
@@ -331,10 +626,19 @@ impl EditorApp {
             ui.scope(|ui| {
                 let Some(fields) = &dialog.fields else { if dialog.error.is_none() { ui.weak("Reading the form…"); } return; };
                 if fields.is_empty() { ui.label("This document has no form fields."); return; }
-                egui::ScrollArea::vertical().id_salt("form-field-list").max_height(120.0).show_rows(ui, 26.0, fields.len(), |ui, range| {
+                ui.weak("Click a field on the page, or choose it here. Tab goes to the next one.");
+                let row = ui.text_style_height(&egui::TextStyle::Button) + 2.0 * ui.spacing().button_padding.y;
+                let mut list = egui::ScrollArea::vertical().id_salt("form-field-list").max_height(160.0);
+                if dialog.listed != dialog.selected {
+                    // Follow a field chosen on the page, with the one before it in sight.
+                    let above = dialog.selected.saturating_sub(1) as f32;
+                    list = list.vertical_scroll_offset(above * (row + ui.spacing().item_spacing.y));
+                    dialog.listed = dialog.selected;
+                }
+                list.show_rows(ui, row, fields.len(), |ui, range| {
                     for index in range {
                         let field = &fields[index];
-                        if ui.selectable_label(dialog.selected == index, format!("{} ({})", preview(&field.name), kind_label(&field.kind))).clicked() { dialog.selected = index; }
+                        if ui.selectable_label(dialog.selected == index, format!("{} ({})", preview(&field.name), kind_label(&field.kind))).clicked() { dialog.selected = index; dialog.listed = index; dialog.focus = true; chosen = true; }
                     }
                 });
                 let field = &fields[dialog.selected];
@@ -346,12 +650,17 @@ impl EditorApp {
                         if let Some(reason)=&choice.refusal_reason { ui.label(format!("Read only: {}",preview(reason))); }
                         if choice.selected_indices.is_none(){ui.label(format!("Current value: {}",preview(&value_text(&choice.field.value))));}
                         let enabled=editable && choice.writable;
+                        if field.writable_text {
+                            ui.weak("Choose an answer or type your own");
+                            let value=&mut dialog.text_drafts[dialog.selected];
+                            ui.add_enabled(editable,egui::TextEdit::singleline(value).desired_width(f32::INFINITY).margin(crate::style::FIELD).id_salt(("form-text",field.object_id)));
+                        }
                         let selected=&mut dialog.choice_drafts[index];
                         if choice.combo {
                             let label=selected.first().and_then(|index|choice.options.get(*index as usize)).map(|option|option_label(&choice.options,option)).unwrap_or_else(||"No selection".into());
                             ui.add_enabled_ui(enabled,|ui|egui::ComboBox::from_id_salt(("form-choice",field.object_id)).selected_text(label).show_ui(ui,|ui|{
                                 egui::ScrollArea::vertical().id_salt(("combo-options",field.object_id)).max_height(180.0).show_rows(ui,26.0,choice.options.len(),|ui,range|{
-                                    for row in range { let option=&choice.options[row];if ui.selectable_label(selected.as_slice()==[option.index],option_label(&choice.options,option)).clicked(){*selected=vec![option.index];} }
+                                    for row in range { let option=&choice.options[row];if ui.selectable_label(selected.as_slice()==[option.index],option_label(&choice.options,option)).clicked(){*selected=vec![option.index];dialog.text_drafts[dialog.selected].clone_from(&dialog.text_original[dialog.selected]);} }
                                 });
                             }));
                         } else {
@@ -390,6 +699,7 @@ impl EditorApp {
                             egui::TextEdit::multiline(value).desired_rows(4).desired_width(f32::INFINITY).margin(crate::style::FIELD)
                         } else {egui::TextEdit::singleline(value).desired_width(f32::INFINITY).margin(crate::style::FIELD)};
                         ui.add_enabled(editable && unique && field.flags&1==0, input.id_salt(("form-text",field.object_id)));
+                        if boxes(field) { ui.weak("One letter goes into each box."); }
                         if value.len()>65_536 { ui.colored_label(ui.visuals().error_fg_color,"This text is longer than 64 KiB."); }
                         if ui.button("Copy text").clicked(){context.copy_text(value.clone());}
                         return;
@@ -439,7 +749,7 @@ impl EditorApp {
                     crate::style::font_picker(ui, &mut dialog.font_file, &["ttf", "otf"]);
                 });
             }
-            crate::style::limits(ui, "The font must contain every character, and text that does not fit in its field is refused, never cut. Fields with scripts, calculations or special formats stay read only.");
+            crate::style::limits(ui, "The font must contain every character, and text that is too long is written smaller, or refused if it would be hard to read. Scripts of the form do not run, so totals are not calculated. Passwords, file choices and signed documents stay read only.");
             });
             ui.horizontal_wrapped(|ui| {
                 let text_ready = dialog.text_changes().is_empty() && dialog.choice_changes().is_empty() || dialog.font_file.is_some();
@@ -448,9 +758,13 @@ impl EditorApp {
                 close = ui.add_enabled(!dialog.submitting, egui::Button::new("Close")).clicked();
             });
         });
+        let submitting = dialog.submitting;
+        if chosen {
+            self.show_field();
+        }
         if apply {
             self.apply_forms();
-        } else if !dialog.submitting
+        } else if !submitting
             && (close || !open || context.input(|input| input.key_pressed(egui::Key::Escape)))
         {
             self.forms_dialog = None;
@@ -1007,5 +1321,76 @@ mod tests {
         click(&mut app, &context, "Yes (option 1, page 1)");
         assert!(!app.forms_dialog.as_ref().expect("read only").has_changes());
         assert!(!app.apply_forms());
+    }
+
+    /// Work in the real window: click on the page, type, go on with Tab, apply, save.
+    #[test]
+    fn a_form_is_filled_in_on_the_page() {
+        use super::super::robot::Robot;
+        let mut robot = Robot::open("../../tests/fixtures/pdfs/forms.pdf");
+        let context = robot.context.clone();
+        robot.app.perform(super::super::Action::Forms, &context);
+        robot.wait("the fields", |app| {
+            app.forms_dialog
+                .as_ref()
+                .is_some_and(|dialog| dialog.fields.is_some())
+        });
+        let dialog = robot.app.forms_dialog.as_ref().expect("dialog");
+        let fields = dialog.fields.clone().expect("fields");
+        let find = |name: &str| {
+            let index = fields.iter().position(|field| field.name == name);
+            index.expect("field")
+        };
+        let (name, agree) = (find("full_name"), find("approved"));
+        let place = |robot: &Robot, index: usize| {
+            let id = fields[index].widgets[0].object_id;
+            let id = egui::Id::new(("form-field", 1u64, id));
+            robot
+                .context
+                .read_response(id)
+                .expect("drawn")
+                .rect
+                .center()
+        };
+        let at = place(&robot, name);
+        robot.click(at);
+        robot.step(vec![]);
+        robot.step(vec![]);
+        assert_eq!(
+            robot.app.forms_dialog.as_ref().expect("dialog").selected,
+            name
+        );
+        robot.key(egui::Key::A, egui::Modifiers::COMMAND);
+        robot.write("Zoé Martin");
+        robot.step(vec![]);
+        let dialog = robot.app.forms_dialog.as_ref().expect("dialog");
+        assert_eq!(dialog.text_drafts[name], "Zoé Martin");
+        robot.key(egui::Key::Tab, egui::Modifiers::NONE);
+        robot.step(vec![]);
+        assert_ne!(
+            robot.app.forms_dialog.as_ref().expect("dialog").selected,
+            name
+        );
+        let before = robot.app.forms_dialog.as_ref().expect("dialog").drafts[agree].clone();
+        let at = place(&robot, agree);
+        robot.click(at);
+        robot.step(vec![]);
+        assert_ne!(
+            robot.app.forms_dialog.as_ref().expect("dialog").drafts[agree],
+            before
+        );
+        assert!(robot.app.apply_forms());
+        robot.wait("the filled form", |app| {
+            !app.busy && app.forms_dialog.is_none() && app.tabs[0].status.revision == 1
+        });
+        robot.app.perform(super::super::Action::Forms, &context);
+        robot.wait("the new values", |app| {
+            app.forms_dialog
+                .as_ref()
+                .is_some_and(|dialog| dialog.fields.is_some())
+        });
+        let dialog = robot.app.forms_dialog.as_ref().expect("dialog");
+        assert_eq!(dialog.text_original[name], "Zoé Martin");
+        assert_ne!(dialog.original[agree], before);
     }
 }

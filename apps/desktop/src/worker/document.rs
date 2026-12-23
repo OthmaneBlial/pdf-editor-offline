@@ -111,12 +111,15 @@ fn validate_forms(fields: &[pdf_core::FormField], pages: usize) -> Result<(), St
             .as_ref()
             .is_some_and(|reason| reason.len() > 8192)
             || field.writable_text
-                && (field.kind != FormFieldKind::Text
+                && (match field.kind {
+                    FormFieldKind::Text => field.flags & (1 << 13 | 1 << 20) != 0,
+                    // Only lists that also accept an answer of their own.
+                    FormFieldKind::Choice => field.flags & (1 << 17 | 1 << 18) != 1 << 17 | 1 << 18,
+                    _ => true,
+                } || field.flags & 1 != 0
                     || field.name.is_empty()
-                    || field.flags & (1 | 1 << 13 | 1 << 20 | 1 << 24 | 1 << 25) != 0
                     || field.widgets.is_empty()
-                    || field.text_refusal_reason.is_some()
-                    || !matches!(field.value, FormValue::Text(_) | FormValue::Empty))
+                    || field.text_refusal_reason.is_some())
         {
             return Err("Invalid writable text capability or refusal bound".into());
         }
@@ -133,13 +136,12 @@ fn validate_forms(fields: &[pdf_core::FormField], pages: usize) -> Result<(), St
         }
         for widget in &field.widgets {
             if field.writable_button
-                && (widget
+                && widget
                     .on_state
                     .as_ref()
                     .is_none_or(|state| state.is_empty() || state == b"Off")
-                    || widget.appearance_state.is_none())
             {
-                return Err("Writable button lacks a valid existing appearance state".into());
+                return Err("Writable button lacks the name of its checked state".into());
             }
             if widget.object_id.0 == 0
                 || widget.object_id.0 as usize > pdf_core::MAX_OBJECTS
@@ -202,10 +204,8 @@ fn validate_choices(
             || choice.top_index as usize >= choice.options.len().max(1)
             || choice.writable
                 && (choice.refusal_reason.is_some()
-                    || choice.selected_indices.is_none()
                     || choice.field.name.is_empty()
                     || choice.field.flags & 1 != 0
-                    || choice.editable_combo
                     || choice.options.is_empty()
                     || choice.combo && choice.multi_select)
         {
