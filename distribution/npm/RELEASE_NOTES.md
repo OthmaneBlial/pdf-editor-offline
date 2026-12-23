@@ -1,65 +1,38 @@
-Native Rust CLI migration preview. This is a breaking preview; command help and
-project documentation describe the implemented features and remaining limits.
+The command line program can now do most of what the new desktop app does to a file.
+Everything happens on your computer, and every command writes a new file.
 
-Preview 4 adds `fill-text` for supported single-line and multiline AcroForm fields with an
-explicit complete covering TrueType or static CID-keyed CFF1 OpenType font.
-It shapes and embeds real appearances, retains logical Unicode values and
-cluster mappings, and validates embedding rights, outlines, metrics and fit.
-Unsupported fonts/layouts, missing glyphs, overflow and dependent surrounding
-artwork are refused. Clearing and refilling are supported. `list-choices` and
-`fill-choice` discover and fill supported dropdown/list fields by option indices
-using an explicit covering font. This is guarded appearance generation, not
-full AcroForm or XFA support.
+**New commands**
 
-New editing commands add Unicode text, PNG/JPEG images, vector artwork and page
-numbers through shared bounded operations. `inspect-content-text`,
-`replace-content-text` and `set-content-text-properties` edit eligible original
-standard-font ASCII text while preserving untouched content bytes. Twelve
-unembedded Latin standard faces are supported; arbitrary embedded-font editing,
-font replacement and reflow remain open. `list-image-instances` and
-`replace-image` replace one eligible direct image draw without changing its
-shared occurrences. Original objects remain recoverable; ordinary content
-editing and overlays are not secure erasure.
+- `list-text`, `edit-text`, `replace-text`: change the text that is already in a PDF. Lines
+  wrap and align as before, in the font of the document.
+- `redact-areas`: cover words, email addresses, long numbers or areas. The page becomes a
+  picture, nothing stays under the boxes, and the finished copy is checked.
+- `ocr`: make scans searchable with a Tesseract that is installed on your computer.
+- `protect`, `unprotect`: copies with a password (AES-256), or without one if you know it.
+- `export-pages`, `extract-images`, `export-text`: pages as PNG or JPEG, pictures inside the
+  file, text as Markdown or plain text.
+- `insert-pages`, `flatten`, `watermark`, `mark-text`, `list-bookmarks`, `set-bookmarks`.
+- `compress --image-quality 75 --image-dpi 150`: smaller photos and scans.
 
-`split` creates guarded consecutive-page copies. `sanitize` creates a verified
-full-rewrite copy with supported metadata, attachment and action structures
-removed. This is targeted sanitization, not permanent text/image redaction or a
-privacy certificate. Unsupported structures are refused while originals remain
-preserved. The native desktop source also adds canvas editing and drawn visual
-signatures with durable history; these release assets distribute only the CLI.
+**Better than before**
 
-Preview 3 runs document commands in bounded self-hosted child processes, retaining
-password stdin, native paths, structured errors and verified no-clobber copies.
-It adds guarded `duplicate-pages`: each copy follows its original, with a fresh
-page dictionary and preserved inherited geometry/resources. Unsupported structures
-are refused. Content/resource objects remain shared; duplication is not redaction.
-These process controls are not a filesystem/network sandbox or an all-PDF safety
-guarantee. The desktop source includes durable recovery and page-range controls;
-these release assets install only the CLI.
+- Merge, split, extract, delete and reorder work with real documents: bookmarks, links, form
+  fields and layers follow their pages. Many of these files were refused before.
+- Damaged PDFs open when they can be repaired in memory. The original stays unchanged.
+- Most real forms can be filled in.
 
-It adds `list-forms` and guarded `fill-button` for existing AcroForm checkbox/radio
-appearances. Discovery includes inherited names/types/flags, values and widget
-placements; password values are omitted. Filling updates `/V` and `/AS` together,
-retains appearance streams, and refuses unsupported form structures. Advanced
-text/choice appearance generation, flattening and signing remain separate stages.
+**Thank you**
 
-Form strings, metadata, notes and attachment filenames share strict PDF text
-decoding. Undefined PDFDocEncoding bytes and malformed Unicode are refused rather
-than silently dropped or replaced; valid Unicode BOM strings retain their text.
+Most of this version is the work of [ChaimaaAouloul](https://github.com/ChaimaaAouloul), in
+[pull request 56](https://github.com/OthmaneBlial/pdf-editor-offline/pull/56).
 
-The npm installer now reopens and rehashes pinned bytes after a concurrent
-hard-link metadata change, accepting only a stable verification. Persistent changes
-and tampered bytes are refused. The earlier preview 2 tag is preserved; its
-Linux concurrent-install gate failed and that version was not npm-published.
+**Good to know**
 
-The five uncompressed executables are checked on their actual runner architecture
-with help/version and an unchanged synthetic PDF inspection. Linux executables
-are checked for static musl linkage. Release evidence and SHA-256/size manifest are
-attached, alongside the linked dependency and embedded font/ICC license notices.
-
-The npm installer verifies these pinned checksums before caching the executable.
-This draft is not an npm publication or a claim that untested legacy features
-have been migrated. Publication and the npm `latest` promotion remain separate.
-
-The binaries are not publisher-signed or notarized. Native desktop installers,
-OCR, full form filling, cryptographic signing and secure redaction remain open.
+- This is a preview. Look at the copies before you rely on them, and read the
+  [known limits](https://github.com/OthmaneBlial/pdf-editor-offline/blob/main/docs/KNOWN_LIMITATIONS.md).
+- Text that runs right to left or vertically cannot be edited. Drawn signatures do not prove
+  who signed.
+- The five programs carry no developer signature. Each was run on its own system before
+  release, and the Linux ones are static. The npm installer checks size and SHA-256 before use.
+- These files are the command line program. The desktop app is
+  [built from source](https://github.com/OthmaneBlial/pdf-editor-offline#build-and-run).

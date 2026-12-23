@@ -1,7 +1,7 @@
 {
   "name": "pdf-editor-offline",
-  "version": "4.0.0-preview.4",
-  "description": "Native Rust PDF CLI preview; verified platform binary installer and launcher",
+  "version": "4.0.0-preview.5",
+  "description": "Edit, redact, fill in, merge and read PDF files from the command line, offline. Native Rust program with a verified installer",
   "license": "MIT",
   "type": "module",
   "engines": { "node": ">=22" },
@@ -15,5 +15,5 @@
   "repository": { "type": "git", "url": "git+https://github.com/OthmaneBlial/pdf-editor-offline.git" },
   "homepage": "https://github.com/OthmaneBlial/pdf-editor-offline",
   "bugs": { "url": "https://github.com/OthmaneBlial/pdf-editor-offline/issues" },
-  "keywords": ["pdf", "offline", "rust", "native", "cli"]
+  "keywords": ["pdf", "pdf-editor", "redact", "ocr", "merge", "forms", "offline", "rust", "native", "cli"]
 }

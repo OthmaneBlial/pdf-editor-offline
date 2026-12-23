@@ -146,7 +146,7 @@ impl Reader {
             .lines()
             .skip(1)
             .map(str::trim)
-            .filter(|name| is_language(name) && !["osd", "equ"].contains(name))
+            .filter(|name| is_language(name) && !["osd", "equ", "snum"].contains(name))
             .map(str::to_owned)
             .collect::<Vec<_>>();
         languages.sort();

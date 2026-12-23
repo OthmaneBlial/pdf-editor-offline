@@ -2247,7 +2247,7 @@ dependencies = [
 
 [[package]]
 name = "native-evidence"
-version = "4.0.0-preview.4"
+version = "4.0.0-preview.5"
 dependencies = [
  "serde_json",
  "sha2",
@@ -2679,7 +2679,7 @@ dependencies = [
 
 [[package]]
 name = "pdf-convert"
-version = "4.0.0-preview.4"
+version = "4.0.0-preview.5"
 dependencies = [
  "crc32fast",
  "image",
@@ -2698,7 +2698,7 @@ dependencies = [
 
 [[package]]
 name = "pdf-core"
-version = "4.0.0-preview.4"
+version = "4.0.0-preview.5"
 dependencies = [
  "encoding_rs",
  "getrandom 0.4.3",
@@ -2721,7 +2721,7 @@ dependencies = [
 
 [[package]]
 name = "pdf-editor-offline-cli"
-version = "4.0.0-preview.4"
+version = "4.0.0-preview.5"
 dependencies = [
  "clap",
  "clap_complete",
@@ -2739,7 +2739,7 @@ dependencies = [
 
 [[package]]
 name = "pdf-editor-offline-native"
-version = "4.0.0-preview.4"
+version = "4.0.0-preview.5"
 dependencies = [
  "eframe",
  "lopdf",
@@ -2758,14 +2758,14 @@ dependencies = [
 
 [[package]]
 name = "pdf-fonts"
-version = "4.0.0-preview.4"
+version = "4.0.0-preview.5"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "pdf-render"
-version = "4.0.0-preview.4"
+version = "4.0.0-preview.5"
 dependencies = [
  "hayro",
  "lopdf",
@@ -2776,7 +2776,7 @@ dependencies = [
 
 [[package]]
 name = "pdf-worker"
-version = "4.0.0-preview.4"
+version = "4.0.0-preview.5"
 dependencies = [
  "libc",
  "lopdf",

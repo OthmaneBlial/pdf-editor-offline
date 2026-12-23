@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased — current Rust source
+## 4.0.0-preview.5 — 23 December 2026
+
+Most of this version is the work of [ChaimaaAouloul](https://github.com/ChaimaaAouloul), in
+[pull request 56](https://github.com/OthmaneBlial/pdf-editor-offline/pull/56). Thank you.
+The npm package holds the command line program; the desktop app is built from this source.
 
 - Edit the text of existing PDFs in place: click a paragraph, title or table cell on
   the page and type. Lines wrap, justify and align as before, and the preview shows
@@ -71,6 +75,8 @@
   row. This was refused by mistake.
 - Show highlights of other programs without hiding the marked words.
 - Show file names and ages when unsaved work can be recovered.
+- Offer only real languages for reading scans. Tesseract from Homebrew also lists `snum`,
+  which reads serial numbers.
 
 - Add native typed and image visual signature modes through the existing overlay
   workflows, retaining active font/redaction drafts and guarded durable history.
@@ -86,8 +92,6 @@
   unfinished.
 - Add supported permanent ASCII text redaction with actual-byte verification,
   and harden Unicode expansion and CMap range/origin handling.
-
-These changes are absent from the immutable published preview.4.
 
 ## 4.0.0-preview.4 — 13 October 2026
 

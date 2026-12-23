@@ -383,7 +383,7 @@ mod tests {
     /// A program that speaks like Tesseract and always sees the same two words.
     fn fake(folder: &std::path::Path) -> Reader {
         let path = folder.join("tesseract");
-        let script = "#!/bin/sh\nif [ \"$1\" = --list-langs ]; then printf 'List of available languages (3):\\neng\\nfra\\nosd\\n'; exit; fi\ncat > /dev/null\nprintf 'level\\tpage_num\\tblock_num\\tpar_num\\tline_num\\tword_num\\tleft\\ttop\\twidth\\theight\\tconf\\ttext\\n5\\t1\\t1\\t1\\t1\\t1\\t300\\t300\\t200\\t50\\t95\\tRecognizable\\n5\\t1\\t1\\t1\\t1\\t2\\t520\\t300\\t200\\t50\\t95\\thandwriting\\n'\n";
+        let script = "#!/bin/sh\nif [ \"$1\" = --list-langs ]; then printf 'List of available languages (4):\\neng\\nfra\\nosd\\nsnum\\n'; exit; fi\ncat > /dev/null\nprintf 'level\\tpage_num\\tblock_num\\tpar_num\\tline_num\\tword_num\\tleft\\ttop\\twidth\\theight\\tconf\\ttext\\n5\\t1\\t1\\t1\\t1\\t1\\t300\\t300\\t200\\t50\\t95\\tRecognizable\\n5\\t1\\t1\\t1\\t1\\t2\\t520\\t300\\t200\\t50\\t95\\thandwriting\\n'\n";
         std::fs::write(&path, script).unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
         Reader::at(path).unwrap()
