@@ -67,9 +67,11 @@ complete static TrueType or supported CID-keyed CFF1 programs. Missing glyphs,
 unsupported font programs and layout overflow are refused; there is no silent
 font substitution. See the [form font boundaries](FORMS_RUST.md).
 
-Signed and successfully decrypted inputs remain read-only. Tagged pages are
-refused until semantic tagging support is implemented. Malformed or unbalanced
-source graphics, text and marked-content state is refused before publication.
+Signed and successfully decrypted inputs remain read-only. Additions are marked
+as artifacts: on tagged pages the existing structure stays valid, but the new text
+is not part of it, so assistive technology that follows the tags can skip it.
+States that a page leaves open are closed before the addition. Closing more states
+than the page opened is refused.
 The source artwork is isolated from the overlay's graphics state, including
 existing transforms, clipping and unfinished paths.
 

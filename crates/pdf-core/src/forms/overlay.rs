@@ -84,10 +84,44 @@ pub(super) fn contents(
     }
     Ok(())
 }
-pub(super) fn balanced(bytes: &[u8]) -> Result<usize> {
+/// What it takes to paint after existing page content without inheriting its state.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) struct Source {
+    pub operators: usize,
+    /// Saved graphics states, marked sequences and text the page never closes.
+    graphics: usize,
+    marked: usize,
+    text: bool,
+}
+
+impl Source {
+    /// Close the page content and paint one resource. The page's structure tree does not
+    /// know the addition, so it is marked as an artifact: the tagged content stays valid.
+    pub fn paint(self, matrix: Option<[f64; 6]>, name: Vec<u8>) -> Result<Vec<u8>> {
+        let mut operations = Vec::new();
+        if self.text {
+            operations.push(op("ET", vec![]));
+        }
+        operations.extend((0..self.marked).map(|_| op("EMC", vec![])));
+        // A pending clipping path is consumed inside the state that owns it.
+        operations.push(op("n", vec![]));
+        operations.extend((0..=self.graphics).map(|_| op("Q", vec![])));
+        operations.push(op("BMC", vec![Object::Name(b"Artifact".to_vec())]));
+        operations.push(op("q", vec![]));
+        if let Some(matrix) = matrix {
+            operations.push(op("cm", matrix.into_iter().map(real).collect()));
+        }
+        operations.push(op("Do", vec![Object::Name(name)]));
+        operations.push(op("Q", vec![]));
+        operations.push(op("EMC", vec![]));
+        Ok(Content { operations }.encode()?)
+    }
+}
+
+pub(super) fn inspect(bytes: &[u8]) -> Result<Source> {
     let content = Content::decode_strict(bytes)?;
-    if content.operations.len() > 100_000 {
-        return Err(Error::Limit("overlay source exceeds 100000 operators"));
+    if content.operations.len() > 500_000 {
+        return Err(Error::Limit("overlay source exceeds 500000 operators"));
     }
     let count = content.operations.len();
     let mut graphics = 0usize;
@@ -129,15 +163,16 @@ pub(super) fn balanced(bytes: &[u8]) -> Result<usize> {
             _ => {}
         }
     }
-    if graphics != 0 || marked != 0 || text {
-        return Err(Error::Refused(
-            "overlay requires balanced source graphics and text",
-        ));
-    }
-    Ok(count)
+    Ok(Source {
+        operators: count,
+        graphics,
+        marked,
+        text,
+    })
 }
 
 struct OverlayPlan {
+    source: Source,
     page_id: ObjectId,
     ids: Vec<ObjectId>,
     resources: Dictionary,
@@ -151,8 +186,12 @@ struct OverlayPlan {
 impl PdfDocument {
     /// Add a top-aligned Unicode overlay using an explicitly chosen covering font.
     /// Exact line breaks are preserved; wrapping is bounded, overflow is refused.
+    /// On a turned page the text is upright as the page is shown.
     pub fn add_text_overlay(&mut self, overlay: &TextOverlay, font_bytes: &[u8]) -> Result<()> {
-        self.add_text_overlay_batch(&[(overlay.clone(), 0)], font_bytes)
+        self.validate_selection(&[overlay.page])?;
+        let page = &self.info()?.pages[overlay.page as usize - 1];
+        let rotation = u16::try_from(page.rotation.rem_euclid(360)).unwrap_or(0);
+        self.add_text_overlay_batch(&[(overlay.clone(), rotation)], font_bytes)
     }
     pub(super) fn add_text_overlay_batch(
         &mut self,
@@ -207,17 +246,7 @@ impl PdfDocument {
             let prefix = candidate.add_object(Stream::new(Dictionary::new(), b"q\n".to_vec()));
             let suffix = candidate.add_object(Stream::new(
                 Dictionary::new(),
-                Content {
-                    operations: vec![
-                        op("n", vec![]),
-                        op("Q", vec![]),
-                        op("q", vec![]),
-                        op("cm", plan.matrix.into_iter().map(real).collect()),
-                        op("Do", vec![Object::Name(plan.name)]),
-                        op("Q", vec![]),
-                    ],
-                }
-                .encode()?,
+                plan.source.paint(Some(plan.matrix), plan.name)?,
             ));
             let mut contents = vec![Object::Reference(prefix)];
             contents.extend(plan.ids.into_iter().map(Object::Reference));
@@ -284,21 +313,6 @@ impl PdfDocument {
                 ));
             }
         }
-        let catalog = budget
-            .resolve(&self.document, self.document.trailer.get(b"Root")?)?
-            .1
-            .as_dict()?;
-        if catalog.has(b"StructTreeRoot")
-            || self
-                .document
-                .get_object(page_id)?
-                .as_dict()?
-                .has(b"StructParents")
-        {
-            return Err(Error::Refused(
-                "text overlays on tagged pages need semantic tagging support",
-            ));
-        }
         let mut source = Vec::new();
         let mut ids = Vec::new();
         if let Ok(value) = self
@@ -324,8 +338,8 @@ impl PdfDocument {
         if budget.appearance_bytes > crate::MAX_STREAM_BYTES {
             return Err(Error::Limit("overlay batch decoded source exceeds 32 MiB"));
         }
-        let original_operators = balanced(&source)?;
-        budget.work(original_operators)?;
+        let original = inspect(&source)?;
+        budget.work(original.operators)?;
         let resources = crate::structure::inherited_raw(&self.document, page_id, b"Resources")?
             .map(|v| {
                 budget
@@ -354,11 +368,11 @@ impl PdfDocument {
             }
         }
         let mut name = b"NativeTextOverlay".to_vec();
-        for index in 0..=100_000 {
+        for index in 0..=500_000 {
             if !xobjects.is_some_and(|v| v.has(&name)) {
                 break;
             }
-            if index == 100_000 {
+            if index == 500_000 {
                 return Err(Error::Limit("overlay resource name budget"));
             }
             name = format!("NativeTextOverlay{index}").into_bytes();
@@ -428,12 +442,13 @@ impl PdfDocument {
                 ]);
             }
         }
-        if original_operators
+        if original
+            .operators
             .saturating_add(operations.len())
-            .saturating_add(7)
-            > 100_000
+            .saturating_add(9)
+            > 500_000
         {
-            return Err(Error::Limit("text overlay exceeds 100000 operators"));
+            return Err(Error::Limit("text overlay exceeds 500000 operators"));
         }
         budget.work(operations.len())?;
         let encoded = Content { operations }.encode()?;
@@ -447,6 +462,7 @@ impl PdfDocument {
             _ => [0.0, -1.0, 1.0, 0.0, x0, y1],
         };
         Ok(OverlayPlan {
+            source: original,
             page_id,
             ids,
             resources: resources.cloned().unwrap_or_default(),

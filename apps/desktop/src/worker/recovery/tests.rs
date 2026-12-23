@@ -572,13 +572,7 @@ fn discovery_shows_busy_empty_private_backups_and_rejects_traversal() {
     assert_eq!(retained.documents, 0);
     assert!(retained.bytes > 0 && !retained.busy);
     #[cfg(unix)]
-    assert!(
-        retained
-            .error
-            .as_ref()
-            .unwrap()
-            .contains("Older than seven days")
-    );
+    assert!(retained.modified.unwrap().elapsed().unwrap() > Duration::from_secs(7 * 24 * 60 * 60));
     current.discard(&prior_id).unwrap();
     assert!(!sessions.join(prior_id).exists());
 }

@@ -278,6 +278,7 @@ mod tests {
                     object_count: 5,
                     encrypted: false,
                     signature_fields: 0,
+                    repaired: false,
                     pages: (1..=3)
                         .map(|number| pdf_core::PageInfo {
                             number,

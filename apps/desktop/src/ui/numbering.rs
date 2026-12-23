@@ -195,7 +195,7 @@ impl EditorApp {
                     }
                     ui.label(egui::RichText::new("Color").weak());
                     let mut rgb = d.request.color.map(|v| v as f32);
-                    if ui.color_edit_button_rgb(&mut rgb).changed() {
+                    if crate::color::button(ui, "Color", &mut rgb) {
                         d.request.color = rgb.map(f64::from);
                     }
                     ui.end_row();

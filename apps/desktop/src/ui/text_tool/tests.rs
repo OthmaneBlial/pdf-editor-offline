@@ -420,6 +420,59 @@ fn typing_shows_the_lines_the_page_will_have() {
     }
 }
 
+/// White words on a dark band stay on that band, and take another color when asked.
+#[test]
+fn words_keep_the_background_and_get_the_color_that_was_clicked() {
+    let mut robot = Robot::open("../../examples/sample_pdfs/invoice.pdf");
+    let tab = robot.app.selected().unwrap().id;
+    robot.wait("the page", |app| {
+        app.pages
+            .iter()
+            .any(|(key, entry)| key.tab == tab && entry.backdrop.is_some())
+    });
+    let block = robot.text("Price");
+    assert_eq!(block.color, Some([1.0; 3]));
+    robot.click_text("Price");
+    let band = robot.draft().unwrap().paper();
+    let [r, g, b, _] = band.to_array();
+    assert!(b > r && b > g && r < 60, "{band:?}");
+    assert!(
+        robot.shapes.iter().any(
+            |shape| matches!(&shape.shape, egui::Shape::Rect(shape) if shape.fill == band && shape.stroke.width == 1.5)
+        ),
+        "the text field has another color"
+    );
+    let label = robot
+        .shapes
+        .iter()
+        .find_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) if text.galley.text() == "Color" => {
+                Some(text.pos + text.galley.rect.right_center().to_vec2())
+            }
+            _ => None,
+        })
+        .unwrap();
+    robot.click(label + vec2(25.0, 0.0));
+    for _ in 0..8 {
+        robot.step(vec![]);
+    }
+    let yellow = egui::Color32::from_rgb(250, 204, 21);
+    let swatch = robot
+        .shapes
+        .iter()
+        .find_map(|shape| match &shape.shape {
+            egui::Shape::Rect(shape) if shape.fill == yellow => Some(shape.rect.center()),
+            _ => None,
+        })
+        .unwrap();
+    robot.click(swatch);
+    assert_eq!(robot.draft().unwrap().ink(), yellow);
+    robot.key(Key::Enter, Modifiers::COMMAND);
+    robot.applied(1);
+    let color = robot.text("Price").color.unwrap();
+    assert_eq!(crate::color::screen(color), yellow);
+}
+
 #[test]
 fn error_text_is_written_for_people() {
     assert_eq!(

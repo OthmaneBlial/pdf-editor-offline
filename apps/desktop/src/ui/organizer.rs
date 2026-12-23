@@ -242,6 +242,7 @@ mod tests {
                     object_count: 5,
                     encrypted: false,
                     signature_fields: 0,
+                    repaired: false,
                     pages: vec![pdf_core::PageInfo {
                         number: 1,
                         media_box: [0.0, 0.0, 100.0, 80.0],

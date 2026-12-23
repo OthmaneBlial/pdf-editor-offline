@@ -291,7 +291,7 @@ impl EditorApp {
                                     ui.end_row();
                                 }
                                 ui.label(egui::RichText::new("Line color").weak());
-                                d.edited |= ui.color_edit_button_rgb(&mut d.stroke).changed();
+                                d.edited |= crate::color::button(ui, "Line color", &mut d.stroke);
                                 ui.end_row();
                                 let label = ui.label(egui::RichText::new("Line width").weak());
                                 d.edited |= ui
@@ -307,7 +307,8 @@ impl EditorApp {
                                 if closed {
                                     d.edited |= ui.checkbox(&mut d.filled, "Fill").changed();
                                     if d.filled {
-                                        d.edited |= ui.color_edit_button_rgb(&mut d.fill).changed();
+                                        d.edited |=
+                                            crate::color::button(ui, "Fill color", &mut d.fill);
                                     }
                                     ui.end_row();
                                 }
@@ -610,12 +611,7 @@ impl EditorApp {
             }
         }
         if let Some(shape) = d.shape.as_ref().filter(|s| finite_shape(s)) {
-            let mut c = egui::Color32::from_rgb(
-                (d.stroke[0] * 255.0) as u8,
-                (d.stroke[1] * 255.0) as u8,
-                (d.stroke[2] * 255.0) as u8,
-            );
-            c = c.gamma_multiply(d.opacity as f32);
+            let c = crate::color::screen(d.stroke).gamma_multiply(d.opacity as f32);
             let scale = (map.point([d.bounds[0] + 1.0, d.bounds[1]])
                 - map.point([d.bounds[0], d.bounds[1]]))
             .length();
@@ -625,12 +621,7 @@ impl EditorApp {
                 egui::Stroke::NONE
             };
             let fill = if d.filled {
-                egui::Color32::from_rgb(
-                    (d.fill[0] * 255.0) as u8,
-                    (d.fill[1] * 255.0) as u8,
-                    (d.fill[2] * 255.0) as u8,
-                )
-                .gamma_multiply(d.opacity as f32)
+                crate::color::screen(d.fill).gamma_multiply(d.opacity as f32)
             } else {
                 egui::Color32::TRANSPARENT
             };

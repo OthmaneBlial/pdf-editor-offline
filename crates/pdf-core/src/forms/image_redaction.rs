@@ -330,7 +330,7 @@ impl PdfDocument {
         }
         let (candidate, second) = candidate.sanitized_copy()?;
         let bytes = candidate.verified_bytes()?;
-        let reopened = Self::from_bytes(&bytes, None)?;
+        let reopened = Self::load(&bytes, None)?;
         if reopened.verified_bytes()? != bytes {
             return Err(Error::Verification(
                 "image redaction rewrite is not canonical",

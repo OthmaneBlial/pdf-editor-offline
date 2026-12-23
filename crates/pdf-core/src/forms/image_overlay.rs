@@ -1,11 +1,7 @@
 //! Insert one bounded image asset; never replace or remove existing page content.
 use super::{Budget, appearance, overlay};
 use crate::{Error, PdfDocument, Result};
-use lopdf::{
-    Dictionary, Object, Stream,
-    content::{Content, Operation},
-    dictionary,
-};
+use lopdf::{Dictionary, Object, Stream, dictionary};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -244,9 +240,6 @@ pub(super) fn image_asset(pdf: &PdfDocument) -> Result<Asset> {
         profile,
     })
 }
-fn real(value: f64) -> Object {
-    Object::Real(value as f32)
-}
 pub(super) fn import_asset(document: &mut lopdf::Document, asset: Asset) -> lopdf::ObjectId {
     let mut image = asset.image;
     image.dict.set("Length", image.content.len() as i64);
@@ -317,21 +310,6 @@ impl PdfDocument {
             }
         }
         let mut budget = Budget::new();
-        let catalog = budget
-            .resolve(&self.document, self.document.trailer.get(b"Root")?)?
-            .1
-            .as_dict()?;
-        if catalog.has(b"StructTreeRoot")
-            || self
-                .document
-                .get_object(page_id)?
-                .as_dict()?
-                .has(b"StructParents")
-        {
-            return Err(Error::Refused(
-                "image overlays on tagged pages need semantic tagging support",
-            ));
-        }
         let mut ids = Vec::new();
         let mut source = Vec::new();
         if let Ok(value) = self
@@ -350,8 +328,9 @@ impl PdfDocument {
                 0,
             )?;
         }
-        if overlay::balanced(&source)?.saturating_add(7) > 100_000 {
-            return Err(Error::Limit("image overlay exceeds 100000 operators"));
+        let original = overlay::inspect(&source)?;
+        if original.operators.saturating_add(9) > 500_000 {
+            return Err(Error::Limit("image overlay exceeds 500000 operators"));
         }
         let resources = crate::structure::inherited_raw(&self.document, page_id, b"Resources")?
             .map(|value| {
@@ -381,11 +360,11 @@ impl PdfDocument {
             }
         }
         let mut name = b"NativeImageOverlay".to_vec();
-        for index in 0..=100_000 {
+        for index in 0..=500_000 {
             if !xobjects.is_some_and(|values| values.has(&name)) {
                 break;
             }
-            if index == 100_000 {
+            if index == 500_000 {
                 return Err(Error::Limit("image overlay resource-name budget"));
             }
             name = format!("NativeImageOverlay{index}").into_bytes();
@@ -410,19 +389,7 @@ impl PdfDocument {
             _ => [0.0, -h, w, 0.0, x0, y1],
         };
         let prefix = candidate.add_object(Stream::new(Dictionary::new(), b"q\n".to_vec()));
-        let tail = Content {
-            operations: vec![
-                // Consume any original pending path/clip inside its isolated
-                // graphics state before restoring the state for the new image.
-                Operation::new("n", vec![]),
-                Operation::new("Q", vec![]),
-                Operation::new("q", vec![]),
-                Operation::new("cm", matrix.into_iter().map(real).collect()),
-                Operation::new("Do", vec![Object::Name(name)]),
-                Operation::new("Q", vec![]),
-            ],
-        }
-        .encode()?;
+        let tail = original.paint(Some(matrix), name)?;
         let suffix = candidate.add_object(Stream::new(Dictionary::new(), tail));
         let mut contents = vec![Object::Reference(prefix)];
         contents.extend(ids.into_iter().map(Object::Reference));

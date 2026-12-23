@@ -1208,7 +1208,7 @@ impl PdfDocument {
         }
         prove(&candidate.document)?;
         let bytes = candidate.verified_bytes()?;
-        let reopened = PdfDocument::from_bytes(&bytes, None)?;
+        let reopened = PdfDocument::load(&bytes, None)?;
         prove(&reopened.document)?;
         Ok((candidate, plan.report))
     }

@@ -157,7 +157,8 @@ impl EditorApp {
             });
             count = pages.div_ceil(dialog.every.max(1) as usize);
             ui.label(format!(
-                "Opens {count} new tabs. Save each one where you want it. This document stays unchanged."
+                "Opens {}. Save each one where you want it. This document stays unchanged.",
+                crate::style::count(count, "new tab")
             ));
             crate::style::limits(ui, "Documents with bookmarks, forms, annotations or tags are refused, because splitting would break them. Signed and encrypted documents too. The parts together must stay under 128 MiB. A part can still carry unused data from other pages: splitting is not redaction.");
             if !current {

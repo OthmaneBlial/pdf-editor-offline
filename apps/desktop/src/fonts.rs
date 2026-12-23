@@ -15,14 +15,43 @@ pub fn built_in() -> PathBuf {
     BUILT_IN.into()
 }
 
-pub fn is_built_in(font: &Path) -> bool {
+fn is_built_in(font: &Path) -> bool {
     font == Path::new(BUILT_IN)
+}
+
+/// Stands for one of the bundled document fonts, like the name above.
+pub fn page_font(face: pdf_fonts::Face) -> PathBuf {
+    Path::new("built-in").join(page_name(face))
+}
+
+/// The bundled document font a choice stands for.
+pub fn page_face(font: &Path) -> Option<pdf_fonts::Face> {
+    pdf_fonts::Face::ALL
+        .into_iter()
+        .find(|face| page_font(*face) == font)
+}
+
+/// Name of a bundled document font family.
+pub fn family_title(family: pdf_fonts::Family) -> &'static str {
+    match family {
+        pdf_fonts::Family::Sans => "Sans, like Arial",
+        pdf_fonts::Family::Serif => "Serif, like Times",
+        pdf_fonts::Family::Mono => "Mono, like Courier",
+    }
+}
+
+/// Interface font closest to a chosen document font.
+pub fn preview_family(font: Option<&Path>) -> egui::FontFamily {
+    font.and_then(page_face)
+        .map_or(egui::FontFamily::Proportional, page_family)
 }
 
 /// Name shown for a chosen font.
 pub fn title(font: &Path) -> String {
     if is_built_in(font) {
         "IBM Plex Sans".into()
+    } else if let Some(face) = page_face(font) {
+        family_title(face.family).into()
     } else {
         font.file_name()
             .unwrap_or(font.as_os_str())
@@ -33,8 +62,14 @@ pub fn title(font: &Path) -> String {
 
 /// Bytes of a chosen font, from the app itself or from a bounded file read.
 pub fn read(font: &Path, limit: usize) -> Result<Vec<u8>, String> {
-    if is_built_in(font) {
-        let bytes = include_bytes!("../assets/fonts/ibm-plex/IBMPlexSans-Regular.ttf");
+    let bytes: Option<&[u8]> = if is_built_in(font) {
+        Some(include_bytes!(
+            "../assets/fonts/ibm-plex/IBMPlexSans-Regular.ttf"
+        ))
+    } else {
+        page_face(font).map(pdf_fonts::Face::bytes)
+    };
+    if let Some(bytes) = bytes {
         return if bytes.len() <= limit {
             Ok(bytes.to_vec())
         } else {
@@ -137,6 +172,18 @@ pub fn configure(context: &egui::Context) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_bundled_document_font_is_found_by_its_name() {
+        for face in pdf_fonts::Face::ALL {
+            let font = page_font(face);
+            assert_eq!(page_face(&font), Some(face));
+            assert_eq!(read(&font, 1 << 24).as_deref(), Ok(face.bytes()));
+            assert_eq!(preview_family(Some(&font)), page_family(face));
+        }
+        assert_eq!(page_face(&built_in()), None);
+        assert_eq!(page_face(Path::new("/tmp/Sans.ttf")), None);
+    }
 
     #[test]
     fn plex_leads_ui_families_and_symbol_fallback_renders_a_real_checkmark() {

@@ -51,6 +51,8 @@ pub struct SessionSummary {
     /// Combined current/undo/redo snapshot occurrences, not resident memory.
     pub bytes: usize,
     pub save_intents: usize,
+    /// Files of the documents that have one, unsaved documents first.
+    pub paths: Vec<PathBuf>,
 }
 
 #[derive(Debug, Clone)]
@@ -352,14 +354,14 @@ impl Journal {
 
     /// Metadata only: opaque PDF blobs are neither loaded nor parsed.
     pub fn summary(&self) -> SessionSummary {
+        let (unsaved, saved): (Vec<_>, Vec<_>) = self
+            .manifest
+            .documents
+            .iter()
+            .partition(|document| document.saved_revision != Some(document.current.revision));
         SessionSummary {
             document_count: self.manifest.documents.len(),
-            unsaved_documents: self
-                .manifest
-                .documents
-                .iter()
-                .filter(|document| document.saved_revision != Some(document.current.revision))
-                .count(),
+            unsaved_documents: unsaved.len(),
             bytes: self
                 .manifest
                 .documents
@@ -368,6 +370,11 @@ impl Journal {
                 .map(|s| s.length)
                 .sum(),
             save_intents: self.manifest.save_intents.len(),
+            paths: unsaved
+                .iter()
+                .chain(&saved)
+                .filter_map(|document| document.path.clone())
+                .collect(),
         }
     }
 

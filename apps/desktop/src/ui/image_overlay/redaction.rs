@@ -127,9 +127,9 @@ impl EditorApp {
             let danger = ui.visuals().error_fg_color;
             if let Some(report) = &d.removal_report {
                 ui.label(format!(
-                    "{} images removed from {} places. Save the new tab as a new file.",
-                    report.removed_image_objects,
-                    report.removed_draws.len()
+                    "{} removed from {}. Save the new tab to keep it.",
+                    crate::style::count(report.removed_image_objects, "image"),
+                    crate::style::count(report.removed_draws.len(), "place")
                 ));
                 let cleanup = &report.cleanup;
                 egui::Grid::new("image-redaction-report").num_columns(2).show(ui, |ui| {

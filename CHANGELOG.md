@@ -2,6 +2,22 @@
 
 ## Unreleased — current Rust source
 
+- Edit the text of existing PDFs in place: click a paragraph, title or table cell on
+  the page and type. Lines wrap, justify and align as before, and the preview shows
+  the lines the page will have. Font, size, color, bold, italic and position can
+  change. Fonts without the needed letters fall back to bundled Liberation fonts.
+  Replace a word in the whole document. Same features in the CLI: `list-text`,
+  `edit-text` and `replace-text`. Right-to-left, vertical and scanned text is refused.
+- Redesign the desktop app: tools beside the page, continuous pages, light theme by
+  default with a dark one, command search, a simple color picker.
+- Add text, drawings, images and page numbers to tagged PDFs (most Word exports) and
+  to pages that leave graphics states open. Both were refused before.
+- Open damaged PDFs: files cut short, with a wrong or missing cross-reference table, or
+  with references to missing objects. The app says so, and the original stays unchanged.
+- Add text in the bundled Sans, Serif and Mono fonts, upright on turned pages, in a
+  frame that grows with the text. A click on the page moves the frame there.
+- Show file names and ages when unsaved work can be recovered.
+
 - Add native typed and image visual signature modes through the existing overlay
   workflows, retaining active font/redaction drafts and guarded durable history.
   These add artwork, without certificate signing or personal asset storage.

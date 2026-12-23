@@ -370,7 +370,7 @@ impl EditorApp {
             crate::style::limits(ui, if dialog.replacement_mode {
                 "The new picture is stretched to the old one's frame. PNG or JPEG up to 32 MiB, 8192 pixels per side and 8 million pixels. The old picture can remain in the file: this is not redaction."
             } else {
-                "PNG or JPEG up to 32 MiB, 8192 pixels per side and 8 million pixels. The picture fills the frame and can stretch. Its own metadata is kept. Tagged pages are refused for now."
+                "PNG or JPEG up to 32 MiB, 8192 pixels per side and 8 million pixels. The picture fills the frame and can stretch. Its own metadata is kept. Screen readers do not announce it."
             });
             if dialog.visual_signature {
                 ui.small("This is a picture, not a certified digital signature.");

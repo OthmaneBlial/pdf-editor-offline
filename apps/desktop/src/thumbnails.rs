@@ -69,6 +69,7 @@ impl ThumbnailKey {
 pub struct Entry {
     pub texture: Option<egui::TextureHandle>,
     pub error: Option<String>,
+    pub backdrop: Option<crate::backdrop::Backdrop>,
     bytes: usize,
 }
 
@@ -140,10 +141,18 @@ impl<K: Copy + Eq + Hash> Cache<K> {
             Entry {
                 texture,
                 error,
+                backdrop: None,
                 bytes,
             },
         );
         self.lru.push_back(key);
+    }
+
+    /// Keep the colors behind the words of a picture for as long as the picture.
+    pub fn set_backdrop(&mut self, key: K, backdrop: crate::backdrop::Backdrop) {
+        if let Some(entry) = self.entries.get_mut(&key) {
+            entry.backdrop = Some(backdrop);
+        }
     }
 
     fn remove(&mut self, key: K) {

@@ -261,8 +261,49 @@ impl EditorApp {
             };
             ui.ctx().set_cursor_icon(cursor);
         }
-        if response.clicked() || response.drag_started() {
+        if response.drag_started() {
             response.request_focus();
+        }
+        if response.clicked()
+            && let Some(place) = response.interact_pointer_pos()
+        {
+            // A click beside the frame starts the text there. Typing goes on.
+            if let Some(rect) = map.rectangle(d.request.rectangle)
+                && !rect.expand(8.0).contains(place)
+            {
+                let corner = egui::pos2(place.x, place.y - rect.height().min(24.0) / 2.0);
+                let size = rect.size().min(image.right_bottom() - corner);
+                let size = size.max(egui::vec2(rect.width().min(60.0), 8.0));
+                let moved = egui::Rect::from_min_size(corner, size);
+                let inside = |p| map.inverse(p, d.snap);
+                if let (Some(a), Some(b)) = (inside(moved.min), inside(moved.max))
+                    && a[0] != b[0]
+                    && a[1] != b[1]
+                {
+                    d.request.rectangle = [
+                        a[0].min(b[0]),
+                        a[1].min(b[1]),
+                        a[0].max(b[0]),
+                        a[1].max(b[1]),
+                    ];
+                    d.error = None;
+                }
+            }
+            d.focus = true;
+        }
+        if response.has_focus() {
+            // Letters typed over the page belong to the text.
+            let typed: String = ui.input(|input| {
+                let texts = input.events.iter().filter_map(|event| match event {
+                    egui::Event::Text(text) => Some(text.as_str()),
+                    _ => None,
+                });
+                texts.collect()
+            });
+            if !typed.is_empty() {
+                d.request.value.push_str(&typed);
+                d.focus = true;
+            }
         }
         if response.drag_started()
             && let Some(start) = ui.input(|i| i.pointer.press_origin())
@@ -349,6 +390,9 @@ impl EditorApp {
         if response.drag_stopped() {
             d.gesture = None;
         }
+        if d.gesture.is_none() {
+            grow(ui, d, &map);
+        }
         if let Some(rect) = map.rectangle(d.request.rectangle) {
             let colors = crate::style::palette(ui.visuals().dark_mode);
             preview(ui, d, &map, rect);
@@ -369,25 +413,18 @@ impl EditorApp {
     }
 }
 
-/// Draw the typed text where it will land. Line breaks can differ slightly from the
-/// saved page, which is always measured with the chosen font itself.
-fn preview(ui: &egui::Ui, d: &super::Dialog, map: &PageMap, rect: egui::Rect) {
-    let [x0, _, x1, y1] = d.request.rectangle;
-    let width = map.point([x0, y1]).distance(map.point([x1, y1]));
-    let scale = width / (x1 - x0) as f32;
+/// The typed text as laid out in the frame.
+fn typed(ui: &egui::Ui, d: &super::Dialog, map: &PageMap) -> Option<std::sync::Arc<egui::Galley>> {
+    let scale = map.point([1.0, 0.0]).distance(map.point([0.0, 0.0]));
     let size = d.request.size as f32 * scale;
+    let width = map.rectangle(d.request.rectangle)?.width();
     if d.request.value.is_empty() || !size.is_finite() || !(1.0..=400.0).contains(&size) {
-        return;
+        return None;
     }
-    let color = egui::Rgba::from_rgb(
-        d.request.color[0] as f32,
-        d.request.color[1] as f32,
-        d.request.color[2] as f32,
-    );
     let mut job = egui::text::LayoutJob::simple(
         d.request.value.clone(),
-        egui::FontId::proportional(size),
-        color.into(),
+        egui::FontId::new(size, crate::fonts::preview_family(d.font_file.as_deref())),
+        crate::color::screen(d.request.color.map(|value| value as f32)),
         width,
     );
     job.halign = match d.request.alignment {
@@ -395,19 +432,51 @@ fn preview(ui: &egui::Ui, d: &super::Dialog, map: &PageMap, rect: egui::Rect) {
         pdf_core::TextAlignment::Center => egui::Align::Center,
         pdf_core::TextAlignment::Right => egui::Align::RIGHT,
     };
-    let anchor = match d.request.alignment {
-        pdf_core::TextAlignment::Left => x0,
-        pdf_core::TextAlignment::Center => (x0 + x1) / 2.0,
-        pdf_core::TextAlignment::Right => x1,
+    Some(ui.painter().layout_job(job))
+}
+
+/// Make the frame tall enough for its text, downwards as far as the page goes.
+fn grow(ui: &egui::Ui, d: &mut super::Dialog, map: &PageMap) {
+    let Some(galley) = typed(ui, d, map) else {
+        return;
     };
-    let galley = ui.painter().layout_job(job);
-    let angle = (map.rotation as f32).to_radians();
+    let Some(rect) = map.rectangle(d.request.rectangle) else {
+        return;
+    };
+    // The page measures lines with the font itself, which can round differently.
+    let wanted = (galley.rect.height() * 1.03 + 2.0).min(map.image.height());
+    if rect.height() >= wanted {
+        return;
+    }
+    let bottom = (rect.top() + wanted).min(map.image.bottom());
+    let taller = egui::Rect::from_min_max(egui::pos2(rect.left(), bottom - wanted), rect.max)
+        .with_max_y(bottom);
+    if let (Some(a), Some(b)) = (
+        map.inverse(taller.min, false),
+        map.inverse(taller.max, false),
+    ) {
+        d.request.rectangle = [
+            a[0].min(b[0]),
+            a[1].min(b[1]),
+            a[0].max(b[0]),
+            a[1].max(b[1]),
+        ];
+    }
+}
+
+/// Draw the typed text where it will land, upright as the page is shown.
+fn preview(ui: &egui::Ui, d: &super::Dialog, map: &PageMap, rect: egui::Rect) {
+    let Some(galley) = typed(ui, d, map) else {
+        return;
+    };
+    let anchor = match d.request.alignment {
+        pdf_core::TextAlignment::Left => rect.left(),
+        pdf_core::TextAlignment::Center => rect.center().x,
+        pdf_core::TextAlignment::Right => rect.right(),
+    };
     ui.painter()
         .with_clip_rect(rect.intersect(ui.clip_rect()))
-        .add(
-            egui::epaint::TextShape::new(map.point([anchor, y1]), galley, egui::Color32::BLACK)
-                .with_angle(angle),
-        );
+        .galley(egui::pos2(anchor, rect.top()), galley, egui::Color32::BLACK);
 }
 
 #[cfg(test)]

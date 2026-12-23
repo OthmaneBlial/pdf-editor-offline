@@ -20,6 +20,9 @@ pub struct RecoverySession {
     pub bytes: usize,
     pub busy: bool,
     pub error: Option<String>,
+    /// Files the copies belong to, unsaved ones first.
+    pub paths: Vec<PathBuf>,
+    pub modified: Option<SystemTime>,
 }
 
 pub struct RecoveredDocument {
@@ -114,44 +117,19 @@ impl Recovery {
                 .and_then(|name| name.to_str())
                 .ok_or("Invalid recovery session name")?
                 .to_owned();
-            let expired = candidate.modified.is_some_and(|modified| {
-                SystemTime::now()
-                    .duration_since(modified)
-                    .is_ok_and(|age| age > Duration::from_secs(7 * 24 * 60 * 60))
-            });
             let unsaved = matches!(&candidate.state, SessionState::Available(summary) if summary.unsaved_documents > 0 || summary.save_intents > 0);
-            let (documents, busy, mut error) = match candidate.state {
+            let (documents, busy, error, paths) = match candidate.state {
                 SessionState::Available(summary) => (
                     summary.document_count,
                     false,
-                    if summary.save_intents > 0 {
-                        Some(format!(
-                            "{} save acknowledgement(s) remain unresolved. Recovery preserves their artifacts and destinations.",
-                            summary.save_intents
-                        ))
-                    } else {
-                        None
-                    },
+                    (summary.save_intents > 0).then(|| {
+                        "A save was interrupted. Restore the work to finish that save.".into()
+                    }),
+                    summary.paths,
                 ),
-                SessionState::Active => (
-                    0,
-                    true,
-                    Some("Another application instance holds this session lock.".into()),
-                ),
-                SessionState::Invalid(reason) => (0, false, Some(reason)),
+                SessionState::Active => (0, true, None, vec![]),
+                SessionState::Invalid(reason) => (0, false, Some(reason), vec![]),
             };
-            if expired && !busy {
-                error = Some(format!(
-                    "Older than seven days; retained until explicit discard. {}",
-                    error.unwrap_or_default()
-                ));
-            }
-            if candidate.disk_bytes.is_none() {
-                error = Some(format!(
-                    "Disk usage could not be inspected. {}",
-                    error.unwrap_or_default()
-                ));
-            }
             let bytes = usize::try_from(candidate.disk_bytes.unwrap_or(0))
                 .map_err(|_| "Recovery disk usage exceeds the platform size range")?;
             sessions.push(RecoverySession {
@@ -161,6 +139,8 @@ impl Recovery {
                 bytes,
                 busy,
                 error,
+                paths,
+                modified: candidate.modified,
             });
         }
         Ok(Event::RecoveryListed { sessions })

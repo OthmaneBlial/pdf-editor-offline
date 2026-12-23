@@ -75,10 +75,11 @@ inside that state and adds an independent Form XObject with copied page
 resources. Original content streams and unrelated objects remain. Candidate
 serialization/reopening must succeed before the document changes.
 
-Signed/decrypted inputs and tagged pages are refused. Malformed or unbalanced
-source state, missing paint, invalid numbers, collapsed serialized bounds and
+Signed/decrypted inputs are refused. On tagged pages the drawing is marked as an
+artifact and the existing structure is kept. Source content that closes states it
+never opened, missing paint, invalid numbers, collapsed serialized bounds and
 budget violations leave the source unchanged. Coordinates are bounded to one
-million units in magnitude; complete page content is limited to 100,000 operators.
+million units in magnitude; complete page content is limited to 500,000 operators.
 Existing PDF stream, graph, object, input and process limits also apply.
 
 Tests exercise actual pointer/keyboard widgets, compact controls, stale drafts,

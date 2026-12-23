@@ -268,6 +268,11 @@ pub fn modal(
         .should_close()
 }
 
+/// "1 page" or "3 pages".
+pub fn count(count: usize, unit: &str) -> String {
+    format!("{count} {unit}{}", if count == 1 { "" } else { "s" })
+}
+
 /// Room around typed text.
 pub const FIELD: egui::Margin = egui::Margin::symmetric(8, 6);
 
@@ -301,9 +306,22 @@ pub fn font_picker(ui: &mut egui::Ui, font: &mut Option<std::path::PathBuf>, ext
         .selected_text(name)
         .width(ui.available_width())
         .show_ui(ui, |ui| {
+            use pdf_fonts::{Face, Family};
+            let current = font.as_deref().and_then(crate::fonts::page_face);
+            for family in [Family::Sans, Family::Serif, Family::Mono] {
+                let chosen = current.is_some_and(|face| face.family == family);
+                let title = crate::fonts::family_title(family);
+                if ui.selectable_label(chosen, title).clicked() {
+                    let face = Face {
+                        family,
+                        ..current.unwrap_or_default()
+                    };
+                    *font = Some(crate::fonts::page_font(face));
+                }
+            }
             let built_in = crate::fonts::built_in();
             if ui
-                .selectable_label(font.as_ref() == Some(&built_in), "IBM Plex Sans (built in)")
+                .selectable_label(font.as_ref() == Some(&built_in), "IBM Plex Sans")
                 .clicked()
             {
                 *font = Some(built_in);
@@ -316,6 +334,14 @@ pub fn font_picker(ui: &mut egui::Ui, font: &mut Option<std::path::PathBuf>, ext
                 *font = Some(path);
             }
         });
+    if let Some(mut face) = font.as_deref().and_then(crate::fonts::page_face) {
+        ui.horizontal(|ui| {
+            for (name, on) in [("Bold", &mut face.bold), ("Italic", &mut face.italic)] {
+                ui.toggle_value(on, name);
+            }
+        });
+        *font = Some(crate::fonts::page_font(face));
+    }
 }
 
 /// Left, center or right, as one row of buttons.

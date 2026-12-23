@@ -520,6 +520,7 @@ mod tests {
             object_count: 25,
             encrypted: false,
             signature_fields: 0,
+            repaired: false,
             pages: vec![],
         };
         let tab = Tab::new(

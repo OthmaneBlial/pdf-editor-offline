@@ -345,6 +345,7 @@ pub enum Event {
         status: DocumentStatus,
     },
     Rendered {
+        backdrop: crate::backdrop::Backdrop,
         key: RenderKey,
         image: RenderedPage,
     },
@@ -541,6 +542,8 @@ pub mod picture;
 mod recovery;
 #[cfg(test)]
 pub(crate) mod redaction_tests;
+#[cfg(test)]
+mod repair_tests;
 #[cfg(test)]
 mod sanitize_tests;
 #[cfg(test)]

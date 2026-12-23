@@ -297,18 +297,10 @@ fn unrelated_donor_catalog_actions_metadata_and_orphans_are_never_imported() {
     assert!(source.inspect_security().unwrap().actions.is_empty());
 }
 #[test]
-fn unbalanced_source_and_tagged_page_refusals_preserve_original_objects() {
-    for tagged in [false, true] {
+fn unbalanced_source_refusal_preserves_original_objects() {
+    {
         let mut source = Document::load_mem(&support::fixture(2)).unwrap();
-        if tagged {
-            let root = source.trailer.get(b"Root").unwrap().as_reference().unwrap();
-            source
-                .get_object_mut(root)
-                .unwrap()
-                .as_dict_mut()
-                .unwrap()
-                .set("StructTreeRoot", dictionary! {"Type"=>"StructTreeRoot"});
-        } else {
+        {
             let page = source.get_pages()[&1];
             let content = source
                 .get_object(page)

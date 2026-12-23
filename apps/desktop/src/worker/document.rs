@@ -518,9 +518,12 @@ impl WorkingDocument {
     }
 
     pub fn probe(path: &Path) -> Result<OpenResult, String> {
-        let bytes = pdf_core::read_pdf_bytes(path).map_err(|error| error.to_string())?;
+        let mut bytes = pdf_core::read_pdf_bytes(path).map_err(|error| error.to_string())?;
         let (result, reply) = execute(Operation::Open, &bytes)?;
-        if reply.kind != PayloadKind::None || !reply.payload.is_empty() {
+        // A damaged file comes back whole. It is new work until it is saved.
+        let repaired = reply.kind == PayloadKind::Pdf
+            && matches!(&result, DocumentResult::Info { info } if info.repaired);
+        if !repaired && (reply.kind != PayloadKind::None || !reply.payload.is_empty()) {
             return Err("Unexpected document information payload".into());
         }
         if let DocumentResult::PasswordRequired { incorrect: false } = result {
@@ -535,6 +538,9 @@ impl WorkingDocument {
         if info.encrypted {
             return Err("Encrypted opening must require explicit session-only consent".into());
         }
+        if repaired {
+            bytes = reply.payload;
+        }
         Ok(OpenResult::Open(Box::new(Self {
             current: Snapshot {
                 bytes: SharedBytes::from(bytes),
@@ -543,7 +549,7 @@ impl WorkingDocument {
             },
             undo: Vec::new(),
             redo: Vec::new(),
-            saved_revision: Some(0),
+            saved_revision: (!repaired).then_some(0),
             next_revision: 1,
             path: Some(std::path::absolute(path).map_err(|error| error.to_string())?),
             password: None,

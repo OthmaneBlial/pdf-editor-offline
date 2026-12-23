@@ -51,6 +51,49 @@ fn restore_blocker(session: &RecoverySession, tabs: usize, busy: bool) -> Option
     }
 }
 
+/// The documents of a session by name.
+fn title(session: &RecoverySession) -> String {
+    let names: Vec<_> = session
+        .paths
+        .iter()
+        .filter_map(|path| path.file_name())
+        .map(|name| name.to_string_lossy())
+        .collect();
+    let more = |shown: usize| session.documents.saturating_sub(shown);
+    match names.as_slice() {
+        [] if session.documents == 1 => "Untitled document".into(),
+        [] if session.documents > 0 => format!("{} untitled documents", session.documents),
+        [] => "Copies of closed documents".into(),
+        [name] if more(1) == 0 => (*name).to_string(),
+        [name] => format!("{name} and {} more", more(1)),
+        [first, second] if more(2) == 0 => format!("{first} and {second}"),
+        [first, second, ..] => format!("{first}, {second} and {} more", more(2)),
+    }
+}
+
+fn age(past: std::time::SystemTime, now: std::time::SystemTime) -> String {
+    let minutes = now.duration_since(past).unwrap_or_default().as_secs() / 60;
+    let (count, unit) = match minutes {
+        0 => return "just now".into(),
+        1..60 => (minutes, "minute"),
+        60..1440 => (minutes / 60, "hour"),
+        _ => (minutes / 1440, "day"),
+    };
+    format!("{count} {unit}{} ago", if count == 1 { "" } else { "s" })
+}
+
+fn size(bytes: usize) -> String {
+    match bytes.div_ceil(1024) {
+        kilobytes @ 0..1024 => format!("{kilobytes} KB"),
+        kilobytes => format!("{:.1} MB", kilobytes as f64 / 1024.0),
+    }
+}
+
+/// Tell screen readers which document a repeated button belongs to.
+fn named(button: &egui::Response, enabled: bool, name: String) {
+    button.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, &name));
+}
+
 impl EditorApp {
     pub(super) fn open_recovery(&mut self) {
         if self.text_tool.is_some() {
@@ -202,19 +245,31 @@ impl EditorApp {
                     "The app kept these copies on this computer when it closed without saving.",
                 );
             }
-            for (index, session) in self.recovery.sessions.iter().enumerate() {
+            for session in &self.recovery.sessions {
                 ui.push_id(&session.id, |ui| {
                     ui.separator();
-                    let documents = if session.documents == 1 {
-                        "1 document".into()
-                    } else {
-                        format!("{} documents", session.documents)
-                    };
-                    let size = session.bytes as f64 / 1_048_576.0;
-                    ui.label(
-                        egui::RichText::new(format!("{}. {documents}, {size:.1} MiB", index + 1))
-                            .text_style(egui::TextStyle::Button),
-                    );
+                    let title = title(session);
+                    let files: Vec<_> = session
+                        .paths
+                        .iter()
+                        .map(|path| path.display().to_string())
+                        .collect();
+                    let heading =
+                        ui.label(egui::RichText::new(&title).text_style(egui::TextStyle::Button));
+                    if !files.is_empty() {
+                        heading.on_hover_text(files.join("\n"));
+                    }
+                    let now = std::time::SystemTime::now();
+                    ui.weak(match session.modified {
+                        Some(modified) => {
+                            format!(
+                                "Last change {}, {}",
+                                age(modified, now),
+                                size(session.bytes)
+                            )
+                        }
+                        None => size(session.bytes),
+                    });
                     if let Some(error) = &session.error {
                         ui.colored_label(danger, error);
                     }
@@ -241,16 +296,16 @@ impl EditorApp {
                         });
                     } else {
                         ui.horizontal_wrapped(|ui| {
-                            let label = format!("Restore {}", index + 1);
                             let restorable = reason.is_none() && !pending;
-                            if ui
-                                .add_enabled(restorable, crate::style::primary(&label, dark))
-                                .clicked()
-                            {
+                            let button =
+                                ui.add_enabled(restorable, crate::style::primary("Restore", dark));
+                            named(&button, restorable, format!("Restore {title}"));
+                            if button.clicked() {
                                 restore = Some(session.id.clone());
                             }
-                            let label = format!("Delete {}…", index + 1);
-                            if ui.add_enabled(free, egui::Button::new(label)).clicked() {
+                            let button = ui.add_enabled(free, egui::Button::new("Delete…"));
+                            named(&button, free, format!("Delete the copies of {title}"));
+                            if button.clicked() {
                                 confirm = Some(session.id.clone());
                             }
                         });
@@ -414,7 +469,41 @@ mod tests {
             bytes: 4096,
             busy,
             error: None,
+            paths: vec!["/work/budget.pdf".into(), "/work/letter.pdf".into()],
+            modified: None,
         }
+    }
+    #[test]
+    fn sessions_are_shown_by_file_name_and_age() {
+        let mut session = session(false);
+        assert_eq!(title(&session), "budget.pdf and letter.pdf");
+        session.documents = 5;
+        assert_eq!(title(&session), "budget.pdf, letter.pdf and 3 more");
+        session.paths.pop();
+        assert_eq!(title(&session), "budget.pdf and 4 more");
+        session.documents = 1;
+        assert_eq!(title(&session), "budget.pdf");
+        session.paths.clear();
+        assert_eq!(title(&session), "Untitled document");
+        session.documents = 3;
+        assert_eq!(title(&session), "3 untitled documents");
+        session.documents = 0;
+        assert_eq!(title(&session), "Copies of closed documents");
+
+        let now = std::time::SystemTime::now();
+        let before = |seconds| age(now - std::time::Duration::from_secs(seconds), now);
+        assert_eq!(before(20), "just now");
+        assert_eq!(before(60), "1 minute ago");
+        assert_eq!(before(59 * 60 + 59), "59 minutes ago");
+        assert_eq!(before(7200), "2 hours ago");
+        assert_eq!(before(26 * 3600), "1 day ago");
+        assert_eq!(before(9 * 86400), "9 days ago");
+        let later = now + std::time::Duration::from_secs(500);
+        assert_eq!(age(later, now), "just now", "the clock was changed");
+
+        assert_eq!(size(0), "0 KB");
+        assert_eq!(size(1025), "2 KB");
+        assert_eq!(size(3 << 20), "3.0 MB");
     }
     fn status() -> DocumentStatus {
         DocumentStatus {
@@ -424,6 +513,7 @@ mod tests {
                 object_count: 5,
                 encrypted: false,
                 signature_fields: 0,
+                repaired: false,
                 pages: vec![],
             },
             revision: 8,
@@ -603,7 +693,7 @@ mod tests {
         app.recovery.open = true;
         app.recovery.sessions = vec![session(false)];
         let context = egui::Context::default();
-        click_label(&mut app, &context, "Delete 1…");
+        click_label(&mut app, &context, "Delete…");
         assert_eq!(
             app.recovery.confirm_discard.as_deref(),
             Some("opaque-session")
@@ -622,7 +712,7 @@ mod tests {
         app.recovery.open = true;
         app.recovery.sessions = vec![session(true)];
         let context = egui::Context::default();
-        click_label(&mut app, &context, "Restore 1");
+        click_label(&mut app, &context, "Restore");
         assert!(app.recovery.pending.is_none());
         assert!(app.tabs.is_empty());
         click_label(&mut app, &context, "Close");

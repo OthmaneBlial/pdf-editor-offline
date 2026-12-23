@@ -48,7 +48,7 @@ impl PdfDocument {
 
     fn decrypted_view_bytes(&self) -> Result<Vec<u8>> {
         let bytes = save::serialize_bounded(&self.document, MAX_INPUT_BYTES)?;
-        let reopened = Self::from_bytes(&bytes, None)?;
+        let reopened = Self::load(&bytes, None)?;
         if reopened.encrypted_input
             || reopened.info()?.pages != self.info()?.pages
             || reopened.pages != self.pages

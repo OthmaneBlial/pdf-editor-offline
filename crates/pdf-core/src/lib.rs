@@ -14,6 +14,7 @@ mod notes;
 mod page_text;
 mod pages;
 mod redaction;
+mod repair;
 mod sanitize;
 mod save;
 pub mod selection;
@@ -71,6 +72,9 @@ pub struct DocumentInfo {
     pub encrypted: bool,
     pub signature_fields: usize,
     pub pages: Vec<PageInfo>,
+    /// The file was damaged and its objects had to be found one by one.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub repaired: bool,
 }
 
 #[derive(Clone)]
@@ -78,6 +82,7 @@ pub struct PdfDocument {
     document: Document,
     pages: Vec<ObjectId>,
     encrypted_input: bool,
+    repaired: bool,
 }
 
 impl PdfDocument {
@@ -93,18 +98,64 @@ impl PdfDocument {
         if !bytes.starts_with(b"%PDF-") {
             return Err(Error::Invalid("missing PDF header"));
         }
-        let document = Document::load_mem_with_options(
-            bytes,
-            LoadOptions {
-                password: password.map(str::to_owned),
-                strict: true,
-                max_decompressed_size: Some(MAX_STREAM_BYTES),
-                ..Default::default()
-            },
-        )?;
+        let first = Self::load(bytes, password);
+        let damaged = match &first {
+            Err(Error::Pdf(error)) => !matches!(
+                error,
+                // A limit is a decision, not damage.
+                lopdf::Error::InvalidPassword
+                    | lopdf::Error::Decryption(_)
+                    | lopdf::Error::Decompress(_)
+                    | lopdf::Error::ReferenceLimit
+                    | lopdf::Error::RecursionLimit
+            ),
+            Err(Error::Invalid(_)) => true,
+            _ => false,
+        };
+        if !damaged {
+            return first;
+        }
+        // Keep the first reason when the second try does not help either.
+        Self::repair(bytes, password).or(first)
+    }
+
+    /// Read an intact file. Checks of saved bytes use this, so that they never accept
+    /// output that would need a repair.
+    fn load(bytes: &[u8], password: Option<&str>) -> Result<Self> {
+        let document = Self::parse(bytes, password, true)?;
         let encrypted_input =
             document.trailer.has(b"Encrypt") || document.encryption_state.is_some();
         Self::from_document(document, encrypted_input)
+    }
+
+    fn parse(bytes: &[u8], password: Option<&str>, strict: bool) -> Result<Document> {
+        Ok(Document::load_mem_with_options(
+            bytes,
+            LoadOptions {
+                password: password.map(str::to_owned),
+                strict,
+                max_decompressed_size: Some(MAX_STREAM_BYTES),
+                ..Default::default()
+            },
+        )?)
+    }
+
+    fn repair(bytes: &[u8], password: Option<&str>) -> Result<Self> {
+        let mut document = match Self::parse(bytes, password, true) {
+            Ok(document) => document,
+            Err(error) => match repair::with_new_table(bytes)? {
+                // Objects that cannot be read are left out, as other readers do.
+                Some(repaired) => Self::parse(&repaired, password, false)?,
+                None => return Err(error),
+            },
+        };
+        if document.trailer.has(b"Encrypt") || document.encryption_state.is_some() {
+            return Err(Error::Invalid("a protected file cannot be repaired"));
+        }
+        repair::drop_missing(&mut document);
+        let mut result = Self::from_document(document, false)?;
+        result.repaired = true;
+        Ok(result)
     }
 
     fn from_document(document: Document, encrypted_input: bool) -> Result<Self> {
@@ -114,6 +165,7 @@ impl PdfDocument {
             document,
             pages,
             encrypted_input,
+            repaired: false,
         };
         result.info()?;
         Ok(result)
@@ -153,6 +205,7 @@ impl PdfDocument {
             encrypted: self.encrypted_input,
             signature_fields: structure::signature_fields(&self.document)?,
             pages,
+            repaired: self.repaired,
         })
     }
 
@@ -239,7 +292,7 @@ impl PdfDocument {
     pub fn verified_bytes(&self) -> Result<Vec<u8>> {
         self.ensure_editable()?;
         let bytes = save::serialize_bounded(&self.document, MAX_INPUT_BYTES)?;
-        let reopened = Self::from_bytes(&bytes, None)?;
+        let reopened = Self::load(&bytes, None)?;
         if reopened.info()?.pages != self.info()?.pages || reopened.pages != self.pages {
             return Err(Error::Verification(
                 "page structure changed during serialization",

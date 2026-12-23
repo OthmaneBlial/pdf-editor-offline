@@ -51,9 +51,32 @@ struct Draft {
     /// Where the text was clicked, to put the cursor there.
     cursor: Option<egui::Pos2>,
     focus: bool,
+    /// The color behind the text, once the page picture is known.
+    backdrop: Option<egui::Color32>,
 }
 
 impl Draft {
+    fn new(
+        tab: &crate::state::Tab,
+        page: usize,
+        text: &pdf_core::PageText,
+        block: &TextBlock,
+        cursor: Option<egui::Pos2>,
+    ) -> Self {
+        Self {
+            tab: tab.id,
+            revision: tab.status.revision,
+            page,
+            digest: text.digest,
+            text: block.text(),
+            block: block.clone(),
+            style: TextStyle::default(),
+            offset: [0.0; 2],
+            cursor,
+            focus: true,
+            backdrop: None,
+        }
+    }
     fn changed(&self) -> bool {
         self.text != self.block.text()
             || self.offset != [0.0; 2]
@@ -73,11 +96,13 @@ impl Draft {
         }
     }
     fn ink(&self) -> egui::Color32 {
-        let [r, g, b] = self.color().map(|value| (value * 255.0).round() as u8);
-        egui::Color32::from_rgb(r, g, b)
+        crate::color::screen(self.color())
     }
-    /// Background that keeps the text readable.
+    /// The color behind the text on the page, or else one that keeps it readable.
     fn paper(&self) -> egui::Color32 {
+        if let Some(color) = self.backdrop {
+            return color;
+        }
         let [r, g, b] = self.color();
         if 0.3 * r + 0.59 * g + 0.11 * b > 0.72 {
             egui::Color32::from_gray(58)
@@ -497,18 +522,7 @@ impl EditorApp {
                     size(a).total_cmp(&size(b))
                 })
         };
-        let new_draft = |block: &TextBlock, cursor| Draft {
-            tab: tab.id,
-            revision: tab.status.revision,
-            page,
-            digest: text.digest,
-            text: block.text(),
-            block: block.clone(),
-            style: TextStyle::default(),
-            offset: [0.0; 2],
-            cursor,
-            focus: true,
-        };
+        let new_draft = |block: &TextBlock, cursor| Draft::new(tab, page, text, block, cursor);
         let pointer = whole.hover_pos().filter(|_| enabled);
         let hovered = pointer.and_then(at);
         let chosen = tool
@@ -580,6 +594,25 @@ impl EditorApp {
         else {
             return;
         };
+        if draft.backdrop.is_none() {
+            draft.backdrop = self
+                .pages
+                .iter()
+                .filter(|(key, _)| {
+                    (key.tab, key.page, key.revision) == (tab.id, page, draft.revision)
+                })
+                .max_by_key(|(key, _)| key.pixel_size[0])
+                .and_then(|(_, entry)| entry.backdrop.as_ref())
+                .and_then(|backdrop| {
+                    let area = area(&map, &draft.block);
+                    let part = |place: egui::Pos2| ((place - image.min) / image.size()).to_pos2();
+                    let ink = crate::color::screen(draft.block.color.unwrap_or_default());
+                    backdrop.behind(
+                        egui::Rect::from_two_pos(part(area.min), part(area.max)),
+                        ink,
+                    )
+                });
+        }
         if submitting {
             show_finished(ui, &map, draft);
             return;
@@ -765,18 +798,7 @@ impl EditorApp {
             tool.select = Some((tab.id, page, inside));
             return;
         }
-        tool.choose(Some(Draft {
-            tab: tab.id,
-            revision: tab.status.revision,
-            page,
-            digest: text.digest,
-            text: block.text(),
-            block: block.clone(),
-            style: TextStyle::default(),
-            offset: [0.0; 2],
-            cursor: None,
-            focus: true,
-        }));
+        tool.choose(Some(Draft::new(tab, page, text, block, None)));
     }
 }
 
@@ -828,13 +850,16 @@ fn draft_on_page(ui: &mut egui::Ui, map: &PageMap, draft: &mut Draft) {
         return;
     }
     cover(ui.painter(), map, draft);
-    ui.painter().rect(
-        frame,
-        2.0,
-        draft.paper(),
-        egui::Stroke::new(1.5, colors.selection),
-        egui::StrokeKind::Outside,
-    );
+    // The light line keeps the border visible on a dark background.
+    let halo = egui::Color32::from_white_alpha(190);
+    for (fill, width, color) in [
+        (egui::Color32::TRANSPARENT, 3.0, halo),
+        (draft.paper(), 1.5, colors.selection),
+    ] {
+        let stroke = egui::Stroke::new(width, color);
+        ui.painter()
+            .rect(frame, 2.0, fill, stroke, egui::StrokeKind::Outside);
+    }
     let id = editor_id();
     // The click that chose the text would take the focus away again.
     if draft.focus && ui.input(|input| input.pointer.any_click()) {
@@ -928,9 +953,7 @@ fn look(ui: &mut egui::Ui, draft: &mut Draft) {
     let name = |family: Option<Family>| match family {
         None if block.font.is_empty() => "Original font".to_owned(),
         None => format!("Original ({})", block.font),
-        Some(Family::Sans) => "Sans, like Arial".to_owned(),
-        Some(Family::Serif) => "Serif, like Times".to_owned(),
-        Some(Family::Mono) => "Mono, like Courier".to_owned(),
+        Some(family) => crate::fonts::family_title(family).to_owned(),
     };
     let mut family = draft.style.family;
     egui::ComboBox::from_id_salt("page-text-family")
@@ -963,7 +986,7 @@ fn look(ui: &mut egui::Ui, draft: &mut Draft) {
         }
         ui.add_space(6.0);
         ui.label(egui::RichText::new("Color").weak());
-        if ui.color_edit_button_rgb(&mut rgb).changed() {
+        if crate::color::button(ui, "Color", &mut rgb) {
             draft.style.color = Some(rgb).filter(|rgb| Some(*rgb) != block.color);
         }
         ui.add_space(6.0);

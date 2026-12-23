@@ -540,6 +540,18 @@ fn execute(request: Request) -> Result<Reply, String> {
                     vec![],
                 )
             }
+            // Later work uses an intact copy, so that every reader sees the same pages.
+            Ok(document)
+                if document
+                    .info()
+                    .is_ok_and(|info| info.repaired && info.signature_fields == 0) =>
+            {
+                let payload = document
+                    .verified_bytes()
+                    .map_err(|error| error.to_string())?;
+                let info = document.info().map_err(|error| error.to_string())?;
+                reply(DocumentResult::Info { info }, PayloadKind::Pdf, payload)
+            }
             Ok(document) => read_reply(&document, ReadOperation::Info, Some(&request.payload)),
             Err(error) if error.is_invalid_password() => reply(
                 DocumentResult::PasswordRequired { incorrect: false },

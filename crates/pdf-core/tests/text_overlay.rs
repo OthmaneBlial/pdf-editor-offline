@@ -212,7 +212,7 @@ fn font_geometry_state_and_budget_refusals_are_atomic() {
         assert!(pdf.add_text_overlay(&bad, PLEX).is_err());
         assert_eq!(pdf.to_bytes().unwrap(), original);
     }
-    for content in [b"Q\n".as_slice(), b"q\n", b"BT\n", b"/Span BMC\n"] {
+    for content in [b"Q\n".as_slice(), b"ET\n", b"BT BT\n", b"EMC\n"] {
         let bytes = source(content);
         let mut pdf = PdfDocument::from_bytes(&bytes, None).unwrap();
         let before = pdf.to_bytes().unwrap();
@@ -332,7 +332,7 @@ fn logical_separators_blank_rows_soft_wrap_and_version_floor_are_exact() {
 }
 #[test]
 fn complete_operator_budget_retains_atomicity_and_normal_repeat_eligibility() {
-    let input = source("q Q\n".repeat(49_990).as_bytes());
+    let input = source("q Q\n".repeat(249_990).as_bytes());
     let mut pdf = PdfDocument::from_bytes(&input, None).unwrap();
     let before = pdf.to_bytes().unwrap();
     assert!(matches!(

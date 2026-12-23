@@ -267,6 +267,7 @@ mod tests {
                     object_count: 5,
                     encrypted: false,
                     signature_fields: 0,
+                    repaired: false,
                     pages: vec![],
                 },
                 revision: 0,

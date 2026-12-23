@@ -6,8 +6,9 @@ source feature; the published CLI package does not provide desktop recovery.
 
 ## Restore or discard
 
-File → Recovery and the command palette open the retained-session list. Startup
-offers the list without opening private document contents automatically. Restore
+File → Recovery and the command palette open the retained-session list, which names
+the files and says when they last changed. Startup offers the list without opening
+private document contents automatically. Restore
 validates every snapshot in bounded child processes and adds recovered tabs beside
 existing tabs. Failed validation, capacity checks or journal commits preserve the
 existing documents and the source session. Sixteen tabs and a 512 MiB combined
@@ -39,9 +40,8 @@ search results, theme or other workspace presentation choices.
 
 Journals contain complete PDF bytes and paths. They use private filesystem
 permissions, not at-rest encryption. Closing a tab can leave bytes in journal
-backups until the session is discarded. Sessions older than seven days are
-labelled; they are retained until explicit discard. No automatic expiry or
-secure-erasure guarantee exists. Discovery is capped at 64 root entries and
+backups until the session is discarded. Old sessions are retained until explicit
+discard. No automatic expiry or secure-erasure guarantee exists. Discovery is capped at 64 root entries and
 512 entries per session; excessive or unexpected entries fail closed.
 
 Unix journal I/O is anchored to opened directory descriptors. Windows uses

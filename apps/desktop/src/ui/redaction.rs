@@ -187,9 +187,12 @@ impl EditorApp {
             crate::style::body(ui, |ui| {
             if let Some(report) = &d.report {
                 ui.label(format!(
-                    "{} matches removed on {} pages. The saved bytes were checked again. Save the new tab as a new file.",
-                    report.matched_targets,
-                    report.affected_pages.len()
+                    "{} removed on {}. The new file was checked again. Save the new tab to keep it.",
+                    match report.matched_targets {
+                        1 => "1 match".into(),
+                        count => format!("{count} matches"),
+                    },
+                    crate::style::count(report.affected_pages.len(), "page")
                 ));
                 let cleanup = &report.cleanup;
                 egui::Grid::new("redaction-report").num_columns(2).show(ui, |ui| {

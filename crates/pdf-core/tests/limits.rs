@@ -189,14 +189,21 @@ fn indirect_signature_name_cycles_fail_with_a_controlled_error() {
 }
 
 #[test]
-fn excessive_direct_nesting_is_rejected_by_the_parser() {
+fn excessive_direct_nesting_is_left_out_by_the_parser() {
     let mut source = fixture();
     let mut nested = Object::Null;
     for _ in 0..150 {
         nested = Object::Array(vec![nested]);
     }
+    let count = source.objects.len();
     source.add_object(nested);
-    assert!(PdfDocument::from_bytes(&bytes(source), None).is_err());
+    let info = PdfDocument::from_bytes(&bytes(source), None)
+        .unwrap()
+        .info()
+        .unwrap();
+    assert!(info.repaired);
+    // The old table is an object now that a new one was made.
+    assert_eq!(info.object_count, count + 1);
 }
 
 #[test]

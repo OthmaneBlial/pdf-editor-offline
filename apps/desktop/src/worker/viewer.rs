@@ -215,7 +215,11 @@ pub(super) fn view(source: &Source, job: &Job) -> Result<Event, String> {
         Job::Render(key) => {
             stale(key.revision)?;
             let image = render(source, *key, f32::from_bits(key.zoom_bits))?;
-            Ok(Event::Rendered { key: *key, image })
+            Ok(Event::Rendered {
+                backdrop: crate::backdrop::Backdrop::new(&image),
+                key: *key,
+                image,
+            })
         }
         Job::Thumbnail(key) => {
             stale(key.revision)?;

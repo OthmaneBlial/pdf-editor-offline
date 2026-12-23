@@ -406,7 +406,13 @@ impl EditorApp {
                     }
                     self.tabs.push(tab);
                     self.active = Some(id);
-                    self.message = if self.tabs.last().is_some_and(|tab| tab.status.dirty) {
+                    self.message = if self
+                        .tabs
+                        .last()
+                        .is_some_and(|tab| tab.status.info.repaired)
+                    {
+                        "This file was damaged and could be repaired. Check its pages, then save a copy."
+                    } else if self.tabs.last().is_some_and(|tab| tab.status.dirty) {
                         "The images are pages of a new PDF now. Save it to keep it."
                     } else {
                         "PDF opened locally."
@@ -539,7 +545,11 @@ impl EditorApp {
                         self.send(Command::Close(id), "Closing saved PDF…");
                     }
                 }
-                Event::Rendered { key, image } => {
+                Event::Rendered {
+                    key,
+                    image,
+                    backdrop,
+                } => {
                     if self
                         .tabs
                         .iter()
@@ -554,6 +564,7 @@ impl EditorApp {
                             egui::TextureOptions::LINEAR,
                         );
                         self.pages.insert(key, Some(texture), None);
+                        self.pages.set_backdrop(key, backdrop);
                     }
                 }
                 Event::Layout { key, layout } => {
@@ -1493,6 +1504,7 @@ mod tests {
                     object_count: 5,
                     encrypted: false,
                     signature_fields: 0,
+                    repaired: false,
                     pages: vec![],
                 },
                 revision: 1,
@@ -1534,6 +1546,7 @@ mod tests {
                     object_count: 5,
                     encrypted: false,
                     signature_fields: 0,
+                    repaired: false,
                     pages: vec![],
                 },
                 revision: 3,
@@ -1594,6 +1607,7 @@ mod tests {
                 object_count: 5,
                 encrypted: false,
                 signature_fields: 0,
+                repaired: false,
                 pages: vec![],
             },
             revision: 2,
@@ -1667,6 +1681,7 @@ mod tests {
                     object_count: 1002,
                     encrypted: false,
                     signature_fields: 0,
+                    repaired: false,
                     pages: (1..=1000)
                         .map(|number| pdf_core::PageInfo {
                             number,
@@ -1758,6 +1773,7 @@ mod tests {
                         object_count: 5,
                         encrypted: false,
                         signature_fields: 0,
+                        repaired: false,
                         pages: (1..=3)
                             .map(|number| pdf_core::PageInfo {
                                 number,
@@ -1822,6 +1838,7 @@ mod tests {
                     object_count: 5,
                     encrypted: false,
                     signature_fields: 0,
+                    repaired: false,
                     pages: vec![],
                 },
                 revision: 0,
@@ -1887,6 +1904,7 @@ mod tests {
                     object_count: 5,
                     encrypted: false,
                     signature_fields: 0,
+                    repaired: false,
                     pages: vec![],
                 },
                 revision: 1,

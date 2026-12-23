@@ -150,6 +150,9 @@ cargo build --release -p pdf-editor-offline-cli
 ./target/release/pdf-editor-offline duplicate-pages input.pdf --pages 3,1 -o duplicates.pdf
 ./target/release/pdf-editor-offline delete-pages input.pdf --pages 2 -o remaining.pdf
 ./target/release/pdf-editor-offline search input.pdf "literal search"
+./target/release/pdf-editor-offline list-text input.pdf --page 1
+./target/release/pdf-editor-offline replace-text --help
+./target/release/pdf-editor-offline edit-text --help
 ./target/release/pdf-editor-offline compare old.pdf new.pdf --json
 ./target/release/pdf-editor-offline capabilities --json
 ./target/release/pdf-editor-offline completions zsh > pdf-editor-offline.zsh

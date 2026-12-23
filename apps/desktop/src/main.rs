@@ -1,6 +1,8 @@
 #![forbid(unsafe_code)]
 
+mod backdrop;
 mod brand;
+mod color;
 mod fonts;
 mod icons;
 mod raster;

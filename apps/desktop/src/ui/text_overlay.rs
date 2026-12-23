@@ -22,13 +22,17 @@ pub(super) struct Dialog {
     snap: bool,
     gesture: Option<placement::Gesture>,
 }
+fn default_font() -> PathBuf {
+    crate::fonts::page_font(pdf_fonts::Face::default())
+}
+
 impl Dialog {
     pub fn has_changes(&self) -> bool {
         !self.request.value.is_empty()
             || self
                 .font_file
                 .as_deref()
-                .is_none_or(|font| !crate::fonts::is_built_in(font))
+                .is_none_or(|font| font != default_font())
             || self.request.rectangle != self.initial_rectangle
             || self.request.size != if self.visual_signature { 24.0 } else { 12.0 }
             || self.request.color != [0.0; 3]
@@ -142,7 +146,7 @@ impl EditorApp {
             },
             initial_rectangle: rectangle,
             bounds,
-            font_file: Some(crate::fonts::built_in()),
+            font_file: Some(default_font()),
             submitting: false,
             stale: false,
             error: None,
@@ -254,7 +258,7 @@ impl EditorApp {
                     ui.add_space(8.0);
                     ui.label(egui::RichText::new("Color").weak());
                     let mut rgb = dialog.request.color.map(|v| v as f32);
-                    if ui.color_edit_button_rgb(&mut rgb).changed() {
+                    if crate::color::button(ui, "Color", &mut rgb) {
                         dialog.request.color = rgb.map(f64::from);
                     }
                 });

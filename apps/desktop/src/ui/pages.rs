@@ -187,8 +187,9 @@ impl EditorApp {
                 Ok(pages) => {
                     let (selected, count) = (pages.len(), dialog.count);
                     ui.label(match dialog.mode {
-                        Mode::Extract => format!("{selected} of {count} pages, copied to a new tab."),
-                        Mode::Delete => format!("Removes {selected} of {count} pages and keeps {}.", count - selected),
+                        Mode::Extract => format!("{selected} of {}, copied to a new tab.", crate::style::count(count, "page")),
+                        Mode::Delete => format!("Removes {selected} of {} and keeps {}.", crate::style::count(count, "page"), count - selected),
+                        Mode::Duplicate if selected == 1 => format!("Copies 1 page, right after its original. {} pages in total.", count + selected),
                         Mode::Duplicate => format!("Copies {selected} pages, each right after its original. {} pages in total.", count + selected),
                     });
                 }
@@ -264,6 +265,7 @@ mod tests {
                 object_count: 5,
                 encrypted: false,
                 signature_fields: 0,
+                repaired: false,
                 pages: vec![],
             },
             revision: 4,
