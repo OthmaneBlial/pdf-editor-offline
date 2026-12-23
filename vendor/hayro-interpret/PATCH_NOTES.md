@@ -4,8 +4,8 @@ This directory vendors only `hayro-interpret` 0.8.0. Its Rust source, examples,
 normalized/original manifests, bundled assets and license files were copied from
 the downloaded crates.io package. The unused package lockfile and Cargo installation
 marker were omitted. Local code changes are confined to `src/interpret/mod.rs`,
-the original `src/interpret/annotation_icon.rs` helper, and a bounded metric
-accessor in `src/font/standard_font.rs`.
+the original `src/interpret/annotation_icon.rs` helper, and the font accessors
+in `src/font/` described below.
 
 - Registry archive: [hayro-interpret-0.8.0.crate](https://static.crates.io/crates/hayro-interpret/hayro-interpret-0.8.0.crate).
 - Verified archive SHA-256: `ac9df074ff163a63864cec9b0bf640ccbff8abf4e44481df7369ce0ac172ffbe`, matching the original Cargo.lock checksum.
@@ -31,6 +31,10 @@ them to find the bytes of each visible glyph; painting is unchanged.
 
 `Type3Glyph::advance_width` exposes the width already used to advance the text
 cursor. Positioned text extraction needs it; painting is unchanged.
+
+`name_to_unicode` in `src/font/standard_font.rs` gives the symbols of Zapf Dingbats
+their Unicode characters. Upstream returns none, so check marks were missing from
+extracted text. Painting is unchanged.
 
 The local patch implements screen Hidden/NoView flags and conditional Invisible
 handling, implicit NoZoom/NoRotate for Text annotations, anchored quarter-turn

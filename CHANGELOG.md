@@ -19,6 +19,8 @@
 - Select words on the page with the mouse, by word, by line or all of them, then copy,
   highlight, underline or strike them out. The marks are ordinary PDF annotations. A
   marker mode highlights each text you drag over. New CLI command: `mark-text`.
+- Read check marks and other symbols of the Zapf Dingbats font as text, for search, copying
+  and export.
 - Show every search result on the page and scroll to it. Place notes with a click, and
   choose notes and marks on the page or in the list.
 - Arrange pages in an overview: select several, drag them, rotate, duplicate, extract or

@@ -1,8 +1,8 @@
 use crate::font::blob::{CffFontBlob, Type1FontBlob};
-use crate::font::standard_font::{StandardFont, StandardKind, select_standard_font};
+use crate::font::standard_font::{StandardFont, StandardKind, name_to_unicode, select_standard_font};
 use crate::font::true_type::{Width, read_encoding, read_widths};
 use crate::font::{
-    Encoding, FallbackFontQuery, glyph_name_to_unicode, normalized_glyph_name, read_to_unicode,
+    Encoding, FallbackFontQuery, normalized_glyph_name, read_to_unicode,
 };
 use crate::{CMapResolverFn, CacheKey, FontResolverFn};
 use hayro_cmap::{BfString, CMap};
@@ -239,7 +239,7 @@ impl Type1Kind {
     }
 
     fn char_code_to_unicode(&self, code: u8) -> Option<char> {
-        self.code_to_ps_name(code).and_then(glyph_name_to_unicode)
+        name_to_unicode(self.standard_font, self.code_to_ps_name(code)?)
     }
 }
 
@@ -336,6 +336,6 @@ impl CffKind {
     }
 
     fn char_code_to_unicode(&self, code: u8) -> Option<char> {
-        self.code_to_ps_name(code).and_then(glyph_name_to_unicode)
+        name_to_unicode(self.standard_font, self.code_to_ps_name(code)?)
     }
 }
