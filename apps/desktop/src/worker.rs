@@ -54,6 +54,11 @@ pub enum Edit {
         selection: pdf_core::ImageSelection,
         image_file: PathBuf,
     },
+    /// Highlight, underline or strike out words of a page.
+    Markup {
+        revision: u64,
+        markup: pdf_core::Markup,
+    },
     VectorOverlay {
         key: FormsReadKey,
         overlay: pdf_core::VectorOverlay,

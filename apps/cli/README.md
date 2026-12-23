@@ -135,6 +135,7 @@ cargo build --release -p pdf-editor-offline-cli
 ./target/release/pdf-editor-offline add-note input.pdf --page 1 --rectangle 50 60 74 84 --contents "Review this paragraph" --author "Reviewer" -o noted.pdf
 ./target/release/pdf-editor-offline list-notes noted.pdf --pages 1 --json
 ./target/release/pdf-editor-offline edit-note noted.pdf --page 1 --annotation 1 --contents "Updated comment" --author "Reviewer" -o edited-note.pdf --json
+./target/release/pdf-editor-offline mark-text input.pdf --text "summer market" --kind highlight -o marked.pdf
 ./target/release/pdf-editor-offline remove-note edited-note.pdf --page 1 --annotation 1 -o removed-note.pdf --json
 ./target/release/pdf-editor-offline extract-text examples/sample_pdfs/demo-basic.pdf
 ./target/release/pdf-editor-offline render-page input.pdf --page 1 --scale 1.5 -o page.png
@@ -225,7 +226,7 @@ author defaults to empty. Existing annotations and shared annotation arrays rema
 intact. `--dry-run` validates the addition without publishing a file; actual saves
 use the same verified new-copy/no-clobber policy as other edits.
 
-`list-notes` returns Text annotations on selected pages in selection order,
+`list-notes` returns sticky notes and text marks on selected pages in selection order,
 including hidden notes, their flags and actual comment/author strings. Direct
 annotations have a null object ID. Listing permits read-only signed inputs and
 successfully decrypted inputs; adding notes refuses both. Listing caps each page
@@ -237,6 +238,11 @@ replies, arbitrary annotation appearances or desktop note controls. It does not
 edit existing page text. Independent icon placement/preservation is checked with
 the optional Poppler 26.10.0 gate:
 `PDF_REFERENCE_BIN_DIR=/path/to/poppler/bin cargo test -p pdf-editor-offline-cli --test notes -- --ignored`.
+
+`mark-text` highlights, underlines or strikes out every place where the words
+appear, also across a line end. `--match-case`, `--pages`, `--color R G B`,
+`--contents` and `--author` are optional. It refuses words it cannot find. The marks
+appear in `list-notes` with their `kind`, and `edit-note` and `remove-note` accept them.
 
 `edit-note` and `remove-note` select a page and the **physical one-based
 `annotation_index`** returned by `list-notes`. This includes intervening non-Text

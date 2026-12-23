@@ -1,24 +1,36 @@
-# Sticky notes in the native editor
+# Notes and text marks in the native editor
 
 Current Rust source supports discovery, adding, guarded editing and ordinary
-removal of basic PDF Text annotations through the desktop, CLI and isolated
-document worker. The native dialog is a current-source feature; published CLI
-releases have their own recorded capabilities.
+removal of sticky notes, highlights, underlines and strikethroughs through the desktop, CLI and isolated
+document worker.
+
+## Mark words
+
+Drag over words on the page. Two clicks select a word, three select its line, and
+Ctrl+A selects the page. The bar beside the selection copies, highlights, underlines
+or strikes out the words in one of four colors. Without a selection, **Highlight**
+starts a marker that marks each text you drag over, in whole words, until you press
+Esc.
+
+A mark is a `Highlight`, `Underline` or `StrikeOut` annotation with `QuadPoints` and
+its own appearance, so other readers show the same thing. The page content does not
+change: a strikethrough or highlight hides and removes nothing.
+
+A selection stays on one page. Scanned pages have no words to select. Text is taken in
+the order the file draws it, which can differ from the reading order in some layouts.
 
 ## Try a note
 
 Build and run the desktop, open the public
-[form fixture](../tests/fixtures/pdfs/forms.pdf), then choose Edit →
-**Sticky notes on this page…** or use the command palette.
+[form fixture](../tests/fixtures/pdfs/forms.pdf), then choose **Note** in the toolbar.
 
 The dialog lists existing notes on the current page, including hidden notes.
 Next notes reads another bounded batch: at most 128 entries and 512 KiB of text
 per reply. Oversized values are refused rather than displayed as a truncated
 editable value.
 
-Add a note by entering its contents, author/title and a rectangle in unrotated
-PDF coordinates. New notes have a fixed yellow vector appearance. The controls
-do not imply a color-picker or freehand-comment capability.
+Click on the page to place a new note, and write its text and author. A click on an
+existing note or mark selects it. New notes have a fixed yellow vector appearance.
 
 Select an eligible existing note to change its contents and author/title.
 Editing retains its geometry, flags and appearance. The core supplies read-only

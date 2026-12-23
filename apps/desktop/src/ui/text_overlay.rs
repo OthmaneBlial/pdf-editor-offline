@@ -265,7 +265,7 @@ impl EditorApp {
                 crate::style::alignment(ui, &mut dialog.request.alignment);
             });
             ui.add_space(4.0);
-            ui.label("Drag on the page to place the text. Drag a corner to resize it.");
+            ui.label("Click on the page to place the text, or drag a frame for it.");
             egui::CollapsingHeader::new("Exact position")
                 .id_salt("overlay-position")
                 .show(ui, |ui| {
@@ -311,6 +311,11 @@ impl EditorApp {
                     context.copy_text(dialog.request.value.clone());
                 }
             });
+            apply |= enabled
+                && dialog.validate().is_ok()
+                && ui.input_mut(|input| {
+                    input.consume_key(egui::Modifiers::COMMAND, egui::Key::Enter)
+                });
             if dialog.submitting {
                 ui.label("Adding the text…");
             }

@@ -1366,7 +1366,7 @@ impl WorkingDocument {
         let mut expected_overlay = false;
         let mut expected_note = None;
         let mut text_payload = None;
-        let stay = matches!(edit, Edit::PageText { .. });
+        let stay = matches!(edit, Edit::PageText { .. } | Edit::Markup { .. });
         let mutation = match edit {
             Edit::PageText { revision, edit } => {
                 if revision != self.current.revision {
@@ -1379,6 +1379,18 @@ impl WorkingDocument {
                         .ok_or("The text belongs to a missing page")?,
                 );
                 Mutation::PageText { edit }
+            }
+            Edit::Markup { revision, markup } => {
+                if revision != self.current.revision {
+                    return Err("The page changed. Select the words again.".into());
+                }
+                expected_note = Some(
+                    (markup.page as usize)
+                        .checked_sub(1)
+                        .filter(|page| *page < self.current.info.page_count)
+                        .ok_or("The words belong to a missing page")?,
+                );
+                Mutation::Markup { markup }
             }
             Edit::ReplaceText { .. } => unreachable!("replacement handled above"),
             Edit::VectorOverlay { key, overlay } => {

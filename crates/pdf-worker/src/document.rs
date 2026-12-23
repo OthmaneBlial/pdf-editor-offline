@@ -162,6 +162,9 @@ pub enum Mutation {
         page: u32,
         font_bytes_len: u32,
     },
+    Markup {
+        markup: pdf_core::Markup,
+    },
     Note {
         change: NoteChange,
     },
@@ -363,6 +366,25 @@ impl LayoutReport {
             line = *next;
         }
         Ok(())
+    }
+}
+
+impl From<LayoutReport> for pdf_render::PageLayout {
+    fn from(report: LayoutReport) -> Self {
+        Self {
+            glyphs: report
+                .glyphs
+                .into_iter()
+                .map(
+                    |(text, line, [a, b, c, d, e, f, g, h])| pdf_render::LayoutGlyph {
+                        text,
+                        quad: [[a, b], [c, d], [e, f], [g, h]],
+                        line,
+                    },
+                )
+                .collect(),
+            truncated: report.truncated,
+        }
     }
 }
 
@@ -1329,6 +1351,12 @@ fn apply(document: &mut PdfDocument, mutation: Mutation) -> Result<Option<usize>
                 .replace_content_text(page, &changes)
                 .map_err(|error| error.to_string())?;
             Some(page as usize - 1)
+        }
+        Mutation::Markup { markup } => {
+            document
+                .add_markup(&markup)
+                .map_err(|error| error.to_string())?;
+            Some(markup.page as usize - 1)
         }
         Mutation::Note { change } => {
             let page = change.page();

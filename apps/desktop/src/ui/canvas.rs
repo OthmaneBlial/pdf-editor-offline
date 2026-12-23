@@ -189,6 +189,8 @@ impl EditorApp {
             else {
                 continue;
             };
+            self.selection_canvas(ui, page, &info, rectangle);
+            self.notes_canvas(ui, page, &info, rectangle);
             self.overlay_canvas(ui, id, revision, &info, rectangle);
             self.vector_canvas(ui, id, revision, &info, rectangle);
             self.image_canvas(ui, id, revision, &info, rectangle);

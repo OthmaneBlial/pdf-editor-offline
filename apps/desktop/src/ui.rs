@@ -20,11 +20,14 @@ mod palette;
 mod password;
 mod recovery;
 mod redaction;
+#[cfg(test)]
+mod robot;
 mod sanitize;
 mod shortcuts;
 mod sidebar;
 mod split;
 mod text_overlay;
+mod text_selection;
 mod text_tool;
 mod vector;
 
@@ -60,6 +63,7 @@ enum Action {
     VectorOverlay,
     ImageOverlay,
     ContentText,
+    Mark(pdf_core::NoteKind),
     VisualSignature,
     TypedSignature,
     ImageSignature,
@@ -152,6 +156,7 @@ pub struct EditorApp {
     vector_dialog: Option<vector::Dialog>,
     image_dialog: Option<image_overlay::Dialog>,
     text_tool: Option<text_tool::Tool>,
+    words: text_selection::State,
     forms_generation: u64,
     pages_dialog: Option<pages::Dialog>,
     sanitize_dialog: Option<sanitize::Dialog>,
@@ -224,6 +229,7 @@ impl EditorApp {
             vector_dialog: None,
             image_dialog: None,
             text_tool: None,
+            words: Default::default(),
             forms_generation: 0,
             pages_dialog: None,
             sanitize_dialog: None,
@@ -573,7 +579,7 @@ impl EditorApp {
                         .iter_mut()
                         .find(|tab| tab.id == key.tab && tab.status.revision == key.revision)
                     {
-                        tab.set_layout(key.page, Ok(layout));
+                        tab.set_layout(key.page, Ok(layout.into()));
                     }
                 }
                 Event::Thumbnail { key, image } => {
@@ -1343,6 +1349,7 @@ impl EditorApp {
             Action::Crop => self.open_organizer_dialog(true),
             Action::Metadata => self.open_metadata(),
             Action::Notes => self.open_notes(),
+            Action::Mark(kind) => self.mark(kind),
             Action::Forms => self.open_forms(),
             Action::NumberPages => self.open_numbering(),
             Action::TextOverlay => self.open_text_overlay(),
@@ -1437,6 +1444,7 @@ impl eframe::App for EditorApp {
             || !self.pending_saves.is_empty();
         if !blocked && !self.locked() {
             self.shortcuts(&context);
+            self.selection_keys(&context);
         } else if context
             .input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::Q))
         {

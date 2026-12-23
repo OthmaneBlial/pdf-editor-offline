@@ -1,7 +1,7 @@
 use crate::search::{PageText, SearchState};
 use eframe::egui;
 use pdf_core::DocumentInfo;
-use pdf_worker::document::LayoutReport;
+use pdf_render::PageLayout;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
@@ -90,7 +90,7 @@ pub struct Tab {
     pub error: Option<String>,
     pub text: Option<PageText>,
     pub text_error: Option<String>,
-    layouts: BTreeMap<usize, Result<LayoutReport, String>>,
+    layouts: BTreeMap<usize, Result<PageLayout, String>>,
     blocks: BTreeMap<usize, Result<pdf_core::PageText, String>>,
     pub search: SearchState,
 }
@@ -158,11 +158,11 @@ impl Tab {
         self.page_key(self.page)
     }
 
-    pub fn layout(&self, page: usize) -> Option<&Result<LayoutReport, String>> {
+    pub fn layout(&self, page: usize) -> Option<&Result<PageLayout, String>> {
         self.layouts.get(&page)
     }
 
-    pub fn set_layout(&mut self, page: usize, layout: Result<LayoutReport, String>) {
+    pub fn set_layout(&mut self, page: usize, layout: Result<PageLayout, String>) {
         keep_near(&mut self.layouts, page, layout);
     }
 

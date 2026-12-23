@@ -7,7 +7,7 @@ use eframe::egui;
 const RAIL: f32 = 48.0;
 
 /// Tools that act on the page being read: icon, short name, full name, command.
-const PAGE_TOOLS: [(char, &str, &str, Action); 6] = [
+const PAGE_TOOLS: [(char, &str, &str, Action); 7] = [
     (
         icons::TEXT_CURSOR_INPUT,
         "Edit text",
@@ -28,9 +28,15 @@ const PAGE_TOOLS: [(char, &str, &str, Action); 6] = [
         Action::ImageOverlay,
     ),
     (
+        icons::HIGHLIGHTER,
+        "Highlight",
+        "Highlight words",
+        Action::Mark(pdf_core::NoteKind::Highlight),
+    ),
+    (
         icons::MESSAGE_SQUARE_TEXT,
         "Note",
-        "Notes on this page",
+        "Notes and marks on this page",
         Action::Notes,
     ),
     (
@@ -386,7 +392,7 @@ impl EditorApp {
         let mut action = None;
         let width = ui.available_width();
         let dark = ui.ctx().global_style().visuals.dark_mode;
-        let labels = width >= 1240.0;
+        let labels = width >= 1330.0;
         ui.horizontal_centered(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
             ui.add_enabled_ui(free, |ui| {
@@ -401,7 +407,8 @@ impl EditorApp {
                 divider(ui);
                 for (glyph, short, name, tool) in PAGE_TOOLS {
                     let enabled = self.available(tool);
-                    let open = tool == Action::ContentText && self.text_tool.is_some();
+                    let open = tool == Action::ContentText && self.text_tool.is_some()
+                        || matches!(tool, Action::Mark(kind) if self.words.marker == Some(kind));
                     let clicked = if labels {
                         ui.scope(|ui| {
                             crate::style::flat(ui);

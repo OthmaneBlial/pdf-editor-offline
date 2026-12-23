@@ -1,75 +1,36 @@
 #![allow(clippy::unwrap_used)]
 //! The whole window, driven by the mouse and keyboard, with the real worker process.
+use super::super::robot::Robot;
 use super::*;
-use eframe::App;
-use egui::{Event, Key, Modifiers, PointerButton, Pos2, vec2};
-use std::time::{Duration, Instant};
+use egui::{Key, Modifiers, Pos2, vec2};
 
 const BASIC: &str = "../../examples/sample_pdfs/demo-basic.pdf";
 
-struct Robot {
-    app: EditorApp,
-    context: egui::Context,
-    frame: eframe::Frame,
-    time: f64,
-    pointer: Pos2,
-    shapes: Vec<egui::epaint::ClippedShape>,
+/// The same robot with the text tool open.
+struct TextRobot(Robot);
+
+impl std::ops::Deref for TextRobot {
+    type Target = Robot;
+    fn deref(&self) -> &Robot {
+        &self.0
+    }
+}
+impl std::ops::DerefMut for TextRobot {
+    fn deref_mut(&mut self) -> &mut Robot {
+        &mut self.0
+    }
 }
 
-impl Robot {
+impl TextRobot {
     fn open(path: &str) -> Self {
-        let context = egui::Context::default();
-        let mut app = EditorApp::new(&eframe::CreationContext::_new_kittest(context.clone()));
-        app.settings_file = None;
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(path);
-        let mut robot = Self {
-            app: app.with_files(vec![path]),
-            context,
-            frame: eframe::Frame::_new_kittest(),
-            time: 0.0,
-            pointer: Pos2::ZERO,
-            shapes: vec![],
-        };
-        robot.wait("the document", |app| app.selected().is_some());
-        robot.app.recovery.open = false;
+        let mut robot = Robot::open(path);
         robot
             .app
             .perform(Action::ContentText, &robot.context.clone());
         assert!(robot.app.text_tool.is_some());
+        let mut robot = Self(robot);
         robot.wait_for_text();
         robot
-    }
-
-    fn step(&mut self, events: Vec<Event>) {
-        self.time += 0.05;
-        let input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, vec2(1400.0, 900.0))),
-            time: Some(self.time),
-            focused: true,
-            events,
-            ..Default::default()
-        };
-        let (app, frame) = (&mut self.app, &mut self.frame);
-        let mut output = self.context.run_ui(input, |ui| {
-            app.logic(&ui.ctx().clone(), frame);
-            app.ui(ui, frame);
-        });
-        output.textures_delta.clear();
-        self.shapes = output.shapes;
-    }
-
-    fn wait(&mut self, what: &str, done: impl Fn(&EditorApp) -> bool) {
-        let end = Instant::now() + Duration::from_secs(60);
-        while !done(&self.app) {
-            assert!(
-                Instant::now() < end,
-                "waited too long for {what}: {}",
-                self.app.message
-            );
-            std::thread::sleep(Duration::from_millis(5));
-            self.step(vec![]);
-        }
-        self.step(vec![]);
     }
 
     fn wait_for_text(&mut self) {
@@ -98,46 +59,9 @@ impl Robot {
         found.unwrap_or_else(|| panic!("{part:?} is not on the page"))
     }
 
-    fn map(&self) -> PageMap {
-        let tab = self.app.selected().unwrap();
-        // The paper is the largest white rectangle.
-        let paper = self
-            .shapes
-            .iter()
-            .filter_map(|shape| match &shape.shape {
-                egui::Shape::Rect(shape) if shape.fill == egui::Color32::WHITE => Some(shape.rect),
-                _ => None,
-            })
-            .max_by(|a, b| a.area().total_cmp(&b.area()))
-            .unwrap();
-        PageMap::new(&tab.status.info.pages[tab.page], paper).unwrap()
-    }
-
     fn place(&self, block: &TextBlock) -> Pos2 {
         let line = corners(&self.map(), &block.lines[0].quad);
         egui::Rect::from_points(&line).center()
-    }
-
-    fn move_to(&mut self, place: Pos2) {
-        self.pointer = place;
-        self.step(vec![Event::PointerMoved(place)]);
-    }
-
-    fn button(&mut self, pressed: bool) {
-        self.step(vec![Event::PointerButton {
-            pos: self.pointer,
-            button: PointerButton::Primary,
-            pressed,
-            modifiers: Modifiers::NONE,
-        }]);
-    }
-
-    fn click(&mut self, place: Pos2) {
-        self.move_to(place);
-        self.button(true);
-        self.button(false);
-        self.step(vec![]);
-        self.step(vec![]);
     }
 
     fn click_text(&mut self, part: &str) {
@@ -145,48 +69,10 @@ impl Robot {
         self.click(place);
     }
 
-    fn click_label(&mut self, label: &str) {
-        self.step(vec![]);
-        let place = self
-            .shapes
-            .iter()
-            .rev()
-            .find_map(|shape| match &shape.shape {
-                egui::Shape::Text(text) if text.galley.text() == label => {
-                    Some(text.pos + text.galley.rect.center().to_vec2())
-                }
-                _ => None,
-            });
-        self.click(place.unwrap_or_else(|| panic!("{label:?} is not on screen")));
-    }
-
-    fn shows(&self, part: &str) -> bool {
-        self.shapes.iter().any(|shape| {
-            matches!(&shape.shape, egui::Shape::Text(text) if text.galley.text().contains(part))
-        })
-    }
-
-    fn key(&mut self, key: Key, modifiers: Modifiers) {
-        for pressed in [true, false] {
-            self.step(vec![Event::Key {
-                key,
-                physical_key: None,
-                pressed,
-                repeat: false,
-                modifiers,
-            }]);
-        }
-    }
-
-    fn write(&mut self, text: &str) {
-        self.step(vec![Event::Text(text.into())]);
-    }
-
     fn draft(&self) -> Option<&Draft> {
         self.app.text_tool.as_ref()?.draft.as_ref()
     }
 
-    /// Wait until the change is in the document and its text was read again.
     fn applied(&mut self, revision: u64) {
         self.wait("the change", |app| {
             app.selected().unwrap().status.revision == revision && !app.busy
@@ -197,7 +83,7 @@ impl Robot {
 
 #[test]
 fn a_word_is_typed_on_the_page_and_saved_with_the_next_click() {
-    let mut robot = Robot::open(BASIC);
+    let mut robot = TextRobot::open(BASIC);
     let texts = robot.texts();
     let (first, second) = (texts[0].text(), texts[1].text());
     robot.click_text(&first);
@@ -239,7 +125,7 @@ fn a_word_is_typed_on_the_page_and_saved_with_the_next_click() {
 
 #[test]
 fn look_and_place_change_and_can_be_undone() {
-    let mut robot = Robot::open(BASIC);
+    let mut robot = TextRobot::open(BASIC);
     let block = robot.texts()[0].clone();
     robot.click_text(&block.text());
     robot.click_label("Italic");
@@ -280,7 +166,7 @@ fn look_and_place_change_and_can_be_undone() {
 
 #[test]
 fn a_command_waits_for_the_text_being_changed() {
-    let mut robot = Robot::open(BASIC);
+    let mut robot = TextRobot::open(BASIC);
     let block = robot.texts()[0].clone();
     robot.click_text(&block.text());
     robot.write("X");
@@ -306,7 +192,7 @@ fn a_command_waits_for_the_text_being_changed() {
 
 #[test]
 fn a_letter_no_font_has_keeps_the_draft_and_explains() {
-    let mut robot = Robot::open(BASIC);
+    let mut robot = TextRobot::open(BASIC);
     robot.click_text(&robot.texts()[0].text());
     robot.write("漢");
     robot.click_label("Apply");
@@ -332,7 +218,7 @@ fn a_letter_no_font_has_keeps_the_draft_and_explains() {
 
 #[test]
 fn a_text_is_deleted_or_replaced_everywhere() {
-    let mut robot = Robot::open(BASIC);
+    let mut robot = TextRobot::open(BASIC);
     let texts = robot.texts();
     let gone = texts.last().unwrap().text();
     // The panel reaches every text without the mouse on the page.
@@ -371,7 +257,7 @@ fn a_text_is_deleted_or_replaced_everywhere() {
 }
 
 /// Rows on the screen while typing, with blanks where the page breaks lines.
-fn preview_rows(robot: &Robot, draft: &Draft) -> Vec<String> {
+fn preview_rows(robot: &TextRobot, draft: &Draft) -> Vec<String> {
     let preview = Preview::new(&robot.context, &robot.map(), draft);
     let galley = preview.galley(&robot.context, &draft.text);
     assert_eq!(
@@ -386,7 +272,7 @@ fn preview_rows(robot: &Robot, draft: &Draft) -> Vec<String> {
 
 #[test]
 fn typing_shows_the_lines_the_page_will_have() {
-    let mut robot = Robot::open("../../examples/sample_pdfs/letter.pdf");
+    let mut robot = TextRobot::open("../../examples/sample_pdfs/letter.pdf");
     let long = |block: &TextBlock| block.text().starts_with("This year");
     for (from, to) in [
         ("two tables", "two large wooden tables"),
@@ -423,7 +309,7 @@ fn typing_shows_the_lines_the_page_will_have() {
 /// White words on a dark band stay on that band, and take another color when asked.
 #[test]
 fn words_keep_the_background_and_get_the_color_that_was_clicked() {
-    let mut robot = Robot::open("../../examples/sample_pdfs/invoice.pdf");
+    let mut robot = TextRobot::open("../../examples/sample_pdfs/invoice.pdf");
     let tab = robot.app.selected().unwrap().id;
     robot.wait("the page", |app| {
         app.pages

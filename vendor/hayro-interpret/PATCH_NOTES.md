@@ -167,3 +167,11 @@ resource name or private provenance attachment does not.
 the font has no `ToUnicode`: standard names, `uniXXXX`, and single-letter names
 whose number equals the character code (`/a65`), as bitmap font tools write
 them. Only printable ASCII is read from numbers. Drawing does not change.
+
+### Plain non-isolated transparency groups
+
+A form whose `Group` is neither isolated nor knockout, drawn with full opacity, no
+soft mask and the Normal blend mode, is painted without a separate layer. ISO
+32000-1 section 11.4 gives the same result for such a group, and blend modes inside it now
+see the page below. Text highlights of common editors use `Multiply` this way and
+hid the marked words before.

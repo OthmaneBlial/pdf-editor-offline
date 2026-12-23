@@ -51,6 +51,10 @@ impl PageMap {
                 v as f32 * self.image.height(),
             )
     }
+    /// Place on the page picture, from 0 to 1 in both directions.
+    pub fn share(&self, place: egui::Pos2) -> egui::Vec2 {
+        (place - self.image.min) / self.image.size()
+    }
     pub fn inverse(&self, p: egui::Pos2, snap: bool) -> Option<[f64; 2]> {
         if !p.is_finite() {
             return None;
@@ -271,8 +275,12 @@ impl EditorApp {
             if let Some(rect) = map.rectangle(d.request.rectangle)
                 && !rect.expand(8.0).contains(place)
             {
-                let corner = egui::pos2(place.x, place.y - rect.height().min(24.0) / 2.0);
-                let size = rect.size().min(image.right_bottom() - corner);
+                // One line high: it grows with the text.
+                let line = d.request.size as f32
+                    * 1.3
+                    * map.point([1.0, 0.0]).distance(map.point([0.0, 0.0]));
+                let corner = egui::pos2(place.x, place.y - line / 2.0).max(image.min);
+                let size = egui::vec2(rect.width(), line).min(image.right_bottom() - corner);
                 let size = size.max(egui::vec2(rect.width().min(60.0), 8.0));
                 let moved = egui::Rect::from_min_size(corner, size);
                 let inside = |p| map.inverse(p, d.snap);

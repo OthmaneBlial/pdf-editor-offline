@@ -264,6 +264,7 @@ impl EditorApp {
         }
         if let Some(page) = selected_page {
             self.perform(Action::Page(page), ui.ctx());
+            self.words.reveal = Some(page);
         }
         if stopped {
             self.message = "Search stopped.".into();
@@ -353,7 +354,7 @@ impl EditorApp {
             }
             ui.add_space(12.0);
             egui::CollapsingHeader::new("About previews").show(ui, |ui| {
-                ui.small("Preview may omit unsupported PDF features. Text search finds matching pages; canvas highlighting is not available yet.");
+                ui.small("Preview may omit unsupported PDF features. Search results are marked on the page.");
             });
         }
     }

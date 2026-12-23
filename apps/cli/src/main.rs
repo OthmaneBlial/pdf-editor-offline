@@ -22,6 +22,30 @@ fn parse_content_font(value: &str) -> std::result::Result<pdf_core::ContentTextF
     })
 }
 
+#[derive(Clone, Copy, clap::ValueEnum)]
+enum MarkKind {
+    Highlight,
+    Underline,
+    StrikeOut,
+}
+
+impl MarkKind {
+    fn note(self) -> pdf_core::NoteKind {
+        match self {
+            Self::Highlight => pdf_core::NoteKind::Highlight,
+            Self::Underline => pdf_core::NoteKind::Underline,
+            Self::StrikeOut => pdf_core::NoteKind::StrikeOut,
+        }
+    }
+    fn color(self) -> [f32; 3] {
+        match self {
+            Self::Highlight => [1.0, 0.88, 0.25],
+            Self::Underline => [0.1, 0.45, 0.2],
+            Self::StrikeOut => [0.8, 0.1, 0.1],
+        }
+    }
+}
+
 #[derive(Parser)]
 #[command(
     name = "pdf-editor-offline",
@@ -365,6 +389,28 @@ enum Command {
         #[arg(long, required = true, num_args = 4, value_names = ["X0", "Y0", "X1", "Y1"], allow_hyphen_values = true)]
         rectangle: Vec<f32>,
         #[arg(long)]
+        contents: String,
+        #[arg(long, default_value = "")]
+        author: String,
+        #[arg(short, long)]
+        output: PathBuf,
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Highlight, underline or strike out every place where some words appear.
+    MarkText {
+        input: PathBuf,
+        #[arg(long, help = "Words to mark; a line end counts as a space")]
+        text: String,
+        #[arg(long, value_enum, default_value = "highlight")]
+        kind: MarkKind,
+        #[arg(long, help = "Pages such as 1,3-5; all pages without it")]
+        pages: Option<String>,
+        #[arg(long)]
+        match_case: bool,
+        #[arg(long, num_args = 3, value_names = ["R", "G", "B"], help = "Color parts from 0 to 1")]
+        color: Option<Vec<f32>>,
+        #[arg(long, default_value = "", help = "Comment kept with each mark")]
         contents: String,
         #[arg(long, default_value = "")]
         author: String,
@@ -1090,6 +1136,51 @@ fn run(cli: &Cli, password: Option<&str>) -> pdf_core::Result<Value> {
             }
             Ok(
                 json!({"operation": "add-note", "note": note, "output": json_path(output), "dry_run": dry_run}),
+            )
+        }
+        Command::MarkText {
+            input,
+            text,
+            kind,
+            pages,
+            match_case,
+            color,
+            contents,
+            author,
+            output,
+            dry_run,
+        } => {
+            let mut document = open(input)?;
+            let pages = selection::parse(pages.as_deref(), document.page_count())?;
+            let color = match color.as_deref() {
+                None => kind.color(),
+                Some(&[red, green, blue]) => [red, green, blue],
+                Some(_) => return Err(Error::Invalid("color needs three parts")),
+            };
+            let bytes = document.verified_bytes()?;
+            let mut marks = Vec::new();
+            for page in pages {
+                let layout = pdf_render::page_layout(&bytes, page as usize - 1)
+                    .map_err(|_| Error::Invalid("page text cannot be located"))?;
+                for range in layout.find(text, *match_case) {
+                    marks.push(document.add_markup(&pdf_core::Markup {
+                        page,
+                        kind: kind.note(),
+                        quads: layout.quads(range),
+                        color,
+                        contents: contents.clone(),
+                        author: author.clone(),
+                    })?);
+                }
+            }
+            if marks.is_empty() {
+                return Err(Error::Refused("the words were not found"));
+            }
+            if !dry_run {
+                document.save_new(output)?;
+            }
+            Ok(
+                json!({"operation":"mark-text","marks":marks,"output":json_path(output),"dry_run":dry_run}),
             )
         }
         Command::EditNote {

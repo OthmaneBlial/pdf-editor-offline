@@ -1,7 +1,7 @@
 use super::xobject_oc;
 use crate::context::Context;
 use crate::device::Device;
-use crate::{ClipPath, FillRule, interpret};
+use crate::{BlendMode, ClipPath, FillRule, interpret};
 use hayro_syntax::content::TypedIter;
 use hayro_syntax::object::Dict;
 use hayro_syntax::object::Stream;
@@ -73,7 +73,25 @@ impl<'a> FormXObject<'a> {
         context.pre_concat_affine(self.matrix);
         context.push_root_transform();
 
-        if self.is_transparency_group {
+        // A plain non-isolated group paints like its content alone. Without this, a
+        // Multiply highlight inside such a group would not see the words below it.
+        let composited = self.is_transparency_group && {
+            let state = &context.get().graphics_state;
+            let group = self.dict.get::<Dict<'_>>(GROUP);
+            let set = |key: &'static [u8]| {
+                group
+                    .as_ref()
+                    .and_then(|group| group.get::<bool>(key))
+                    .unwrap_or(false)
+            };
+            set(b"I")
+                || set(b"K")
+                || state.non_stroke_alpha != 1.0
+                || state.soft_mask.is_some()
+                || state.blend_mode != BlendMode::Normal
+        };
+
+        if composited {
             device.push_transparency_group(
                 context.get().graphics_state.non_stroke_alpha,
                 std::mem::take(&mut context.get_mut().graphics_state.soft_mask),
@@ -105,7 +123,7 @@ impl<'a> FormXObject<'a> {
 
         device.pop_clip();
 
-        if self.is_transparency_group {
+        if composited {
             device.pop_transparency_group();
         }
 

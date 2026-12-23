@@ -4,6 +4,7 @@ use super::flow::ViewMode;
 use super::{Action, EditorApp};
 use crate::state::{Fit, Tab};
 use eframe::egui;
+use pdf_core::NoteKind;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Menu {
@@ -68,6 +69,9 @@ impl Entry {
             Action::TextOverlay => i::TYPE,
             Action::VectorOverlay => i::PENCIL,
             Action::Notes => i::MESSAGE_SQUARE_TEXT,
+            Action::Mark(NoteKind::Underline) => i::UNDERLINE,
+            Action::Mark(NoteKind::StrikeOut) => i::STRIKETHROUGH,
+            Action::Mark(_) => i::HIGHLIGHTER,
             Action::NumberPages => i::HASH,
             Action::Rotate(-90) => i::ROTATE_CCW,
             Action::Rotate(_) => i::ROTATE_CW,
@@ -117,6 +121,7 @@ impl Entry {
             Action::TextOverlay => "write type insert box",
             Action::VectorOverlay => "shape rectangle circle ellipse line pen freehand arrow",
             Action::Notes => "comment sticky annotation remark",
+            Action::Mark(_) => "mark marker highlighter annotation line through cross",
             Action::NumberPages => "numbering footer header count",
             Action::Rotate(_) => "turn orientation",
             Action::Crop => "trim margins cut",
@@ -194,7 +199,23 @@ pub(super) const COMMANDS: &[Entry] = &[
     entry(Menu::Insert, "Add text…", Action::TextOverlay),
     entry(Menu::Insert, "Draw on the page…", Action::VectorOverlay),
     entry(Menu::Insert, "Insert image…", Action::ImageOverlay),
-    entry(Menu::Insert, "Notes on this page…", Action::Notes).group(),
+    entry(Menu::Insert, "Notes and marks on this page…", Action::Notes).group(),
+    entry(
+        Menu::Insert,
+        "Highlight words",
+        Action::Mark(NoteKind::Highlight),
+    )
+    .help("Marks the selected words, or the words you drag over next."),
+    entry(
+        Menu::Insert,
+        "Underline words",
+        Action::Mark(NoteKind::Underline),
+    ),
+    entry(
+        Menu::Insert,
+        "Strike out words",
+        Action::Mark(NoteKind::StrikeOut),
+    ),
     entry(Menu::Insert, "Number pages…", Action::NumberPages),
     entry(Menu::Pages, "Rotate page left", Action::Rotate(-90)),
     entry(Menu::Pages, "Rotate page right", Action::Rotate(90)),
@@ -250,7 +271,7 @@ impl EditorApp {
         let room = self.tabs.len() < crate::worker::MAX_TABS;
         match action {
             Action::Open | Action::Images => idle && room,
-            Action::Save | Action::Rotate(_) | Action::Crop => editable,
+            Action::Save | Action::Rotate(_) | Action::Crop | Action::Mark(_) => editable,
             Action::Close | Action::Metadata | Action::Forms | Action::Notes => idle && open,
             Action::ContentText
             | Action::TextOverlay
@@ -305,6 +326,7 @@ impl EditorApp {
             Action::ToggleSidebar => self.show_sidebar,
             Action::ToggleInspector => self.show_inspector,
             Action::Theme => dark,
+            Action::Mark(kind) => self.words.marker == Some(kind),
             _ => false,
         }
     }

@@ -16,6 +16,12 @@
   with references to missing objects. The app says so, and the original stays unchanged.
 - Add text in the bundled Sans, Serif and Mono fonts, upright on turned pages, in a
   frame that grows with the text. A click on the page moves the frame there.
+- Select words on the page with the mouse, by word, by line or all of them, then copy,
+  highlight, underline or strike them out. The marks are ordinary PDF annotations. A
+  marker mode highlights each text you drag over. New CLI command: `mark-text`.
+- Show every search result on the page and scroll to it. Place notes with a click, and
+  choose notes and marks on the page or in the list.
+- Show highlights of other programs without hiding the marked words.
 - Show file names and ages when unsaved work can be recovered.
 
 - Add native typed and image visual signature modes through the existing overlay
