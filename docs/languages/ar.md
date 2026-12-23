@@ -4,6 +4,8 @@
 
 [English](../../README.md) · [Français](fr.md) · [العربية](ar.md) · [Español](es.md) · [Português](pt-BR.md) · [Deutsch](de.md) · [简体中文](zh-CN.md) · [日本語](ja.md) · [한국어](ko.md)
 
+[![شاهد الفيلم: دقيقة واحدة بالإنجليزية مع الصوت](../assets/film-2026-12-23.jpg)](https://othmaneblial.github.io/pdf-editor-offline/#film)
+
 ![نقرة على فقرة في ملف PDF ثم كتابة جملة جديدة. تلتفّ الأسطر وتبقى مضبوطة من الجانبين](../assets/edit-text-2026-12-23.gif)
 
 انقر على فقرة واكتب. تلتفّ الأسطر وتبقى محاذاتها كما كانت، بخط المستند نفسه. يبقى الملف الأصلي كما هو، فالحفظ ينشئ دائمًا نسخة جديدة.
@@ -42,13 +44,13 @@
 
 **برنامج سطح المكتب.** لا يتوفر للتنزيل بعد. يمكنك [بناؤه](#build) بأمر واحد، أو [إنشاء حزمة](../../packaging/README.md): ‏`.deb` أو AppImage لنظام Linux، و`.msi` أو `.zip` لنظام Windows، و`.dmg` لنظام macOS.
 
-**سطر الأوامر.** الإصدار 4.0.0-preview.4 منشور لأنظمة macOS وWindows وLinux:
+**سطر الأوامر.** لأنظمة macOS وWindows وLinux:
 
 ```sh
 npm install --global pdf-editor-offline
 ```
 
-يحتاج التثبيت إلى Node.js 22 أو أحدث. يمكنك أيضًا [تنزيل البرنامج وحده](https://github.com/OthmaneBlial/pdf-editor-offline/releases/tag/v4.0.0-preview.4) وتشغيله من دون Node.js. هذا الإصدار أقدم من الشيفرة المصدرية هنا. يعرض [سجل التغييرات](../../CHANGELOG.md) الجديد منذ ذلك الحين.
+يحتاج التثبيت إلى Node.js 22 أو أحدث. يمكنك أيضًا [تنزيل البرنامج وحده](https://github.com/OthmaneBlial/pdf-editor-offline/releases) وتشغيله من دون Node.js. يعرض [سجل التغييرات](../../CHANGELOG.md) الجديد منذ ذلك الحين.
 
 ## استخدام سطر الأوامر
 

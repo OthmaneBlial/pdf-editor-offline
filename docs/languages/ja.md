@@ -4,6 +4,8 @@
 
 [English](../../README.md) · [Français](fr.md) · [العربية](ar.md) · [Español](es.md) · [Português](pt-BR.md) · [Deutsch](de.md) · [简体中文](zh-CN.md) · [日本語](ja.md) · [한국어](ko.md)
 
+[![動画を見る：1 分、英語、音声あり](../assets/film-2026-12-23.jpg)](https://othmaneblial.github.io/pdf-editor-offline/#film)
+
 ![PDF の段落をクリックして新しい文を入力する様子。行は折り返され、両端揃えのまま保たれます](../assets/edit-text-2026-12-23.gif)
 
 段落をクリックして、そのまま入力できます。行の折り返しと揃えは元のまま、文書のフォントが使われます。元のファイルは変わりません。保存は常に新しいコピーになります。
@@ -42,13 +44,13 @@
 
 **デスクトップ版。** ダウンロードはまだ公開していません。コマンド 1 つで[ビルド](#build)するか、[パッケージを作成](../../packaging/README.md)できます。Linux は `.deb` または AppImage、Windows は `.msi` または `.zip`、macOS は `.dmg` です。
 
-**コマンドライン版。** 4.0.0-preview.4 を macOS、Windows、Linux 向けに公開しています。
+**コマンドライン版。** macOS、Windows、Linux に対応しています。
 
 ```sh
 npm install --global pdf-editor-offline
 ```
 
-インストールには Node.js 22 以降が必要です。[プログラムだけをダウンロード](https://github.com/OthmaneBlial/pdf-editor-offline/releases/tag/v4.0.0-preview.4)すれば Node.js なしで使えます。 公開版はこのリポジトリのソースより古いものです。新しい点は[変更履歴](../../CHANGELOG.md)をご覧ください。
+インストールには Node.js 22 以降が必要です。[プログラムだけをダウンロード](https://github.com/OthmaneBlial/pdf-editor-offline/releases)すれば Node.js なしで使えます。新しい点は[変更履歴](../../CHANGELOG.md)をご覧ください。
 
 ## コマンドラインで使う
 

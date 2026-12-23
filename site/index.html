@@ -3,96 +3,175 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>PDF Editor Offline: edit PDFs on your own computer</title>
-  <meta name="description" content="A free, open source PDF editor for the desktop. Edit text, fill in forms, redact and arrange pages. No account, and your files never leave your computer.">
-  <meta name="theme-color" content="#1e2e68">
+  <title>PDF Editor Offline: turn off your Wi-Fi, then edit your PDF</title>
+  <meta name="description" content="A free, open source PDF editor that runs on your own computer. Change text, redact, sign, arrange pages and read scans. No account, no upload.">
+  <meta name="theme-color" content="#ffc917">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://othmaneblial.github.io/pdf-editor-offline/">
-  <meta property="og:title" content="PDF Editor Offline: edit PDFs on your own computer">
-  <meta property="og:description" content="A free, open source PDF editor for the desktop. Edit text, fill in forms, redact and arrange pages. No account, and your files never leave your computer.">
-  <meta property="og:image" content="https://othmaneblial.github.io/pdf-editor-offline/assets/screenshots/edit-text.png">
-  <meta property="og:image:alt" content="PDF Editor Offline while a paragraph of a page is being edited">
+  <meta property="og:title" content="PDF Editor Offline: turn off your Wi-Fi, then edit your PDF">
+  <meta property="og:description" content="A free, open source PDF editor that runs on your own computer. Change text, redact, sign, arrange pages and read scans. No account, no upload.">
+  <meta property="og:image" content="https://othmaneblial.github.io/pdf-editor-offline/assets/share.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="A crossed-out Wi-Fi symbol and the words: Still off. No account. No upload.">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="canonical" href="https://othmaneblial.github.io/pdf-editor-offline/">
   <link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+  <link rel="preload" href="assets/fonts/IBMPlexSansCondensed-Bold.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="styles.css">
+  <script src="site.js" defer></script>
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
     "@type": "SoftwareSourceCode",
     "name": "PDF Editor Offline",
-    "description": "A free PDF editor for Linux, Windows and macOS that works without an account and never sends files anywhere.",
+    "description": "A free PDF editor for macOS, Windows and Linux that works without an account and never sends files anywhere.",
     "url": "https://othmaneblial.github.io/pdf-editor-offline/",
     "codeRepository": "https://github.com/OthmaneBlial/pdf-editor-offline",
     "programmingLanguage": "Rust",
-    "version": "4.0.0-preview.4",
+    "version": "4.0.0-preview.5",
     "creativeWorkStatus": "Preview",
     "license": "https://github.com/OthmaneBlial/pdf-editor-offline/blob/main/LICENSE",
-    "author": { "@type": "Person", "name": "Othmane BLIAL", "url": "https://github.com/OthmaneBlial" }
+    "author": { "@type": "Person", "name": "Othmane BLIAL", "url": "https://github.com/OthmaneBlial" },
+    "contributor": { "@type": "Person", "name": "ChaimaaAouloul", "url": "https://github.com/ChaimaaAouloul" },
+    "video": {
+      "@type": "VideoObject",
+      "name": "Turn off your Wi-Fi. Now, fix this PDF.",
+      "description": "The real app edits, redacts, arranges, signs, reads and shrinks PDF files with the network blocked.",
+      "thumbnailUrl": "https://othmaneblial.github.io/pdf-editor-offline/assets/film.jpg",
+      "contentUrl": "https://othmaneblial.github.io/pdf-editor-offline/assets/film.mp4",
+      "uploadDate": "2026-12-23T00:00:00+01:00",
+      "duration": "PT1M8S"
+    }
   }
   </script>
 </head>
 <body>
+<div class="hero">
 <a class="skip" href="#main">Skip to content</a>
-<div class="top">
-  <header class="bar wrap">
-    <a class="brand" href="index.html"><img src="assets/logo.svg" width="36" height="36" alt="">PDF Editor Offline</a>
-    <nav aria-label="Main"><ul>
-      <li><a href="index.html#features">Features</a></li>
-      <li><a href="index.html#limits">Limits</a></li>
-      <li><a href="docs.html">Documentation</a></li>
-      <li><a href="https://github.com/OthmaneBlial/pdf-editor-offline">Source code</a></li>
-    </ul></nav>
-  </header>
-  <div class="hero wrap">
-    <h1>Edit PDFs on your own computer</h1>
-    <p>Click a paragraph and type. PDF Editor Offline is free, needs no account and never sends your files anywhere.</p>
-    <div class="actions"><a class="button primary" href="docs.html#desktop">Build the desktop app</a><a class="button" href="docs.html#cli">Get the command line tool</a></div>
-    <figure class="shot"><a href="assets/screenshots/edit-text.png" aria-label="A paragraph of a PDF being edited, with its text tools beside the page, full size"><img src="assets/screenshots/edit-text.png" width="1400" height="900" alt="A paragraph of a PDF being edited, with its text tools beside the page" fetchpriority="high"></a><figcaption>The real program on Linux, with a sample document of the project</figcaption></figure>
+<header class="bar">
+  <a class="brand" href="index.html" aria-current="page"><img src="assets/logo.svg" width="40" height="40" alt=""><span>PDF Editor Offline</span></a>
+  <p class="net" id="net" role="status" hidden><svg viewBox="0 0 620 620" width="26" height="26" aria-hidden="true"><g class="arcs"><path d="M50 262a368 368 0 0 1 520 0M136 352a246 246 0 0 1 348 0M222 440a124 124 0 0 1 176 0"/></g><circle cx="310" cy="530" r="42"/><path class="slash-gap" d="m104 104 412 462"/><path class="slash" d="m104 104 412 462"/></svg><span></span></p>
+  <nav aria-label="Main"><a href="index.html#features">Features</a><a href="index.html#limits">Limits</a><a href="docs.html">Documentation</a><a href="https://github.com/OthmaneBlial/pdf-editor-offline">Source code</a></nav>
+</header>
+  <div class="lead">
+    <h1><span>Turn off your Wi-Fi.</span> <span>Then edit your PDF.</span></h1>
+    <div class="pitch">
+      <p>A free PDF editor that runs on your own computer. No account, no upload, and your original file stays exactly as it was.</p>
+      <p class="actions"><a class="button solid" href="docs.html#desktop">Get the app</a><a class="button" href="#command-line">Command line</a></p>
+    </div>
   </div>
 </div>
 <main id="main">
-  <section id="features" class="wrap" aria-labelledby="features-title">
-    <h2 id="features-title">What it does</h2>
-    <div class="pair">
-      <div><h3>Change the text that is already there</h3><p>Lines wrap and align as they did before, in the font of the document. You can also restyle, move or delete a paragraph, or replace a word in the whole file.</p></div>
-      <figure class="shot"><a href="assets/screenshots/main.png" aria-label="A document open in PDF Editor Offline, full size"><img src="assets/screenshots/main.png" width="1400" height="900" alt="A document open in PDF Editor Offline" loading="lazy"></a></figure>
-    </div>
-    <div class="pair">
-      <div><h3>Fill in forms on the page</h3><p>Click a field and type, then press Tab for the next one. Flatten the finished form if nobody should change it.</p></div>
-      <figure class="shot"><a href="assets/screenshots/form.png" aria-label="Form fields framed on the page and listed in a panel, full size"><img src="assets/screenshots/form.png" width="1400" height="900" alt="Form fields framed on the page and listed in a panel" loading="lazy"></a></figure>
-    </div>
-    <div class="pair">
-      <div><h3>Redact for good</h3><p>Cover names, email addresses or areas. The page becomes a picture, so nothing stays under the boxes, and the finished copy is checked.</p></div>
-      <figure class="shot"><a href="assets/screenshots/redact.png" aria-label="Two names marked for redaction in a letter, full size"><img src="assets/screenshots/redact.png" width="1400" height="900" alt="Two names marked for redaction in a letter" loading="lazy"></a></figure>
-    </div>
-    <div class="pair">
-      <div><h3>Arrange pages</h3><p>Drag, rotate, duplicate, extract or delete pages, and insert another PDF. Bookmarks, links and form fields follow their pages.</p></div>
-      <figure class="shot"><a href="assets/screenshots/arrange-pages.png" aria-label="All pages of a document in an overview, full size"><img src="assets/screenshots/arrange-pages.png" width="1400" height="900" alt="All pages of a document in an overview" loading="lazy"></a></figure>
-    </div>
+  <figure class="film" id="film">
+    <div class="screen"><video src="assets/film.mp4" poster="assets/film.jpg" width="1920" height="1080" controls playsinline preload="metadata" aria-label="Film: PDF Editor Offline edits, redacts, arranges, signs, reads and shrinks PDF files with the Wi-Fi off">
+      <track kind="captions" src="assets/film.vtt" srclang="en" label="English">
+    </video></div>
+    <figcaption>1 minute, with sound. Every screen is the real app, recorded with the network blocked.</figcaption>
+  </figure>
 
-    <div class="list">
-      <div><h3>Add</h3><p>Text, drawings, arrows, pictures, signatures you draw or type, page numbers, headers, footers and watermarks.</p></div>
-      <div><h3>Comment</h3><p>Highlight, underline or strike out words, place notes, and see every comment in one list.</p></div>
-      <div><h3>Protect</h3><p>Save a copy with a password (AES-256), or one without if you know the password. Remove hidden data.</p></div>
-      <div><h3>Read scans</h3><p>Make scanned pages searchable with Tesseract, installed on your own computer.</p></div>
-      <div><h3>Export</h3><p>Pages as PNG or JPEG, pictures inside the file, text as Markdown or plain text. Make a PDF from pictures, or make a file smaller.</p></div>
-      <div><h3>Script it</h3><p>Everything the desktop does to a file also works from the command line.</p></div>
+  <div class="book" id="features">
+    <nav class="rail" aria-label="Features"><ol>
+      <li><a href="#edit"><i></i><span>Edit text</span></a></li>
+      <li><a href="#replace"><i></i><span>Replace</span></a></li>
+      <li><a href="#redact"><i></i><span>Redact</span></a></li>
+      <li><a href="#pages"><i></i><span>Pages</span></a></li>
+      <li><a href="#forms"><i></i><span>Forms</span></a></li>
+      <li><a href="#scans"><i></i><span>Scans</span></a></li>
+      <li><a href="#size"><i></i><span>File size</span></a></li>
+    </ol></nav>
+    <div class="chapters">
+      <section id="edit" class="ch stack panel">
+        <h2>Click a paragraph and type</h2>
+        <p>Lines wrap and align as they did before, in the font of the document. Restyle, move or delete a text the same way.</p>
+        <figure class="clip "><video data-clip src="assets/clips/edit.mp4" poster="assets/clips/edit.jpg" width="1240" height="580" muted loop playsinline controls preload="none" aria-label="A date is changed from 20 to 27, then a sentence is typed into a paragraph and its lines wrap again"></video></figure>
+      </section>
+      <section id="replace" class="ch side canvas">
+        <div><h2>One name, wrong on every page</h2><p>Replace it once for the whole document. Here, five places on four pages change with one click.</p></div>
+        <figure class="clip "><video data-clip src="assets/clips/replace.mp4" poster="assets/clips/replace.jpg" width="1240" height="774" muted loop playsinline controls preload="none" aria-label="Riverside is replaced with Harborside in five places of a report"></video></figure>
+      </section>
+      <section id="redact" class="ch stack blue">
+        <h2>Covered means deleted</h2>
+        <p>Cover names, email addresses, long numbers or areas. The page becomes a picture, so no letters stay under the boxes. Then the app opens the finished copy and checks it.</p>
+        <figure class="clip "><video data-clip src="assets/clips/redact.mp4" poster="assets/clips/redact.jpg" width="1240" height="720" muted loop playsinline controls preload="none" aria-label="Alex Morgan is found in a letter and covered. The report says that 20 letters under the boxes were removed"></video></figure>
+      </section>
+      <section id="pages" class="ch bleed canvas">
+        <h2>Put pages where they belong</h2>
+        <p>Drag, rotate, duplicate, extract or delete them, and insert another PDF. Bookmarks, links and form fields follow their pages.</p>
+        <figure class="clip bare"><video data-clip src="assets/clips/arrange.mp4" poster="assets/clips/arrange.jpg" width="1840" height="674" muted loop playsinline controls preload="none" aria-label="Two pages are dragged to new places in an overview of eleven pages"></video></figure>
+      </section>
+      <section id="forms" class="ch side flip panel">
+        <div><h2>Fill it in, sign it</h2><p>Click a field, type, and press <kbd>Tab</kbd> for the next one. Then draw your signature on the line. Flatten the form if nobody should change it.</p></div>
+        <figure class="clip "><video data-clip src="assets/clips/form.mp4" poster="assets/clips/form.jpg" width="1240" height="1024" muted loop playsinline controls preload="none" aria-label="A registration form is filled in and signed by hand"></video></figure>
+      </section>
+      <section id="scans" class="ch stack sky">
+        <h2>Search a scan</h2>
+        <p>Your own computer reads the words, with an installed copy of <a href="https://github.com/tesseract-ocr/tesseract">Tesseract</a>. The page looks the same, and now you can search and copy its text.</p>
+        <figure class="clip "><video data-clip src="assets/clips/scan.mp4" poster="assets/clips/scan.jpg" width="1440" height="810" muted loop playsinline controls preload="none" aria-label="A scanned letter is read, then the words water tap are searched and found on the page"></video></figure>
+      </section>
+      <section id="size" class="ch side yellow">
+        <div><h2>Too big to send?</h2><p>See the new size before you save. These two bars are true to scale, for the four photo pages in the film.</p>
+          <dl class="bars"><div><dt>Before</dt><dd><i style="width:100%"></i>12.8 MB</dd></div><div><dt>After</dt><dd><i style="width:7.6%"></i>1000 KB</dd></div></dl></div>
+        <figure class="clip "><video data-clip src="assets/clips/shrink.mp4" poster="assets/clips/shrink.jpg" width="1240" height="666" muted loop playsinline controls preload="none" aria-label="A document with four photos shrinks from 12.8 megabytes to 1000 kilobytes"></video></figure>
+      </section>
     </div>
+  </div>
+
+  <section class="more" aria-labelledby="more-title">
+    <h2 id="more-title">Also in the app</h2>
+    <dl>
+      <div><dt>Add</dt><dd>Text, drawings, arrows, pictures, page numbers, headers, footers and watermarks</dd></div>
+      <div><dt>Comment</dt><dd>Highlight, underline or strike out words, place notes, and see every comment in one list</dd></div>
+      <div><dt>Protect</dt><dd>A copy with a password (AES-256), or one without if you know the password</dd></div>
+      <div><dt>Clean</dt><dd>Remove properties, attachments, scripts and other hidden data</dd></div>
+      <div><dt>Export</dt><dd>Pages as PNG or JPEG, the pictures inside a file, text as Markdown or plain text</dd></div>
+      <div><dt>Combine</dt><dd>Merge and split files, or make a PDF from pictures</dd></div>
+      <div><dt>Recover</dt><dd>Undo every change, open many damaged files, and get unsaved work back after a crash</dd></div>
+      <div><dt>Look</dt><dd>Tabs, bookmarks, continuous pages, a command search, a light and a dark theme</dd></div>
+    </dl>
   </section>
-  <section id="limits" class="wrap" aria-labelledby="limits-title">
-    <h2 id="limits-title">What to know first</h2>
-    <p>This is a preview. The original file is never changed: every save writes a new copy. Look at that copy before you rely on it.</p>
-    <ul class="limits">
-      <li>Text that runs right to left or vertically cannot be edited, and text in scans can only be read.</li>
+
+  <section class="cli" id="command-line" aria-labelledby="cli-title">
+    <h2 id="cli-title">The same work, without a window</h2>
+    <p>Everything the app does to a file can be scripted, on macOS, Windows and Linux.</p>
+    <pre class="big" aria-label="Install the command line program"><code>npm install --global pdf-editor-offline</code></pre>
+    <pre aria-label="Examples"><code>pdf-editor-offline replace-text report.pdf --find Riverside --replace Harborside -o renamed.pdf
+pdf-editor-offline redact-areas letter.pdf --find "Alex Morgan" -o public.pdf
+pdf-editor-offline ocr scanned-letter.pdf --languages eng -o searchable.pdf
+pdf-editor-offline compress photo-diary.pdf --image-quality 75 --image-dpi 150 -o small.pdf</code></pre>
+    <p><a href="docs.html#cli">Install without Node.js, and all commands</a></p>
+  </section>
+
+  <section class="proof" aria-labelledby="proof-title">
+    <h2 id="proof-title">Check it yourself</h2>
+    <ol>
+      <li><h3>Pull the plug</h3><p>The film and the Mac app from its installer ran with every network connection blocked by the system. Nothing was missing.</p></li>
+      <li><h3>Compare the original</h3><p>The letter in the film had this fingerprint before the edit, and has the same one after it.</p><p><code>SHA-256 a2005765 9211eb63 …</code></p></li>
+      <li><h3>Run the tests</h3><p>891 automatic tests pass on macOS. GitHub runs them again on macOS, Windows and Linux for each change. <a href="https://github.com/OthmaneBlial/pdf-editor-offline/actions/workflows/rust.yml">See the runs</a></p></li>
+    </ol>
+  </section>
+
+  <section class="limits" id="limits" aria-labelledby="limits-title">
+    <h2 id="limits-title">What it cannot do yet</h2>
+    <div>
+    <p>This is a preview. Every save is a new copy, so look at that copy before you rely on it.</p>
+    <ul>
+      <li>The app has no ready-made download. You build it with one command, and it is in English.</li>
+      <li>Text that runs right to left or vertically cannot be edited.</li>
       <li>When a paragraph grows, the text below it does not move down.</li>
       <li>Signatures are drawings. They do not prove who signed.</li>
-      <li>Signed documents open for reading only.</li>
-      <li>The desktop app has no ready-made download yet, and it is in English.</li>
+      <li>Documents with a digital signature open for reading only.</li>
     </ul>
     <p><a href="https://github.com/OthmaneBlial/pdf-editor-offline/blob/main/docs/KNOWN_LIMITATIONS.md">All known limits</a></p>
+    </div>
   </section>
 </main>
-<footer><div class="wrap"><span>PDF Editor Offline, by Othmane Blial</span><a href="https://github.com/OthmaneBlial/pdf-editor-offline/blob/main/LICENSE">MIT license</a><a href="https://github.com/OthmaneBlial/pdf-editor-offline/blob/main/docs/PRIVACY.md">Privacy</a><a href="https://github.com/OthmaneBlial/pdf-editor-offline/issues">Report a problem</a></div></footer>
+<footer>
+  <div class="foot">
+    <p><strong>PDF Editor Offline</strong><br>By Othmane Blial, with ChaimaaAouloul</p>
+    <nav aria-label="Project"><a href="https://github.com/OthmaneBlial/pdf-editor-offline/blob/main/LICENSE">MIT license</a><a href="https://github.com/OthmaneBlial/pdf-editor-offline/blob/main/docs/PRIVACY.md">Privacy</a><a href="https://github.com/OthmaneBlial/pdf-editor-offline/blob/main/CHANGELOG.md">Changelog</a><a href="https://github.com/OthmaneBlial/pdf-editor-offline/issues">Report a problem</a></nav>
+    <p class="credits">Film music: “<a href="https://incompetech.com/music/royalty-free/music.html">Loopster</a>” by Kevin MacLeod (incompetech.com), licensed under <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>, shortened. Voice: ElevenLabs. Photos in the sample document: <a href="https://unsplash.com/photos/hmoDcZnB7uw">Zoe Richardson</a>, <a href="https://unsplash.com/photos/6PFqjxsHMOU">Annie Lang</a> and Jonathan Kemper (<a href="https://unsplash.com/photos/11FYnLRxo4k">one</a>, <a href="https://unsplash.com/photos/m24sd0lSt3U">two</a>) on Unsplash. People and addresses in the documents are made up.</p>
+  </div>
+</footer>
 </body>
 </html>

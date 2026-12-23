@@ -3,65 +3,75 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Documentation of PDF Editor Offline</title>
-  <meta name="description" content="Build the desktop app, install the command line tool, and find the guides and limits of PDF Editor Offline.">
-  <meta name="theme-color" content="#1e2e68">
+  <title>Documentation: PDF Editor Offline</title>
+  <meta name="description" content="Build the desktop app, install the command line program, and find the guides of PDF Editor Offline.">
+  <meta name="theme-color" content="#ffc917">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://othmaneblial.github.io/pdf-editor-offline/docs.html">
-  <meta property="og:title" content="Documentation of PDF Editor Offline">
-  <meta property="og:description" content="Build the desktop app, install the command line tool, and find the guides and limits of PDF Editor Offline.">
-  <meta property="og:image" content="https://othmaneblial.github.io/pdf-editor-offline/assets/screenshots/edit-text.png">
-  <meta property="og:image:alt" content="PDF Editor Offline while a paragraph of a page is being edited">
+  <meta property="og:title" content="Documentation: PDF Editor Offline">
+  <meta property="og:description" content="Build the desktop app, install the command line program, and find the guides of PDF Editor Offline.">
+  <meta property="og:image" content="https://othmaneblial.github.io/pdf-editor-offline/assets/share.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="A crossed-out Wi-Fi symbol and the words: Still off. No account. No upload.">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="canonical" href="https://othmaneblial.github.io/pdf-editor-offline/docs.html">
   <link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+  <link rel="preload" href="assets/fonts/IBMPlexSansCondensed-Bold.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="styles.css">
-  <script src="copy.js" defer></script>
+  <script src="site.js" defer></script>
 </head>
-<body>
+<body class="docs-page">
+<div class="hero small">
 <a class="skip" href="#main">Skip to content</a>
-<div class="top">
-  <header class="bar wrap">
-    <a class="brand" href="index.html"><img src="assets/logo.svg" width="36" height="36" alt="">PDF Editor Offline</a>
-    <nav aria-label="Main"><ul>
-      <li><a href="index.html#features">Features</a></li>
-      <li><a href="index.html#limits">Limits</a></li>
-      <li><a href="docs.html" aria-current="page">Documentation</a></li>
-      <li><a href="https://github.com/OthmaneBlial/pdf-editor-offline">Source code</a></li>
-    </ul></nav>
-  </header>
-  <div class="title wrap"><h1>Documentation</h1><p>Install, first commands and where to find the guides</p></div>
+<header class="bar">
+  <a class="brand" href="index.html"><img src="assets/logo.svg" width="40" height="40" alt=""><span>PDF Editor Offline</span></a>
+  <p class="net" id="net" role="status" hidden><svg viewBox="0 0 620 620" width="26" height="26" aria-hidden="true"><g class="arcs"><path d="M50 262a368 368 0 0 1 520 0M136 352a246 246 0 0 1 348 0M222 440a124 124 0 0 1 176 0"/></g><circle cx="310" cy="530" r="42"/><path class="slash-gap" d="m104 104 412 462"/><path class="slash" d="m104 104 412 462"/></svg><span></span></p>
+  <nav aria-label="Main"><a href="index.html#features">Features</a><a href="index.html#limits">Limits</a><a href="docs.html" aria-current="page">Documentation</a><a href="https://github.com/OthmaneBlial/pdf-editor-offline">Source code</a></nav>
+</header>
+  <div class="lead"><h1>Documentation</h1></div>
 </div>
-<div class="docs wrap">
-  <nav aria-label="On this page"><a href="#desktop">Desktop app</a><a href="#cli">Command line</a><a href="#examples">Examples</a><a href="#safety">Privacy and safety</a><a href="#guides">Guides</a><a href="#help">Help and contribute</a></nav>
+<div class="docs">
+  <nav class="toc" aria-label="On this page"><a href="#desktop">Desktop app</a><a href="#cli">Command line</a><a href="#examples">Examples</a><a href="#safety">Privacy and safety</a><a href="#guides">Guides</a><a href="#help">Help and contribute</a></nav>
   <main id="main">
-<section id="desktop" aria-labelledby="desktop-title"><h2 id="desktop-title">Desktop app</h2>
-<p>You need Rust 1.95 or later. On Linux, install the <a href="https://github.com/OthmaneBlial/pdf-editor-offline/blob/main/.github/workflows/rust.yml">system libraries</a> named in the build workflow first.</p>
-<pre aria-label="Build and start the desktop app"><code>git clone https://github.com/OthmaneBlial/pdf-editor-offline.git
+    <section id="desktop"><h2>Desktop app</h2>
+      <p>There is no ready-made download yet. With <a href="https://rustup.rs">Rust</a> 1.95 or later, this builds and starts it. On Linux, first install the <a href="https://github.com/OthmaneBlial/pdf-editor-offline/blob/main/.github/workflows/rust.yml">system libraries</a> named in the build workflow.</p>
+      <pre aria-label="Build and start the desktop app"><code>git clone https://github.com/OthmaneBlial/pdf-editor-offline.git
 cd pdf-editor-offline
 cargo run --release --locked -p pdf-editor-offline-native</code></pre>
-<p>To install it like other programs, <a href="https://github.com/OthmaneBlial/pdf-editor-offline/blob/main/packaging/README.md">make a package</a>: <code>.deb</code> or AppImage for Linux, <code>.msi</code> or <code>.zip</code> for Windows, <code>.dmg</code> for macOS. The packages carry no developer signature, so Windows and macOS warn before the first start.</p></section>
-<section id="cli" aria-labelledby="cli-title"><h2 id="cli-title">Command line</h2>
-<p>Version 4.0.0-preview.4 is published for macOS, Windows and Linux. The installer needs Node.js 22 or later.</p>
-<pre aria-label="Install the command line tool"><code>npm install --global pdf-editor-offline</code></pre>
-<p>You can also <a href="https://github.com/OthmaneBlial/pdf-editor-offline/releases/tag/v4.0.0-preview.4">download the program itself</a>. The published version is older than the source: the <a href="https://github.com/OthmaneBlial/pdf-editor-offline/blob/main/CHANGELOG.md">changelog</a> lists what is new. This builds the current one:</p>
-<pre aria-label="Build the current command line tool"><code>cargo build --release --locked -p pdf-editor-offline-cli</code></pre></section>
-<section id="examples" aria-labelledby="examples-title"><h2 id="examples-title">Examples</h2>
-<p>These commands work with the current source.</p>
-<pre aria-label="Edit, merge, redact, read and export"><code>pdf-editor-offline replace-text report.pdf --find 2025 --replace 2026 -o updated.pdf
+      <h3>Make an installer</h3>
+      <p>This makes a <code>.dmg</code> on macOS, a <code>.msi</code> and a <code>.zip</code> on Windows, and a <code>.deb</code> and an AppImage on Linux. Windows and Linux need a few <a href="https://github.com/OthmaneBlial/pdf-editor-offline/blob/main/packaging/README.md">more tools</a>.</p>
+      <pre aria-label="Make an installer"><code>python3 packaging/package.py packages</code></pre>
+      <p>The installers carry no developer signature, so Windows and macOS warn before the first start.</p>
+      <h3>Read scans</h3>
+      <p>Install <a href="https://tesseract-ocr.github.io/tessdoc/Installation.html">Tesseract</a> with the languages you need. The app finds it by itself.</p></section>
+    <section id="cli"><h2>Command line</h2>
+      <p>For macOS, Windows and Linux. The installer needs Node.js 22 or later.</p>
+      <pre aria-label="Install the command line program"><code>npm install --global pdf-editor-offline</code></pre>
+      <p>You can also <a href="https://github.com/OthmaneBlial/pdf-editor-offline/releases">download the program itself</a> and run it without Node.js. The <a href="https://github.com/OthmaneBlial/pdf-editor-offline/blob/main/CHANGELOG.md">changelog</a> lists what is new.</p></section>
+    <section id="examples"><h2>Examples</h2>
+      <pre aria-label="Edit, merge, redact, read and export"><code>pdf-editor-offline replace-text report.pdf --find 2025 --replace 2026 -o updated.pdf
 pdf-editor-offline merge cover.pdf report.pdf -o complete.pdf
 pdf-editor-offline redact-areas letter.pdf --find "Alex Morgan" --emails -o public.pdf
 pdf-editor-offline ocr scan.pdf --languages eng+fra -o searchable.pdf
+pdf-editor-offline compress photos.pdf --image-quality 75 --image-dpi 150 -o small.pdf
 pdf-editor-offline export-pages report.pdf --format jpeg --output-dir pictures</code></pre>
-<p>Commands write a new file and never replace an existing one. Add <code>--dry-run</code> to check without writing, and <code>--json</code> for output that programs can read. <a href="https://github.com/OthmaneBlial/pdf-editor-offline/blob/main/apps/cli/README.md">All commands</a></p></section>
-<section id="safety" aria-labelledby="safety-title"><h2 id="safety-title">Privacy and safety</h2>
-<p>Documents are opened, changed and saved on your computer. The program has no upload, no account and no usage statistics.</p><p>Each step on a document runs in a separate process with time and memory limits, so a damaged or hostile file cannot take the program down with it. Recovery copies stay in a private folder on your disk until you delete them.</p><p><a href="https://github.com/OthmaneBlial/pdf-editor-offline/blob/main/docs/PRIVACY.md">Privacy</a>, <a href="https://github.com/OthmaneBlial/pdf-editor-offline/blob/main/docs/THREAT_MODEL.md">threat model</a>, <a href="https://github.com/OthmaneBlial/pdf-editor-offline/blob/main/.github/SECURITY.md">report a security problem</a></p></section>
-<section id="guides" aria-labelledby="guides-title"><h2 id="guides-title">Guides</h2>
-<ul class="limits"><li><a href="https://github.com/OthmaneBlial/pdf-editor-offline/blob/main/docs/FORMS_RUST.md">Forms</a></li><li><a href="https://github.com/OthmaneBlial/pdf-editor-offline/blob/main/apps/cli/README.md">Command line reference</a></li><li><a href="https://github.com/OthmaneBlial/pdf-editor-offline/blob/main/docs/DESKTOP_RECOVERY.md">Recovery after a crash</a></li><li><a href="https://github.com/OthmaneBlial/pdf-editor-offline/blob/main/docs/SANITIZATION_RUST.md">Removing hidden data</a></li><li><a href="https://github.com/OthmaneBlial/pdf-editor-offline/blob/main/docs/RUST_BENCHMARKS.md">Benchmarks</a></li><li><a href="https://github.com/OthmaneBlial/pdf-editor-offline/blob/main/docs/RUST_STATUS.md">Status and evidence</a></li><li><a href="https://github.com/OthmaneBlial/pdf-editor-offline/blob/main/docs/KNOWN_LIMITATIONS.md">Known limits</a></li></ul></section>
-<section id="help" aria-labelledby="help-title"><h2 id="help-title">Help and contribute</h2>
-<p>Found a file that does not work? <a href="https://github.com/OthmaneBlial/pdf-editor-offline/issues/new/choose">Open an issue</a> with a small made-up document, never a private one. Small changes and better translations are welcome: see <a href="https://github.com/OthmaneBlial/pdf-editor-offline/blob/main/.github/CONTRIBUTING.md">contributing</a> and the <a href="https://github.com/OthmaneBlial/pdf-editor-offline/blob/main/ROADMAP.md">roadmap</a>.</p></section>
+      <p>Commands write a new file and never replace an existing one. Add <code>--dry-run</code> to check without writing, and <code>--json</code> for output that programs can read. <a href="https://github.com/OthmaneBlial/pdf-editor-offline/blob/main/apps/cli/README.md">All commands</a></p></section>
+    <section id="safety"><h2>Privacy and safety</h2>
+      <p>Documents are opened, changed and saved on your computer. The program has no upload, no account and no usage statistics.</p>
+      <p>Each step on a document runs in a separate process with time and memory limits, so a damaged or hostile file cannot take the program down with it. Recovery copies stay in a private folder on your disk until you delete them.</p>
+      <p><a href="https://github.com/OthmaneBlial/pdf-editor-offline/blob/main/docs/PRIVACY.md">Privacy</a>, <a href="https://github.com/OthmaneBlial/pdf-editor-offline/blob/main/docs/THREAT_MODEL.md">threat model</a>, <a href="https://github.com/OthmaneBlial/pdf-editor-offline/blob/main/.github/SECURITY.md">report a security problem</a></p></section>
+    <section id="guides"><h2>Guides</h2>
+      <ul class="index"><li><a href="https://github.com/OthmaneBlial/pdf-editor-offline/blob/main/docs/FORMS_RUST.md">Forms</a></li><li><a href="https://github.com/OthmaneBlial/pdf-editor-offline/blob/main/apps/cli/README.md">Command line reference</a></li><li><a href="https://github.com/OthmaneBlial/pdf-editor-offline/blob/main/docs/DESKTOP_RECOVERY.md">Recovery after a crash</a></li><li><a href="https://github.com/OthmaneBlial/pdf-editor-offline/blob/main/docs/SANITIZATION_RUST.md">Removing hidden data</a></li><li><a href="https://github.com/OthmaneBlial/pdf-editor-offline/blob/main/docs/RUST_BENCHMARKS.md">Benchmarks</a></li><li><a href="https://github.com/OthmaneBlial/pdf-editor-offline/blob/main/docs/RUST_STATUS.md">Status and evidence</a></li><li><a href="https://github.com/OthmaneBlial/pdf-editor-offline/blob/main/docs/KNOWN_LIMITATIONS.md">Known limits</a></li></ul></section>
+    <section id="help"><h2>Help and contribute</h2>
+      <p>Found a file that does not work? <a href="https://github.com/OthmaneBlial/pdf-editor-offline/issues/new/choose">Open an issue</a> with a small made-up document, never a private one. Small changes and better translations are welcome: see <a href="https://github.com/OthmaneBlial/pdf-editor-offline/blob/main/.github/CONTRIBUTING.md">contributing</a> and the <a href="https://github.com/OthmaneBlial/pdf-editor-offline/blob/main/ROADMAP.md">roadmap</a>.</p></section>
   </main>
 </div>
-<footer><div class="wrap"><span>PDF Editor Offline, by Othmane Blial</span><a href="https://github.com/OthmaneBlial/pdf-editor-offline/blob/main/LICENSE">MIT license</a><a href="https://github.com/OthmaneBlial/pdf-editor-offline/blob/main/docs/PRIVACY.md">Privacy</a><a href="https://github.com/OthmaneBlial/pdf-editor-offline/issues">Report a problem</a></div></footer>
+<footer>
+  <div class="foot">
+    <p><strong>PDF Editor Offline</strong><br>By Othmane Blial, with ChaimaaAouloul</p>
+    <nav aria-label="Project"><a href="https://github.com/OthmaneBlial/pdf-editor-offline/blob/main/LICENSE">MIT license</a><a href="https://github.com/OthmaneBlial/pdf-editor-offline/blob/main/docs/PRIVACY.md">Privacy</a><a href="https://github.com/OthmaneBlial/pdf-editor-offline/blob/main/CHANGELOG.md">Changelog</a><a href="https://github.com/OthmaneBlial/pdf-editor-offline/issues">Report a problem</a></nav>
+  </div>
+</footer>
 </body>
 </html>

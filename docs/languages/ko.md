@@ -4,6 +4,8 @@
 
 [English](../../README.md) · [Français](fr.md) · [العربية](ar.md) · [Español](es.md) · [Português](pt-BR.md) · [Deutsch](de.md) · [简体中文](zh-CN.md) · [日本語](ja.md) · [한국어](ko.md)
 
+[![영상 보기: 1분, 영어, 소리 있음](../assets/film-2026-12-23.jpg)](https://othmaneblial.github.io/pdf-editor-offline/#film)
+
 ![PDF의 문단을 클릭하고 새 문장을 입력하는 모습. 줄이 자동으로 바뀌고 양쪽 맞춤이 유지됩니다](../assets/edit-text-2026-12-23.gif)
 
 문단을 클릭하고 바로 입력하세요. 줄바꿈과 정렬은 원래대로 유지되고 문서의 글꼴이 사용됩니다. 원본 파일은 바뀌지 않으며, 항상 새 사본으로 저장합니다.
@@ -42,13 +44,13 @@
 
 **데스크톱 프로그램.** 아직 다운로드로 제공하지 않습니다. 명령 하나로 [직접 빌드](#build)하거나 [패키지를 만들 수](../../packaging/README.md) 있습니다. Linux는 `.deb` 또는 AppImage, Windows는 `.msi` 또는 `.zip`, macOS는 `.dmg`입니다.
 
-**명령줄.** 4.0.0-preview.4 버전이 macOS, Windows, Linux용으로 공개되어 있습니다.
+**명령줄.** macOS, Windows, Linux용입니다.
 
 ```sh
 npm install --global pdf-editor-offline
 ```
 
-설치에는 Node.js 22 이상이 필요합니다. [프로그램만 내려받으면](https://github.com/OthmaneBlial/pdf-editor-offline/releases/tag/v4.0.0-preview.4) Node.js 없이 실행할 수 있습니다. 공개된 버전은 이 저장소의 소스보다 오래되었습니다. 새로운 내용은 [변경 기록](../../CHANGELOG.md)에 있습니다.
+설치에는 Node.js 22 이상이 필요합니다. [프로그램만 내려받으면](https://github.com/OthmaneBlial/pdf-editor-offline/releases) Node.js 없이 실행할 수 있습니다. 새로운 내용은 [변경 기록](../../CHANGELOG.md)에 있습니다.
 
 ## 명령줄 사용하기
 

@@ -4,6 +4,8 @@
 
 [English](../../README.md) · [Français](fr.md) · [العربية](ar.md) · [Español](es.md) · [Português](pt-BR.md) · [Deutsch](de.md) · [简体中文](zh-CN.md) · [日本語](ja.md) · [한국어](ko.md)
 
+[![观看影片：一分钟，英语，有声](../assets/film-2026-12-23.jpg)](https://othmaneblial.github.io/pdf-editor-offline/#film)
+
 ![点击 PDF 中的一个段落并输入新的句子，文字自动换行并保持两端对齐](../assets/edit-text-2026-12-23.gif)
 
 点击一个段落，直接输入。文字会像原来一样换行和对齐，并沿用文档本身的字体。原始文件不会改变：保存时总是生成新的副本。
@@ -42,13 +44,13 @@
 
 **桌面程序。** 目前还没有提供下载。你可以用一条命令[自行编译](#build)，或[制作安装包](../../packaging/README.md)：Linux 为 `.deb` 或 AppImage，Windows 为 `.msi` 或 `.zip`，macOS 为 `.dmg`。
 
-**命令行。** 4.0.0-preview.4 版已发布，支持 macOS、Windows 和 Linux：
+**命令行。** 支持 macOS、Windows 和 Linux：
 
 ```sh
 npm install --global pdf-editor-offline
 ```
 
-安装需要 Node.js 22 或更高版本。你也可以[单独下载程序](https://github.com/OthmaneBlial/pdf-editor-offline/releases/tag/v4.0.0-preview.4)，无需 Node.js 即可运行。 该版本比本仓库的源代码旧，新增内容见[更新日志](../../CHANGELOG.md)。
+安装需要 Node.js 22 或更高版本。你也可以[单独下载程序](https://github.com/OthmaneBlial/pdf-editor-offline/releases)，无需 Node.js 即可运行。新增内容见[更新日志](../../CHANGELOG.md)。
 
 ## 使用命令行
 

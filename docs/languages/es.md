@@ -4,6 +4,8 @@
 
 [English](../../README.md) · [Français](fr.md) · [العربية](ar.md) · [Español](es.md) · [Português](pt-BR.md) · [Deutsch](de.md) · [简体中文](zh-CN.md) · [日本語](ja.md) · [한국어](ko.md)
 
+[![Ver la película: un minuto, en inglés, con sonido](../assets/film-2026-12-23.jpg)](https://othmaneblial.github.io/pdf-editor-offline/#film)
+
 ![Clic en un párrafo de un PDF y una frase nueva escrita con el teclado. Las líneas se ajustan y siguen justificadas](../assets/edit-text-2026-12-23.gif)
 
 Haz clic en un párrafo y escribe. Las líneas se ajustan y se alinean como antes, con la fuente del documento. El archivo original no cambia: siempre guardas una copia nueva.
@@ -42,13 +44,13 @@ Las imágenes muestran el programa real en Linux con los [documentos de ejemplo]
 
 **Programa de escritorio.** Todavía no se ofrece como descarga. Puedes [compilarlo](#build) con una orden o [crear un paquete](../../packaging/README.md): `.deb` o AppImage para Linux, `.msi` o `.zip` para Windows, `.dmg` para macOS.
 
-**Línea de comandos.** La versión 4.0.0-preview.4 está publicada para macOS, Windows y Linux:
+**Línea de comandos.** Para macOS, Windows y Linux:
 
 ```sh
 npm install --global pdf-editor-offline
 ```
 
-La instalación necesita Node.js 22 o posterior. También puedes [descargar solo el programa](https://github.com/OthmaneBlial/pdf-editor-offline/releases/tag/v4.0.0-preview.4) y usarlo sin Node.js. Esa versión es más antigua que el código de este repositorio. El [registro de cambios](../../CHANGELOG.md) recoge las novedades.
+La instalación necesita Node.js 22 o posterior. También puedes [descargar solo el programa](https://github.com/OthmaneBlial/pdf-editor-offline/releases) y usarlo sin Node.js. El [registro de cambios](../../CHANGELOG.md) recoge las novedades.
 
 ## Usar la línea de comandos
 

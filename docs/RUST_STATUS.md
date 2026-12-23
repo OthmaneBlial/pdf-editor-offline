@@ -32,10 +32,23 @@ These files are not part of the repository. The forms among them are few, so for
 other programs can still show new problems.
 
 A trial of the CI on a fork passed on Linux (x86-64 and ARM) and Windows, with the quality
-job and its Poppler and qpdf comparisons (44 of 44 baseline operations). On macOS with Apple
-silicon, the package was built, and the program ran from it for some seconds without
-stopping; nobody saw its window. The macOS test suite and the Intel package did not start,
-because GitHub had no machine for them.
+job and its Poppler and qpdf comparisons (44 of 44 baseline operations).
+
+### macOS, checked for preview.5
+
+On a Mac with Apple silicon and macOS 26, 891 tests passed and 68 are ignored, as on Linux.
+Four of the 891 wait for another program. They ran out of time while the computer was busy,
+and passed when run again alone.
+
+The `.dmg` was built from the commit before the repair below and opened. The program started
+from it with every network connection blocked by the system. In its real window a date in a
+letter was changed, applied and saved through the macOS dialog. The new file passed
+`qpdf --check`, and the original kept its SHA-256 value.
+
+The macOS runs on GitHub showed one fault: a page with 9.5 million letters needed 2.6 GB at
+once, more than the worker may use. Pages with more than 4 MB of drawing instructions are now
+read without the position of each letter. The program needed 58 MB instead of 1068 MB for
+that file, and gave the same text.
 
 The sections below are the record of October. Where they call something open or refused,
 the list above and the [migration matrix](MIGRATION_MATRIX.md) are newer.

@@ -8,6 +8,8 @@
 [![MIT license](https://img.shields.io/badge/license-MIT-forestgreen)](LICENSE)
 [![npm version](https://img.shields.io/npm/v/pdf-editor-offline)](https://www.npmjs.com/package/pdf-editor-offline)
 
+[![Watch the film: one minute, with sound. The real app edits, redacts, signs and searches PDF files with the Wi-Fi off](docs/assets/film-2026-12-23.jpg)](https://othmaneblial.github.io/pdf-editor-offline/#film)
+
 ![Clicking a paragraph in a PDF and typing a new sentence. The lines wrap and stay justified](docs/assets/edit-text-2026-12-23.gif)
 
 Click a paragraph and type. The lines wrap and align as they did before, in the font of the
@@ -53,21 +55,19 @@ of this repository.
 [build it](#build-and-run) with one command, or [make a package](packaging/README.md) for your
 system: `.deb` or AppImage for Linux, `.msi` or `.zip` for Windows, `.dmg` for macOS.
 
-**Command line.** Version 4.0.0-preview.4 is published for macOS, Windows and Linux:
+**Command line.** For macOS, Windows and Linux:
 
 ```sh
 npm install --global pdf-editor-offline
 ```
 
 The installer needs Node.js 22 or later. You can also
-[download the program itself](https://github.com/OthmaneBlial/pdf-editor-offline/releases/tag/v4.0.0-preview.4)
-and run it without Node.js. This version is older than the source here: the
-[changelog](CHANGELOG.md) lists what is new since then.
+[download the program itself](https://github.com/OthmaneBlial/pdf-editor-offline/releases)
+and run it without Node.js. The [changelog](CHANGELOG.md) lists what is new.
 
 ## Try the native CLI
 
-Everything the desktop does to a file can be scripted. These commands work with the source
-in this repository:
+Everything the desktop does to a file can be scripted:
 
 ```sh
 pdf-editor-offline replace-text report.pdf --find 2025 --replace 2026 -o updated.pdf
@@ -146,4 +146,9 @@ changes are welcome too: see [contributing](.github/CONTRIBUTING.md) and the
 | `site/` | The website |
 | `vendor/` | Changed copies of two libraries, with their licenses |
 
-[MIT license](LICENSE). Bundled fonts and libraries keep their own notices.
+The on-page editing, forms, redaction, scans, interface and packages of version
+4.0.0-preview.5 are the work of [ChaimaaAouloul](https://github.com/ChaimaaAouloul), in
+[pull request 56](https://github.com/OthmaneBlial/pdf-editor-offline/pull/56).
+
+[MIT license](LICENSE). Bundled fonts and libraries keep their own notices. Film music:
+"Loopster" by Kevin MacLeod (incompetech.com), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
