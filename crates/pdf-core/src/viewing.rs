@@ -1,4 +1,7 @@
-use crate::{Error, MAX_INPUT_BYTES, PdfDocument, Result, save};
+use crate::{Error, MAX_INPUT_BYTES, PdfDocument, Result, save, text};
+
+/// Pages with more drawing instructions are read without the positions of their letters.
+const MAX_LAID_OUT_BYTES: usize = 4 * 1024 * 1024;
 
 impl PdfDocument {
     /// Rasterize an authenticated encrypted document without exposing a plaintext PDF.
@@ -57,16 +60,25 @@ impl PdfDocument {
         } else {
             None
         };
-        let indexes = pages
+        // The renderer keeps about 100 bytes for each letter of a page.
+        let small =
+            |page: &&u32| match text::page_content(&self.document, self.pages[**page as usize - 1])
+            {
+                Ok(content) => content.len() <= MAX_LAID_OUT_BYTES,
+                Err(error) => !matches!(error, Error::Limit(_)),
+            };
+        let laid_out = pages.iter().filter(small).copied().collect::<Vec<_>>();
+        let indexes = laid_out
             .iter()
             .map(|page| *page as usize - 1)
             .collect::<Vec<_>>();
         let read = pdf_render::page_texts(rewritten.as_deref().unwrap_or(original), &indexes).ok();
-        let mut read = read.unwrap_or_default().into_iter();
+        let read = read.unwrap_or_default().into_iter();
+        let mut read = laid_out.into_iter().zip(read).peekable();
         let (mut texts, mut total) = (Vec::with_capacity(pages.len()), 0usize);
         for page in pages {
-            let text = match read.next() {
-                Some(Ok(text)) => text,
+            let text = match read.next_if(|(laid_out, _)| laid_out == page) {
+                Some((_, Ok(text))) => text,
                 // Text can often be read where the page cannot be drawn.
                 _ => self.extract_text(&[*page])?,
             };

@@ -75,6 +75,8 @@ The npm package holds the command line program; the desktop app is built from th
   row. This was refused by mistake.
 - Show highlights of other programs without hiding the marked words.
 - Show file names and ages when unsaved work can be recovered.
+- Read the text of a page with millions of letters in a small part of the memory. On a Mac
+  the program could stop with such a page.
 - Offer only real languages for reading scans. Tesseract from Homebrew also lists `snum`,
   which reads serial numbers.
 

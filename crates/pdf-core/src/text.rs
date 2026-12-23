@@ -414,20 +414,8 @@ impl<'a> ApText<'a> {
     }
 }
 
-pub(crate) fn extract_page(document: &Document, page_id: ObjectId) -> Result<String> {
-    let page = document.get_dictionary(page_id)?;
-    let resources = structure::inherited(document, page_id, b"Resources")?
-        .map(Object::as_dict)
-        .transpose()?;
-    let mut output = String::new();
-    let mut appearances = ApText {
-        document,
-        remaining_bytes: MAX_STREAM_BYTES,
-        active: HashSet::new(),
-        calls: 0,
-        actual_remaining: MAX_STREAM_BYTES,
-        semantic_work: 0,
-    };
+/// The decoded drawing instructions of a page, one after the other.
+pub(crate) fn page_content(document: &Document, page_id: ObjectId) -> Result<Vec<u8>> {
     let mut content = Vec::new();
     let streams = document.get_page_contents(page_id);
     if streams.len() > 10_000 {
@@ -443,6 +431,24 @@ pub(crate) fn extract_page(document: &Document, page_id: ObjectId) -> Result<Str
         content.extend_from_slice(&bytes);
         content.push(b'\n');
     }
+    Ok(content)
+}
+
+pub(crate) fn extract_page(document: &Document, page_id: ObjectId) -> Result<String> {
+    let page = document.get_dictionary(page_id)?;
+    let resources = structure::inherited(document, page_id, b"Resources")?
+        .map(Object::as_dict)
+        .transpose()?;
+    let mut output = String::new();
+    let mut appearances = ApText {
+        document,
+        remaining_bytes: MAX_STREAM_BYTES,
+        active: HashSet::new(),
+        calls: 0,
+        actual_remaining: MAX_STREAM_BYTES,
+        semantic_work: 0,
+    };
+    let content = page_content(document, page_id)?;
     appearances.remaining_bytes -= content.len();
     appearances.interpret(
         &content,

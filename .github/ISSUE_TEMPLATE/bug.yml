@@ -22,7 +22,7 @@ body:
     id: version
     attributes:
       label: Version and operating system
-      placeholder: 4.0.0-preview.4 desktop app, .deb package, Ubuntu 24.04
+      placeholder: 4.0.0-preview.5 desktop app, .deb package, Ubuntu 24.04
     validations:
       required: true
   - type: textarea

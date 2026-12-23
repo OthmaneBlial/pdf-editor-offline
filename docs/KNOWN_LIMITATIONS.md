@@ -1,8 +1,6 @@
 # Known limitations
 
-The source in this repository is a preview. The published command line program
-`4.0.0-preview.4` is older and does less; the [changelog](../CHANGELOG.md) lists the
-difference. Save copies and look at them before you rely on them.
+This program is a preview. Save copies and look at them before you rely on them.
 
 ## Text
 
@@ -61,7 +59,8 @@ difference. Save copies and look at them before you rely on them.
 - Comments made with other programs can be read, but some of them not changed.
 - Pictures must be PNG or JPEG.
 - Reducing the file size works on gray and RGB photos and scans. CMYK, indexed, black and
-  white, JPEG 2000 and fax pictures stay as they are. Each reduction loses some detail.
+  white, JPEG 2000 and fax pictures stay as they are, and so do pictures that are stored with two
+  filters, as ReportLab writes them. Each reduction loses some detail.
 
 ## Program
 
@@ -73,7 +72,7 @@ difference. Save copies and look at them before you rely on them.
 - [Recovery copies](DESKTOP_RECOVERY.md) are not encrypted and stay on the disk until you
   delete them. Overwritten or deleted copies are not securely erased.
 - Worker processes have time and memory limits. They are no sandbox for files or the network.
-- The new desktop was tried by hand on Linux only. On Windows the automatic tests pass. On
-  macOS the program was only built and started; its tests have not run there yet.
+- The new desktop was tried by hand on Linux, and more briefly on a Mac with Apple Silicon.
+  On Windows only the automatic tests ran.
 
 [Status and evidence](RUST_STATUS.md) · [Migration matrix](MIGRATION_MATRIX.md)
