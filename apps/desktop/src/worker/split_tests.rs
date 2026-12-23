@@ -183,6 +183,7 @@ fn pending_save_and_capacity_refuse_without_changes() {
                 next_revision: 1,
                 path: None,
                 replaced: None,
+                shrunk: None,
                 password: None,
             },
         );

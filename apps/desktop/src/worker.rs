@@ -45,6 +45,11 @@ pub enum Edit {
         revision: u64,
         edit: pdf_core::PageTextEdit,
     },
+    /// Store photos and scans with less detail.
+    ShrinkPictures {
+        revision: u64,
+        options: pdf_convert::Shrink,
+    },
     ReplaceText {
         revision: u64,
         request: pdf_core::TextReplacement,
@@ -350,6 +355,13 @@ pub enum ExportTarget {
     },
 }
 
+/// The outcome of storing pictures again, with the size of the whole document.
+#[derive(Debug, Clone, Copy)]
+pub struct Shrunk {
+    pub report: pdf_convert::ShrinkReport,
+    pub before: usize,
+    pub after: usize,
+}
 pub struct SplitDocument {
     pub id: u64,
     pub path: PathBuf,
@@ -359,6 +371,11 @@ pub enum Event {
     Blocks {
         key: TextKey,
         text: pdf_core::PageText,
+    },
+    PicturesShrunk {
+        id: u64,
+        status: DocumentStatus,
+        outcome: Shrunk,
     },
     TextReplaced {
         id: u64,
@@ -1311,6 +1328,13 @@ fn process_with_journal(
                     persist(journal.as_deref_mut(), candidate)
                 })?;
             let status = document.status()?;
+            if let Some(outcome) = document.shrunk.take() {
+                return Ok(Event::PicturesShrunk {
+                    id,
+                    status,
+                    outcome,
+                });
+            }
             Ok(match document.replaced.take() {
                 Some(report) => Event::TextReplaced { id, status, report },
                 None => Event::Updated {

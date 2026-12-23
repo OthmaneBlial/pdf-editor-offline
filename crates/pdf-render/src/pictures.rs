@@ -9,7 +9,7 @@ use hayro::hayro_interpret::{
 };
 use hayro::hayro_syntax::{LoadPdfError, Pdf};
 use hayro::kurbo::{Affine, BezPath, Rect};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Decoded bytes kept for one page. Further pictures are counted as left out.
 pub const MAX_PICTURE_BYTES: usize = 256 * 1024 * 1024;
@@ -63,6 +63,66 @@ pub fn page_pictures(bytes: &[u8], page_index: usize) -> Result<Pictures, Render
         Ok(collector.found)
     })
     .map_err(|_| RenderError::RendererFailed)?
+}
+
+/// The largest size, in points, at which pages show pictures of each pixel size.
+/// Pictures with the same width and height share one entry.
+pub type ShownSizes = BTreeMap<(u32, u32), [f64; 2]>;
+
+/// Measure the pictures of all pages of an unencrypted PDF.
+pub fn shown_sizes(bytes: &[u8]) -> Result<ShownSizes, RenderError> {
+    if bytes.len() > MAX_INPUT_BYTES {
+        return Err(RenderError::InputTooLarge);
+    }
+    std::panic::catch_unwind(|| {
+        let pdf = Pdf::new(bytes.to_vec()).map_err(|error| match error {
+            LoadPdfError::Invalid => RenderError::InvalidPdf,
+            LoadPdfError::Decryption(_) => RenderError::PasswordRequired,
+        })?;
+        let mut sizes = Sizes::default();
+        for page in pdf.pages().iter() {
+            let cache = InterpreterCache::new();
+            let mut context = Context::new(
+                Affine::IDENTITY,
+                Rect::new(-1.0e6, -1.0e6, 1.0e6, 1.0e6),
+                &cache,
+                page.xref(),
+                InterpreterSettings::default(),
+            );
+            interpret_page(page, &mut context, &mut sizes);
+        }
+        Ok(sizes.0)
+    })
+    .map_err(|_| RenderError::RendererFailed)?
+}
+
+#[derive(Default)]
+struct Sizes(ShownSizes);
+
+impl<'a> Device<'a> for Sizes {
+    fn draw_path(&mut self, _: &BezPath, _: DrawProps<'a>, _: &DrawMode) {}
+    fn push_clip_path(&mut self, _: &ClipPath) {}
+    fn push_transparency_group(&mut self, _: f32, _: Option<SoftMask<'a>>, _: BlendMode) {}
+    fn draw_glyph_run(&mut self, _: &GlyphRun<'_, 'a>, _: DrawProps<'a>, _: &DrawMode) {}
+    fn draw_image(&mut self, image: Image<'a, '_>, props: ImageDrawProps<'a>) {
+        let (width, height) = (image.width(), image.height());
+        let [a, b, c, d, ..] = props.transform.as_coeffs();
+        let shown = [
+            a.hypot(b) * f64::from(width),
+            c.hypot(d) * f64::from(height),
+        ];
+        let largest = self.0.entry((width, height)).or_default();
+        for (largest, shown) in largest.iter_mut().zip(shown) {
+            // A size that cannot be measured counts as endless, so nothing is lost.
+            *largest = largest.max(if shown.is_finite() {
+                shown
+            } else {
+                f64::INFINITY
+            });
+        }
+    }
+    fn pop_clip(&mut self) {}
+    fn pop_transparency_group(&mut self) {}
 }
 
 #[derive(Default)]

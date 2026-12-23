@@ -53,6 +53,9 @@ pub enum Operation {
     ReplaceText {
         request: pdf_core::TextReplacement,
     },
+    ShrinkPictures {
+        options: pdf_convert::Shrink,
+    },
     ContentText {
         page: u32,
         offset: u32,
@@ -353,6 +356,10 @@ pub enum DocumentResult {
     TextReplaced {
         info: DocumentInfo,
         report: pdf_core::TextReplacementReport,
+    },
+    PicturesShrunk {
+        info: DocumentInfo,
+        report: pdf_convert::ShrinkReport,
     },
     ContentText {
         inventory: ContentTextPage,
@@ -1115,6 +1122,29 @@ fn execute(request: Request) -> Result<Reply, String> {
                 .map_err(|error| error.to_string())?;
             reply(
                 DocumentResult::TextReplaced { info, report },
+                PayloadKind::Pdf,
+                payload,
+            )
+        }
+        Operation::ShrinkPictures { options } => {
+            let report = pdf_convert::shrink_pictures(&mut document, &request.payload, options)
+                .map_err(|error| error.to_string())?;
+            if report.changed == 0 {
+                let info = document.info().map_err(|error| error.to_string())?;
+                return reply(
+                    DocumentResult::PicturesShrunk { info, report },
+                    PayloadKind::None,
+                    vec![],
+                );
+            }
+            let payload = document
+                .verified_bytes()
+                .map_err(|error| error.to_string())?;
+            let info = PdfDocument::from_bytes(&payload, None)
+                .and_then(|document| document.info())
+                .map_err(|error| error.to_string())?;
+            reply(
+                DocumentResult::PicturesShrunk { info, report },
                 PayloadKind::Pdf,
                 payload,
             )

@@ -11,6 +11,8 @@ Real windows of the desktop program, without editing. Only documents of this rep
 - `2026-12-23-form.png`: a form being filled in on the page
 - `2026-12-23-redact.png`, `2026-12-23-redacted-copy.png`: names covered, and the finished copy
 - `2026-12-23-read-scans.png`: a scanned letter after its text was read
+- `2026-12-23-reduce-size.png`: a scan stored in less than half the space
+- `2026-12-23-signature.png`: a kept signature (an invented scribble) dragged to its place
 - `2026-12-23-bookmarks-watermark.png`, `2026-12-23-export.png`: bookmarks with a watermark, and exports
 
 ## October 2026, macOS

@@ -427,7 +427,7 @@ fn new_folder(path: &Path) -> Result<()> {
     })
 }
 
-fn picture_error(error: pdf_convert::Error) -> Error {
+pub(crate) fn picture_error(error: pdf_convert::Error) -> Error {
     crate::image_error(error)
 }
 

@@ -194,6 +194,7 @@ fn limits_readonly_sources_and_pending_saves_refuse_without_new_document() {
                 next_revision: 1,
                 path: None,
                 replaced: None,
+                shrunk: None,
                 password: None,
             },
         );

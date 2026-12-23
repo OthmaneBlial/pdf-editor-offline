@@ -10,6 +10,7 @@ mod icons;
 mod raster;
 mod search;
 mod settings;
+mod signatures;
 mod state;
 mod style;
 mod thumbnails;

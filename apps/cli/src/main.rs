@@ -565,9 +565,22 @@ enum Command {
         #[arg(long)]
         dry_run: bool,
     },
-    /// Lossless stream compression; already optimized files may grow.
+    /// Make a file smaller. Without a quality nothing is lost, and little may be won.
     Compress {
         input: PathBuf,
+        #[arg(
+            long,
+            value_parser = clap::value_parser!(u8).range(1..=100),
+            help = "Store photos and scans as JPEG of this quality, from 1 to 100; 75 suits most"
+        )]
+        image_quality: Option<u8>,
+        #[arg(
+            long,
+            requires = "image_quality",
+            value_parser = clap::value_parser!(u16).range(36..=1200),
+            help = "Reduce pictures with more dots per inch than this, such as 150"
+        )]
+        image_dpi: Option<u16>,
         #[arg(short, long)]
         output: PathBuf,
         #[arg(long)]
@@ -1451,10 +1464,32 @@ fn run(cli: &Cli, password: Option<&str>) -> pdf_core::Result<Value> {
         }
         Command::Compress {
             input,
+            image_quality,
+            image_dpi,
             output,
             dry_run,
         } => {
             let mut document = open(input)?;
+            if let Some(quality) = *image_quality {
+                let before = std::fs::metadata(input)?.len();
+                let bytes = document.verified_bytes()?;
+                let options = pdf_convert::Shrink {
+                    quality,
+                    dpi: *image_dpi,
+                };
+                let report = pdf_convert::shrink_pictures(&mut document, &bytes, options)
+                    .map_err(export::picture_error)?;
+                document.compress()?;
+                let bytes = document.verified_bytes()?;
+                if !dry_run {
+                    pdf_core::write_new_bytes(output, &bytes)?;
+                }
+                return Ok(json!({
+                    "operation": "compress", "output": json_path(output), "dry_run": dry_run,
+                    "lossless_stream_compression": false, "bytes_before": before,
+                    "bytes_after": bytes.len(), "pictures": report,
+                }));
+            }
             document.compress()?;
             if !dry_run {
                 document.save_new(output)?;

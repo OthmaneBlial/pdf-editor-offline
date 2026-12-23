@@ -30,6 +30,7 @@ mod redaction;
 mod robot;
 mod sanitize;
 mod shortcuts;
+mod shrink;
 mod sidebar;
 mod split;
 mod text_overlay;
@@ -107,6 +108,7 @@ enum Action {
     DeletePages,
     DuplicatePages,
     Sanitize,
+    Shrink,
     Export,
     Protect,
     Unprotect,
@@ -181,6 +183,9 @@ pub struct EditorApp {
     pages_dialog: Option<pages::Dialog>,
     grid: Option<grid::Grid>,
     sanitize_dialog: Option<sanitize::Dialog>,
+    shrink_dialog: Option<shrink::Dialog>,
+    /// Settings to offer again once the last reduction is undone.
+    shrink_again: Option<pdf_convert::Shrink>,
     export_dialog: Option<export::Dialog>,
     protect_dialog: Option<protect::Dialog>,
     redaction_dialog: Option<redaction::Dialog>,
@@ -260,6 +265,8 @@ impl EditorApp {
             pages_dialog: None,
             grid: None,
             sanitize_dialog: None,
+            shrink_dialog: None,
+            shrink_again: None,
             export_dialog: None,
             protect_dialog: None,
             redaction_dialog: None,
@@ -339,6 +346,17 @@ impl EditorApp {
                         .find(|tab| tab.id == key.tab && tab.status.revision == key.revision)
                     {
                         tab.set_blocks(key.page, Ok(text));
+                    }
+                }
+                Event::PicturesShrunk {
+                    id,
+                    status,
+                    outcome,
+                } => {
+                    self.pictures_shrunk(id, status.revision, outcome);
+                    if let Some(tab) = self.tabs.iter_mut().find(|tab| tab.id == id) {
+                        tab.update(status);
+                        tab.error = None;
                     }
                 }
                 Event::TextReplaced { id, status, report } => {
@@ -825,6 +843,17 @@ impl EditorApp {
                         continue;
                     }
                     if task.is_none()
+                        && let Some(dialog) = self
+                            .shrink_dialog
+                            .as_mut()
+                            .filter(|dialog| dialog.waiting && dialog.tab == id)
+                    {
+                        dialog.waiting = false;
+                        dialog.error = Some(message.clone());
+                        self.message = message;
+                        continue;
+                    }
+                    if task.is_none()
                         && self.sanitize_dialog.as_ref().is_some_and(|dialog| {
                             dialog.expected_id.is_some()
                                 && (dialog.source == id || dialog.expected_id == Some(id))
@@ -1245,6 +1274,8 @@ impl EditorApp {
         self.forms_dialog = None;
         self.pages_dialog = None;
         self.sanitize_dialog = None;
+        self.shrink_dialog = None;
+        self.shrink_again = None;
         self.export_dialog = None;
         self.protect_dialog = None;
         self.redaction_dialog = None;
@@ -1570,6 +1601,7 @@ impl EditorApp {
             Action::DeletePages => self.open_page_ranges(pages::Mode::Delete),
             Action::DuplicatePages => self.open_page_ranges(pages::Mode::Duplicate),
             Action::Sanitize => self.open_sanitization(),
+            Action::Shrink => self.open_shrinking(),
             Action::Export => self.open_export(),
             Action::Protect => self.open_protection(),
             Action::Unprotect => self.remove_password(),
@@ -1636,6 +1668,7 @@ impl eframe::App for EditorApp {
         self.pending_save_dialog(&context);
         self.page_ranges_dialog(&context);
         self.sanitization_dialog(&context);
+        self.shrink_dialog_ui(&context);
         self.export_dialog_ui(&context);
         self.protection_dialog_ui(&context);
         self.areas_dialog_ui(&context);
@@ -1930,6 +1963,7 @@ mod tests {
             Some(Action::DuplicatePages),
             Some(Action::Arrange),
             Some(Action::Sanitize),
+            Some(Action::Shrink),
         ] {
             let creation = eframe::CreationContext::_new_kittest(egui::Context::default());
             crate::fonts::configure(&creation.egui_ctx);

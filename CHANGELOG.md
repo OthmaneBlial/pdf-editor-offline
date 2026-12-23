@@ -19,6 +19,13 @@
 - Select words on the page with the mouse, by word, by line or all of them, then copy,
   highlight, underline or strike them out. The marks are ordinary PDF annotations. A
   marker mode highlights each text you drag over. New CLI command: `mark-text`.
+- Make files smaller: store photos and scans with a chosen quality and resolution, and see
+  the size before and after. Text, drawings and masks stay exact, and pictures that would
+  not get clearly smaller stay as they are. In the CLI: `compress --image-quality 75
+  --image-dpi 150`.
+- Keep drawn signatures for other documents, if you ask for it: click one, then drag it to
+  its place. They stay in a private file on your computer.
+- Draw arrows.
 - Read check marks and other symbols of the Zapf Dingbats font as text, for search, copying
   and export.
 - Show every search result on the page and scroll to it. Place notes with a click, and

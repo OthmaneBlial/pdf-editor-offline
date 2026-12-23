@@ -15,6 +15,7 @@ pdf-convert = { path = "../../crates/pdf-convert" }
 pdf-fonts = { path = "../../crates/pdf-fonts" }
 pdf-render = { path = "../../crates/pdf-render" }
 pdf-worker = { path = "../../crates/pdf-worker" }
+serde.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
 

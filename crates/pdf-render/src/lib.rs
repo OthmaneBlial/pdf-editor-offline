@@ -9,7 +9,9 @@ mod selection;
 mod standard_metrics;
 pub use glyphs::{MAX_SHOWN_GLYPHS, ShownGlyph, shown_glyphs};
 pub use layout::{LayoutGlyph, MAX_LAYOUT_GLYPHS, PageLayout, page_layout, page_texts};
-pub use pictures::{MAX_PICTURE_BYTES, MAX_PICTURES, Picture, Pictures, page_pictures};
+pub use pictures::{
+    MAX_PICTURE_BYTES, MAX_PICTURES, Picture, Pictures, ShownSizes, page_pictures, shown_sizes,
+};
 pub use selection::MAX_MATCHES;
 pub use standard_metrics::standard_ascii_width;
 

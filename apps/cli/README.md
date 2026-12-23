@@ -137,6 +137,7 @@ cargo build --release -p pdf-editor-offline-cli
 ./target/release/pdf-editor-offline images-to-pdf first.png second.jpg -o images.pdf --json
 ./target/release/pdf-editor-offline rotate input.pdf --pages 1-3 --degrees 90 -o rotated.pdf
 ./target/release/pdf-editor-offline compress input.pdf -o compressed.pdf --dry-run
+./target/release/pdf-editor-offline compress scans.pdf --image-quality 75 --image-dpi 150 -o smaller.pdf --json
 ./target/release/pdf-editor-offline merge first.pdf second.pdf third.pdf -o merged.pdf
 ./target/release/pdf-editor-offline reverse input.pdf -o reversed.pdf
 ./target/release/pdf-editor-offline reorder input.pdf --order 3,1-2 -o reordered.pdf

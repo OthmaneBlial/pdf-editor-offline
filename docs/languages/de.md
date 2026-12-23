@@ -13,14 +13,14 @@ Klicke auf einen Absatz und schreibe. Die Zeilen brechen um und richten sich aus
 | | |
 | --- | --- |
 | **Text bearbeiten** | Absätze, Titel und Tabellenzellen ändern, gestalten, verschieben oder löschen. Ein Wort im ganzen Dokument ersetzen. |
-| **Hinzufügen** | Text, Zeichnungen, Bilder, gezeichnete oder getippte Unterschriften, Seitenzahlen oben oder unten, Wasserzeichen. |
+| **Hinzufügen** | Text, Zeichnungen, Bilder, gezeichnete oder getippte Unterschriften, Seitenzahlen, Kopf- und Fußzeilen, Wasserzeichen. |
 | **Kommentieren** | Wörter hervorheben, unterstreichen oder durchstreichen, Notizen setzen und alle Kommentare in einer Liste sehen. |
 | **Seiten ordnen** | Ziehen, drehen, verdoppeln, löschen, herauslösen, zuschneiden, Seiten eines anderen PDFs einfügen, zusammenfügen und teilen. Lesezeichen, Links und Formularfelder wandern mit ihren Seiten. |
 | **Formulare ausfüllen** | Ein Feld auf der Seite anklicken und schreiben: Texte, Kästchen und Listen. Das fertige Formular lässt sich fest in die Seite übernehmen. |
 | **Schwärzen** | Namen, E-Mail-Adressen oder Flächen endgültig abdecken. Unter den Balken bleibt nichts zurück, und die fertige Kopie wird geprüft. |
 | **Schützen** | Eine Kopie mit Passwort speichern (AES-256), oder ohne, wenn du das Passwort kennst. Verborgene Daten entfernen. |
 | **Scans lesen** | Gescannte Seiten mit [Tesseract](https://github.com/tesseract-ocr/tesseract) auf dem eigenen Computer durchsuchbar machen. |
-| **Exportieren** | Seiten als PNG oder JPEG, Bilder aus der Datei, Text als Markdown oder einfacher Text. Ein PDF aus Bildern erstellen. |
+| **Exportieren** | Seiten als PNG oder JPEG, Bilder aus der Datei, Text als Markdown oder einfacher Text. Ein PDF aus Bildern erstellen. Dateien verkleinern und die Größe vorher und nachher vergleichen. |
 | **Sich zurechtfinden** | Suche, Lesezeichen, Links, fortlaufende Seiten, Tabs, Befehlssuche mit <kbd>Strg</kbd>+<kbd>K</kbd>, helles und dunkles Design. |
 
 Jede Änderung lässt sich rückgängig machen. Beschädigte Dateien werden wenn möglich im Speicher repariert, und nach einem Absturz lässt sich ungespeicherte Arbeit wiederherstellen.

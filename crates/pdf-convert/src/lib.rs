@@ -7,6 +7,7 @@ mod metadata;
 mod ocr;
 mod png_image;
 mod redact;
+mod shrink;
 
 pub use export::{PictureFormat, encode_picture};
 pub use ocr::{Reader, has_text, reading_dpi};
@@ -14,6 +15,7 @@ pub use redact::{
     Area, AreaRedaction, AreaRedactionReport, AreaSearch, MAX_AREAS, bounds, find_areas,
     redact_areas,
 };
+pub use shrink::{Shrink, ShrinkReport, shrink_pictures};
 
 use lopdf::{Document, Object, Stream, dictionary};
 use pdf_core::{MAX_INPUT_BYTES, MAX_OBJECTS, MAX_PAGES, MAX_STREAM_BYTES, PdfDocument};

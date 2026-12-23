@@ -44,6 +44,8 @@ difference. Save copies and look at them before you rely on them.
   drawn again with its background, border and text.
 - [Signatures](VISUAL_SIGNATURES_RUST.md) are drawings, text or pictures. They hold no
   certificate and prove nothing.
+- Only drawn signatures can be kept for other documents, up to eight. They are stored without
+  encryption in a file that only your user account can read.
 - Signed documents open for reading only.
 
 ## Pages and files
@@ -58,6 +60,8 @@ difference. Save copies and look at them before you rely on them.
   ignore.
 - Comments made with other programs can be read, but some of them not changed.
 - Pictures must be PNG or JPEG.
+- Reducing the file size works on gray and RGB photos and scans. CMYK, indexed, black and
+  white, JPEG 2000 and fax pictures stay as they are. Each reduction loses some detail.
 
 ## Program
 

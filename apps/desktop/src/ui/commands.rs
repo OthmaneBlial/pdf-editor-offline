@@ -92,6 +92,7 @@ impl Entry {
             }
             Action::Redact | Action::RedactText | Action::RedactImages => i::ERASER,
             Action::Sanitize => i::SHIELD,
+            Action::Shrink => i::FILE_IMAGE,
             Action::Export => i::DOWNLOAD,
             Action::Protect | Action::Unprotect => i::LOCK,
             Action::ReadScans => i::SCAN_TEXT,
@@ -148,6 +149,7 @@ impl Entry {
             }
             Action::Redact => "black out hide censor private anonymize names email phone",
             Action::RedactText | Action::RedactImages => "remove black out hide censor private",
+            Action::Shrink => "compress optimize smaller mail size photos scans kb mb",
             Action::Sanitize => "metadata privacy clean sanitize attachments scripts",
             Action::Export => "convert picture image png jpg jpeg text txt markdown photos",
             Action::Protect => "encrypt lock secure secret",
@@ -210,6 +212,8 @@ pub(super) const COMMANDS: &[Entry] = &[
         Action::Export,
     )
     .help("PNG or JPEG files of the pages, the pictures inside the document, or its text."),
+    entry(Menu::File, "Reduce file size…", Action::Shrink)
+        .help("Photos and scans with less detail, with the size before and after."),
     entry(Menu::File, "Document properties…", Action::Metadata).group(),
     entry(Menu::File, "Recover unsaved work…", Action::Recovery),
     entry(Menu::File, "Close document", Action::Close).group(),
@@ -338,6 +342,7 @@ impl EditorApp {
             | Action::VisualSignature
             | Action::TypedSignature
             | Action::ImageSignature
+            | Action::Shrink
             | Action::ReplaceImage => settled && editable,
             Action::Sanitize
             | Action::Redact

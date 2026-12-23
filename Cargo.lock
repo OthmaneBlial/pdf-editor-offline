@@ -2749,6 +2749,7 @@ dependencies = [
  "pdf-render",
  "pdf-worker",
  "rfd",
+ "serde",
  "serde_json",
  "tempfile",
  "winit",

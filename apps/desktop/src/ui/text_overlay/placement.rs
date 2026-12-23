@@ -5,7 +5,7 @@ use eframe::egui;
 pub(in crate::ui) struct PageMap {
     pub(in crate::ui) bounds: [f64; 4],
     rotation: i64,
-    image: egui::Rect,
+    pub image: egui::Rect,
 }
 impl PageMap {
     pub fn new(page: &pdf_core::PageInfo, image: egui::Rect) -> Option<Self> {

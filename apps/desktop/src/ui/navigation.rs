@@ -59,6 +59,7 @@ impl EditorApp {
             || self.forms_dialog.is_some()
             || self.pages_dialog.is_some()
             || self.sanitize_dialog.is_some()
+            || self.shrink_dialog.is_some()
             || self.export_dialog.is_some()
             || self.protect_dialog.is_some()
             || self.redaction_dialog.is_some()

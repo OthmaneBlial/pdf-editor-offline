@@ -1,4 +1,4 @@
-use super::{Edit, ExportTarget, HISTORY_BYTES, HISTORY_LIMIT};
+use super::{Edit, ExportTarget, HISTORY_BYTES, HISTORY_LIMIT, Shrunk};
 use crate::state::DocumentStatus;
 use pdf_core::DocumentInfo;
 use pdf_worker::document::{
@@ -55,6 +55,8 @@ pub(super) struct WorkingDocument {
     pub(super) password: Option<String>,
     /// What the last replacement in the whole document did, until it is reported.
     pub(super) replaced: Option<pdf_core::TextReplacementReport>,
+    /// What the last reduction of pictures did, with the file size before and after.
+    pub(super) shrunk: Option<Shrunk>,
 }
 
 pub(super) enum OpenResult {
@@ -561,6 +563,7 @@ impl WorkingDocument {
             path: Some(std::path::absolute(path).map_err(|error| error.to_string())?),
             password: None,
             replaced: None,
+            shrunk: None,
         })))
     }
 
@@ -603,6 +606,7 @@ impl WorkingDocument {
             path: Some(std::path::absolute(path).map_err(|error| error.to_string())?),
             password: Some(password),
             replaced: None,
+            shrunk: None,
         })))
     }
 
@@ -693,6 +697,7 @@ impl WorkingDocument {
             path: None,
             password: None,
             replaced: None,
+            shrunk: None,
         })
     }
 
@@ -762,6 +767,7 @@ impl WorkingDocument {
             path: None,
             password: None,
             replaced: None,
+            shrunk: None,
         })
     }
 
@@ -821,6 +827,7 @@ impl WorkingDocument {
             path: None,
             password: None,
             replaced: None,
+            shrunk: None,
         })
     }
 
@@ -977,6 +984,7 @@ impl WorkingDocument {
             path: None,
             password: None,
             replaced: None,
+            shrunk: None,
         })
     }
 
@@ -1097,6 +1105,7 @@ impl WorkingDocument {
                 path: None,
                 password: None,
                 replaced: None,
+                shrunk: None,
             },
             report,
         ))
@@ -1259,6 +1268,7 @@ impl WorkingDocument {
                 path: None,
                 password: None,
                 replaced: None,
+                shrunk: None,
             },
             report,
         ))
@@ -1374,6 +1384,7 @@ impl WorkingDocument {
                 path: None,
                 password: None,
                 replaced: None,
+                shrunk: None,
             },
             report,
         ))
@@ -1437,6 +1448,7 @@ impl WorkingDocument {
                 path: None,
                 password: None,
                 replaced: None,
+                shrunk: None,
             },
             report,
         ))
@@ -1574,6 +1586,7 @@ impl WorkingDocument {
                 path: None,
                 password: None,
                 replaced: None,
+                shrunk: None,
             });
         }
         Ok(result)
@@ -1686,6 +1699,30 @@ impl WorkingDocument {
             self.replaced = Some(report);
             return Ok(None);
         }
+        if let Edit::ShrinkPictures { revision, options } = edit {
+            if revision != self.current.revision {
+                return Err("The document changed. Try again.".into());
+            }
+            let before = self.current.bytes.len();
+            let (result, reply) =
+                execute(Operation::ShrinkPictures { options }, &self.current.bytes)?;
+            let DocumentResult::PicturesShrunk { info, report } = result else {
+                return Err("Unexpected response".into());
+            };
+            validate_info(&info)?;
+            if info.pages != self.current.info.pages {
+                return Err("Edit changed page geometry or selection".into());
+            }
+            if report.changed > 0 {
+                self.advance(info, reply, budget, id, commit)?;
+            }
+            self.shrunk = Some(Shrunk {
+                report,
+                before,
+                after: self.current.bytes.len(),
+            });
+            return Ok(None);
+        }
         let mut expected_duplicate = None;
         let mut expected_fill = None;
         let mut expected_overlay = false;
@@ -1717,7 +1754,9 @@ impl WorkingDocument {
                 );
                 Mutation::Markup { markup }
             }
-            Edit::ReplaceText { .. } => unreachable!("replacement handled above"),
+            Edit::ReplaceText { .. } | Edit::ShrinkPictures { .. } => {
+                unreachable!("handled above")
+            }
             Edit::VectorOverlay { key, overlay } => {
                 if self.current.info.encrypted || self.current.info.signature_fields > 0 {
                     return Err("Signed or encrypted documents are read only".into());

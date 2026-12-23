@@ -169,6 +169,7 @@ fn full_tab_budget_refuses_before_creating_another_snapshot() {
                 next_revision: 1,
                 path: None,
                 replaced: None,
+                shrunk: None,
                 password: None,
             },
         );

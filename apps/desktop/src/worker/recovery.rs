@@ -231,6 +231,7 @@ impl Recovery {
                 next_revision: state.next_revision,
                 path: state.path,
                 replaced: None,
+                shrunk: None,
                 password: None,
             };
             incoming.push((next_id, working));

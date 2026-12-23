@@ -23,6 +23,7 @@ mod sanitize;
 mod save;
 pub mod selection;
 mod split;
+mod stored_pictures;
 mod strings;
 mod structure;
 mod text;
@@ -52,6 +53,7 @@ use serde::{Deserialize, Serialize};
 pub use split::*;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
+pub use stored_pictures::StoredPicture;
 pub use words::{MAX_PAGE_WORDS, MAX_WORD_BYTES, PageWord, WordLayer};
 
 pub const MAX_INPUT_BYTES: usize = 128 * 1024 * 1024;

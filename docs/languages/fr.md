@@ -13,14 +13,14 @@ Cliquez sur un paragraphe et écrivez. Les lignes passent à la ligne et s'align
 | | |
 | --- | --- |
 | **Modifier le texte** | Changer, mettre en forme, déplacer ou supprimer des paragraphes, des titres et des cellules de tableau. Remplacer un mot dans tout le document. |
-| **Ajouter** | Du texte, des dessins, des images, une signature dessinée ou tapée, des numéros en haut ou en bas des pages, un filigrane. |
+| **Ajouter** | Du texte, des dessins, des images, une signature dessinée ou tapée, des numéros de page, des en-têtes et pieds de page, un filigrane. |
 | **Commenter** | Surligner, souligner ou barrer des mots, poser des notes et voir tous les commentaires dans une liste. |
 | **Organiser les pages** | Déplacer à la souris, pivoter, dupliquer, supprimer, extraire, rogner, insérer les pages d'un autre PDF, fusionner et diviser. Signets, liens et champs de formulaire suivent leurs pages. |
 | **Remplir un formulaire** | Cliquer sur un champ dans la page et écrire : textes, cases à cocher et listes. Le formulaire terminé peut être aplati. |
 | **Caviarder** | Couvrir définitivement des noms, des adresses e-mail ou des zones. Rien ne reste sous les cadres, et la copie finie est contrôlée. |
 | **Protéger** | Enregistrer une copie avec mot de passe (AES-256), ou sans si vous le connaissez. Retirer les données cachées. |
 | **Lire les scans** | Rendre les pages scannées consultables par la recherche avec [Tesseract](https://github.com/tesseract-ocr/tesseract), sur votre ordinateur. |
-| **Exporter** | Les pages en PNG ou JPEG, les images du fichier, le texte en Markdown ou en texte brut. Créer un PDF à partir d'images. |
+| **Exporter** | Les pages en PNG ou JPEG, les images du fichier, le texte en Markdown ou en texte brut. Créer un PDF à partir d'images. Alléger un fichier et comparer sa taille avant et après. |
 | **S'y retrouver** | Recherche, signets, liens, pages en continu, onglets, recherche de commandes avec <kbd>Ctrl</kbd>+<kbd>K</kbd>, thèmes clair et sombre. |
 
 Chaque changement peut être annulé. Les fichiers abîmés sont réparés en mémoire quand c'est possible, et le travail non enregistré peut être récupéré après un plantage.

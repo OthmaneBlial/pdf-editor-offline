@@ -19,16 +19,16 @@ the measurements in [benchmarks](RUST_BENCHMARKS.md).
 | Page organization | overview with selection, dragging, rotation, duplication, extraction, deletion and insertion of another PDF; merge and split | tags and attachments of a second file |
 | Watermark, numbers | text watermark, page numbers in header or footer | free header and footer text |
 | Existing text | paragraphs, titles and cells edited on the page with wrapping and restyling, replace in the whole document | right-to-left, vertical and scanned text; blocks below do not move |
-| New text, drawings, images | text frames, shapes, freehand, image insertion and replacement | editing them again after saving |
-| Comments and marks | notes, highlight, underline, strikeout, on the page and in a list | arrows, stamps and free text as PDF comments |
+| New text, drawings, images | text frames, shapes, arrows, freehand, image insertion and replacement | editing them again after saving |
+| Comments and marks | notes, highlight, underline, strikeout, on the page and in a list | shapes, stamps and free text as PDF comments |
 | Forms | text, comb, check boxes, radio buttons, lists and free entry, filled in on the page; flatten | scripts, XFA, password and file fields |
-| Signatures | drawn, typed and image signatures as artwork | signature library, certificate signing and verification |
+| Signatures | drawn, typed and image signatures as artwork; drawn ones can be kept for later | certificate signing and verification |
 | Password | open, protect with AES-256 and limits, unprotected copy | public-key security |
 | Redaction | boxes, words, email addresses and long numbers; affected pages become pictures; the copy is checked | words inside scans have to be covered by hand |
 | Cleanup | properties, XMP, attachments and actions removed from a copy | broader profiles |
 | OCR | scanned pages read with the Tesseract program on the computer | the program has to be installed; no correction view |
 | Export | PNG and JPEG pages, pictures, Markdown and plain text | HTML, SVG, EPUB and Office files, PDF/A |
-| Compression | lossless streams | smaller pictures with a quality choice |
+| Compression | lossless streams; photos and scans stored again with a chosen quality and resolution | CMYK and black and white pictures |
 | CLI | every operation above, JSON reports, dry run, completions | batches over several files |
 | Packages | .deb and .AppImage, .msi and .zip, .dmg, each built and opened by one workflow | code signing; no result for macOS yet, since GitHub gave the trial runs no macOS machine |
 
@@ -46,7 +46,7 @@ the measurements in [benchmarks](RUST_BENCHMARKS.md).
 | Rotation/crop/resize | Distinguish page rotation, media/crop boxes and content transforms; preserve coordinate mapping | Partial: page rotation/crop and native coordinate mapping; general resize remains open | P1 / misplaced content |
 | Insert blank/import pages | Validate dimensions/import ranges, copy reachable resources, preserve imported structure or warn | Done in source: blank pages and pages of another PDF, with bookmarks, links, form fields and layers; tags and attachments are left out, as documented | P1 / resource collisions |
 | Blank/duplicate page detection | Bounded visual/content detection; user review before destructive removal | Pending | P1 / false deletion |
-| Compression/repair | Lossless optimization first; explicit lossy tiers; reopen and compare; unsupported repair fails safely | Partial: lossless compression and repair of damaged files; lossy picture tiers remain open | P1 / fidelity loss |
+| Compression/repair | Lossless optimization first; explicit lossy tiers; reopen and compare; unsupported repair fails safely | Partial: lossless compression, repair of damaged files, and gray or RGB pictures stored again as JPEG with a chosen quality, resolution and size report | P1 / fidelity loss |
 | Watermark/numbers/headers/footers | Overlay semantics, geometry/font/color/placement and page range validation | Partial: text watermark and page numbers; free header and footer text remains open | P1 / hidden or clipped text |
 | Text insertion/rich text | Native text/font/color/alignment and layout; Unicode/RTL/CJK coverage; explicit overlay semantics | Partial: text frames with bundled or chosen fonts, wrapping and alignment; mixed styles in one frame remain open | P1 / font/layout fidelity |
 | Existing-text replacement | Preserve/refine evidence-based refusal; true stream edits distinguished from replacement overlays; never claim arbitrary paragraph reflow | Partial: paragraphs edited on the page with wrapping, restyling, moving and document-wide replacement, in any embedded font with a fallback; right-to-left, vertical and scanned text is refused | P1 / irreversible content corruption |
@@ -58,7 +58,7 @@ the measurements in [benchmarks](RUST_BENCHMARKS.md).
 | Bookmarks/TOC/links | Nested outlines and destinations, URI/internal links, update/delete and remapping after organization | Partial: bookmark panel, editing and CLI, clickable links, remapping when pages move; creating links remains open | P1 / navigation corruption |
 | Object/property inspection | Safe bounded resource/object inspection with stable identifiers; unsupported transforms explicit | Partial: bounded document/security/text/image reports and source-bound identities; general object inspector remains open | P2 / unsafe arbitrary edits |
 | AcroForms | All supported field types/values/options/appearances; flatten to separate copy; detect XFA/JS; never execute actions | Partial: text, comb, buttons, lists and free entry filled in on the page, fields drawn when they have no picture, flattening; scripts, XFA, password and file fields remain open | P1 / field loss |
-| Drawn/image/typed signatures | Local signature asset storage and placement; clear visual-signature label | Partial: native drawn, typed and image artwork with durable history and explicit visual labels; reusable personal asset storage remains open | P1 / false identity claims |
+| Drawn/image/typed signatures | Local signature asset storage and placement; clear visual-signature label | Partial: native drawn, typed and image artwork with durable history and explicit visual labels; drawn signatures can be kept locally, typed and image ones cannot | P1 / false identity claims |
 | Certificate signing/verification | PKCS#12 credentials ephemeral, byte-range correctness, offline certificate trust, existing-signature invalidation warnings | Pending | P0 / invalid trust claims |
 | Password/encryption/permissions | Supported algorithms explicitly enumerated, wrong-password safe errors, permissions inspection, no plaintext temp leaks | Partial: opening RC4 and AES files, AES-256 protection with limits, unprotected copy; public-key handlers remain open | P0 / confidentiality |
 | Metadata cleanup | Info dictionary/XMP cleanup; inventory and result verification; distinguish edit from sanitization | Partial: targeted Info/XMP link removal and unreachable-object cleanup through a full-rewrite copy; unrelated custom/stream-internal data can remain | P0 / residual metadata |

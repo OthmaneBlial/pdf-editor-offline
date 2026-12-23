@@ -387,3 +387,57 @@ fn independent_readers_verify_cli_geometry_samples_alpha_and_original_jpeg() {
         }
     }
 }
+
+#[test]
+fn photos_are_stored_smaller_on_request() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut noise = 7u32;
+    let rgba: Vec<u8> = (0..600 * 600)
+        .flat_map(|at| {
+            noise = noise.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            [
+                (at % 600 / 3) as u8,
+                (at / 2400) as u8,
+                (noise >> 28) as u8,
+                255,
+            ]
+        })
+        .collect();
+    let format = pdf_convert::PictureFormat::Png;
+    let png = pdf_convert::encode_picture(&rgba, 600, 600, format, Some(300)).unwrap();
+    let photo = pdf_convert::images_to_pages(&[&png], pdf_convert::PageSize::Fit).unwrap();
+    let input = directory.path().join("photo.pdf");
+    photo.document.save_new(&input).unwrap();
+    let original = std::fs::read(&input).unwrap();
+    let run = |name: &str, extra: &[&str]| {
+        let output = directory.path().join(name);
+        let result = std::process::Command::new(env!("CARGO_BIN_EXE_pdf-editor-offline"))
+            .args(["compress", input.to_str().unwrap(), "--json"])
+            .args(["-o", output.to_str().unwrap()])
+            .args(extra)
+            .output()
+            .unwrap();
+        (result, output)
+    };
+    let (result, output) = run(
+        "small.pdf",
+        &["--image-quality", "70", "--image-dpi", "150"],
+    );
+    assert!(result.status.success(), "{result:?}");
+    let report: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+    let small = std::fs::read(&output).unwrap();
+    assert_eq!(report["data"]["bytes_before"], original.len());
+    assert_eq!(report["data"]["bytes_after"], small.len());
+    assert_eq!(report["data"]["pictures"]["changed"], 1);
+    assert!(small.len() * 5 < original.len());
+
+    // A resolution alone says nothing about quality, and an existing file stays.
+    let (result, output) = run("other.pdf", &["--image-dpi", "150"]);
+    assert!(!result.status.success() && !output.exists());
+    let (result, output) = run("small.pdf", &["--image-quality", "30"]);
+    assert!(!result.status.success());
+    assert_eq!(std::fs::read(output).unwrap(), small);
+    let (result, output) = run("trial.pdf", &["--image-quality", "30", "--dry-run"]);
+    assert!(result.status.success() && !output.exists());
+    assert_eq!(std::fs::read(&input).unwrap(), original);
+}

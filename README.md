@@ -20,14 +20,14 @@ document. The original file stays as it is: you always save a new copy.
 | | |
 | --- | --- |
 | **Edit text** | Change, restyle, move or delete paragraphs, titles and table cells. Replace a word in the whole document. |
-| **Add** | Text, drawings, pictures, signatures you draw or type, page numbers in the header or footer, watermarks. |
+| **Add** | Text, drawings, pictures, signatures you draw or type, page numbers, headers and footers, watermarks. |
 | **Comment** | Highlight, underline or strike out words, place notes, and see every comment in one list. |
 | **Arrange pages** | Drag, rotate, duplicate, delete, extract, crop, insert pages of another PDF, merge and split. Bookmarks, links and form fields follow their pages. |
 | **Fill in forms** | Click a field on the page and type: text, check boxes and lists. Flatten the finished form. |
 | **Redact** | Cover names, email addresses or areas for good. Nothing stays under the boxes, and the finished copy is checked. |
 | **Protect** | Save a copy with a password (AES-256), or one without if you know the password. Remove hidden data. |
 | **Read scans** | Make scanned pages searchable with [Tesseract](https://github.com/tesseract-ocr/tesseract) on your own computer. |
-| **Export** | Pages as PNG or JPEG, pictures inside the file, text as Markdown or plain text. Make a PDF from pictures. |
+| **Export** | Pages as PNG or JPEG, pictures inside the file, text as Markdown or plain text. Make a PDF from pictures. Make a file smaller and compare its size before and after. |
 | **Find your way** | Search, bookmarks, links, continuous pages, tabs, command search with <kbd>Ctrl</kbd>+<kbd>K</kbd>, light and dark theme. |
 
 Every change can be undone. Damaged files are repaired in memory when possible, and unsaved
