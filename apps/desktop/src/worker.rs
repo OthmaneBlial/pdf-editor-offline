@@ -188,6 +188,26 @@ pub enum Command {
         revision: u64,
         pages: Vec<u32>,
     },
+    /// Write files made from the document. `seen` holds the pictures already written.
+    Export {
+        id: u64,
+        revision: u64,
+        request: pdf_worker::document::ExportRequest,
+        target: ExportTarget,
+        seen: Vec<[u8; 32]>,
+    },
+    /// Write a copy that needs a password.
+    Protect {
+        id: u64,
+        revision: u64,
+        protection: pdf_core::Protection,
+        path: PathBuf,
+    },
+    /// Open a copy of a protected document without its password.
+    Unprotect {
+        id: u64,
+        new_id: u64,
+    },
     ResolveSave {
         id: u64,
     },
@@ -239,6 +259,9 @@ impl Command {
             | Self::RedactText { id, .. }
             | Self::Merge { id, .. }
             | Self::ExtractPages { id, .. }
+            | Self::Export { id, .. }
+            | Self::Protect { id, .. }
+            | Self::Unprotect { id, .. }
             | Self::Images { id, .. }
             | Self::Edit { id, .. }
             | Self::Save { id, .. }
@@ -268,6 +291,16 @@ pub enum TaskKey {
     Metadata(MetadataReadKey),
     Forms(FormsReadKey),
     Search(SearchKey),
+}
+
+/// Where exported files go. Names that exist are never used again.
+pub enum ExportTarget {
+    File(PathBuf),
+    /// File names start with `stem`.
+    Folder {
+        folder: PathBuf,
+        stem: String,
+    },
 }
 
 pub struct SplitDocument {
@@ -336,6 +369,21 @@ pub enum Event {
         report: pdf_core::ImageRedactionReport,
     },
     Extracted {
+        id: u64,
+        path: PathBuf,
+        status: DocumentStatus,
+    },
+    Exported {
+        id: u64,
+        files: Vec<PathBuf>,
+        left_out: usize,
+        seen: Vec<[u8; 32]>,
+    },
+    Protected {
+        id: u64,
+        path: PathBuf,
+    },
+    Unprotected {
         id: u64,
         path: PathBuf,
         status: DocumentStatus,
@@ -962,6 +1010,29 @@ fn process_with_journal(
             status,
         });
     }
+    if let Command::Unprotect { id, new_id } = command {
+        if documents.len() >= MAX_TABS || documents.contains_key(&new_id) {
+            return Err("Close a PDF first; at most 16 tabs can be open.".into());
+        }
+        let source = documents.get(&id).ok_or("Source document is unavailable")?;
+        let copy = source.unprotected()?;
+        check_snapshot_budget(documents, &copy)?;
+        let mut label = source
+            .path
+            .as_deref()
+            .and_then(std::path::Path::file_stem)
+            .unwrap_or(std::ffi::OsStr::new("Document"))
+            .to_os_string();
+        label.push(" — without password.pdf");
+        let status = copy.status()?;
+        persist(journal.as_deref_mut(), &copy.as_ref(&new_id.to_string()))?;
+        documents.insert(new_id, copy);
+        return Ok(Event::Unprotected {
+            id: new_id,
+            path: PathBuf::from(label),
+            status,
+        });
+    }
     if let Command::Images { id, paths } = command {
         if documents.len() >= MAX_TABS {
             return Err(
@@ -1150,6 +1221,30 @@ fn process_with_journal(
                 },
             })
         }
+        Command::Export {
+            revision,
+            request,
+            target,
+            mut seen,
+            ..
+        } => {
+            let (files, left_out) = document.export(revision, &request, &target, &mut seen)?;
+            Ok(Event::Exported {
+                id,
+                files,
+                left_out,
+                seen,
+            })
+        }
+        Command::Protect {
+            revision,
+            protection,
+            path,
+            ..
+        } => {
+            document.save_protected(revision, &protection, &path)?;
+            Ok(Event::Protected { id, path })
+        }
         Command::Save { path, .. } => {
             match journal {
                 Some(journal) => {
@@ -1225,6 +1320,7 @@ fn process_with_journal(
         | Command::Unlock { .. }
         | Command::Images { .. }
         | Command::ExtractPages { .. }
+        | Command::Unprotect { .. }
         | Command::Sanitize { .. }
         | Command::RedactText { .. }
         | Command::RedactImages { .. }

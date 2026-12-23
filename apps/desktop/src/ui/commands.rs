@@ -88,6 +88,8 @@ impl Entry {
             }
             Action::RedactText | Action::RedactImages => i::ERASER,
             Action::Sanitize => i::SHIELD,
+            Action::Export => i::DOWNLOAD,
+            Action::Protect | Action::Unprotect => i::LOCK,
             Action::View(ViewMode::Continuous) => i::GALLERY_VERTICAL,
             Action::View(ViewMode::Single) => i::SQUARE,
             Action::View(ViewMode::Spread) => i::BOOK_OPEN,
@@ -136,6 +138,9 @@ impl Entry {
             }
             Action::RedactText | Action::RedactImages => "remove black out hide censor private",
             Action::Sanitize => "metadata privacy clean sanitize attachments scripts",
+            Action::Export => "convert picture image png jpg jpeg text txt markdown photos",
+            Action::Protect => "encrypt lock secure secret",
+            Action::Unprotect => "decrypt unlock",
             Action::Theme => "light night mode color",
             Action::Shortcuts => "help keys",
             _ => "",
@@ -187,6 +192,12 @@ pub(super) const COMMANDS: &[Entry] = &[
         .help("Write a new file, then read it back to check it. The original stays as it is."),
     entry(Menu::File, "Merge with other PDF files…", Action::Merge),
     entry(Menu::File, "Split into several documents…", Action::Split),
+    entry(
+        Menu::File,
+        "Export pages, pictures or text…",
+        Action::Export,
+    )
+    .help("PNG or JPEG files of the pages, the pictures inside the document, or its text."),
     entry(Menu::File, "Document properties…", Action::Metadata).group(),
     entry(Menu::File, "Recover unsaved work…", Action::Recovery),
     entry(Menu::File, "Close document", Action::Close).group(),
@@ -238,7 +249,16 @@ pub(super) const COMMANDS: &[Entry] = &[
         "Signature from a picture…",
         Action::ImageSignature,
     ),
+    entry(Menu::Protect, "Protect with a password…", Action::Protect)
+        .help("Saves an encrypted copy that opens only with the password."),
+    entry(
+        Menu::Protect,
+        "Open a copy without the password",
+        Action::Unprotect,
+    )
+    .help("For a protected document you opened: makes an ordinary copy that can be edited."),
     entry(Menu::Protect, "Redact text…", Action::RedactText)
+        .group()
         .help("Removes the text for good, in a separate copy."),
     entry(Menu::Protect, "Redact images…", Action::RedactImages)
         .help("Removes whole images for good, in a separate copy."),
@@ -297,6 +317,9 @@ impl EditorApp {
             Action::InsertBlank => editable && pages < pdf_core::MAX_PAGES,
             Action::Move(true) => editable && tab.is_some_and(|tab| tab.page > 0),
             Action::Move(false) => editable && tab.is_some_and(|tab| tab.page + 1 < pages),
+            Action::Export => idle && tab.is_some_and(|tab| !tab.status.info.encrypted),
+            Action::Protect => settled && editable,
+            Action::Unprotect => idle && room && tab.is_some_and(|tab| tab.status.info.encrypted),
             Action::Undo => idle && tab.is_some_and(|tab| tab.status.can_undo),
             Action::Redo => idle && tab.is_some_and(|tab| tab.status.can_redo),
             Action::Previous => tab.is_some_and(|tab| tab.page > 0),

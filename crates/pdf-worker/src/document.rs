@@ -102,6 +102,21 @@ pub enum Operation {
         mutation: Mutation,
     },
     PrepareSave,
+    /// An encrypted copy. Both passwords follow the PDF in the payload.
+    Protect {
+        open_bytes_len: u32,
+        owner_bytes_len: u32,
+        allow_printing: bool,
+        allow_copying: bool,
+        allow_changes: bool,
+    },
+    /// A copy without a password. The password follows the PDF in the payload.
+    Unprotect {
+        password_bytes_len: u32,
+    },
+    Export {
+        request: ExportRequest,
+    },
     ExtractPages {
         pages: Vec<u32>,
     },
@@ -112,6 +127,24 @@ pub enum Operation {
     },
     Merge {
         lengths: Vec<usize>,
+    },
+}
+
+/// Files made from a document, for use outside a PDF.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "export", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ExportRequest {
+    /// One page as a picture.
+    Page {
+        page: u32,
+        dpi: u16,
+        format: pdf_convert::PictureFormat,
+    },
+    /// The pictures one page shows, as PNG files at their own size.
+    Pictures { page: u32 },
+    Text {
+        pages: Vec<u32>,
+        format: pdf_core::TextFormat,
     },
 }
 
@@ -329,6 +362,12 @@ pub enum DocumentResult {
     Info {
         info: DocumentInfo,
     },
+    Protected {},
+    /// Sizes of the files in the payload.
+    Files {
+        lengths: Vec<usize>,
+        left_out: usize,
+    },
     Render {
         raster: RasterResult,
     },
@@ -500,6 +539,10 @@ pub fn split_slices<'a>(
     Ok(result)
 }
 
+/// Resolutions for pictures of pages, in dots per inch.
+pub const MIN_EXPORT_DPI: u16 = 36;
+pub const MAX_EXPORT_DPI: u16 = 600;
+
 /// No request contains a filesystem path. Call this only in the bounded child;
 /// transport limits do not make direct in-process calls a hostile-file sandbox.
 pub fn execute_document(request: Request) -> Result<Reply, String> {
@@ -650,6 +693,38 @@ fn execute(request: Request) -> Result<Reply, String> {
             );
         }
         return read_reply(&document, read.clone(), None);
+    }
+    if let Operation::Protect {
+        open_bytes_len,
+        owner_bytes_len,
+        allow_printing,
+        allow_copying,
+        allow_changes,
+    } = operation
+    {
+        let (rest, owner) = secret_suffix(&request.payload, owner_bytes_len)?;
+        let (pdf, open) = secret_suffix(rest, open_bytes_len)?;
+        let protection = pdf_core::Protection {
+            open_password: open.into(),
+            owner_password: owner.into(),
+            allow_printing,
+            allow_copying,
+            allow_changes,
+        };
+        let bytes = PdfDocument::from_bytes(pdf, None)
+            .and_then(|document| document.protected_bytes(&protection))
+            .map_err(|error| error.to_string())?;
+        return reply(DocumentResult::Protected {}, PayloadKind::Pdf, bytes);
+    }
+    if let Operation::Unprotect { password_bytes_len } = operation {
+        let (pdf, password) = secret_suffix(&request.payload, password_bytes_len)?;
+        let copy = PdfDocument::from_bytes(pdf, Some(password))
+            .and_then(|document| document.unprotected(password))
+            .map_err(|error| error.to_string())?;
+        return document_reply(copy, Some(0));
+    }
+    if let Operation::Export { request: wanted } = operation {
+        return export(&request.payload, &wanted);
     }
     if let Operation::Images { lengths, size } = operation {
         return images(&request.payload, &lengths, size);
@@ -1052,6 +1127,9 @@ fn execute(request: Request) -> Result<Reply, String> {
                 .extract_pages(&pages)
                 .map_err(|error| error.to_string())?;
             document_reply(extracted, Some(0))
+        }
+        Operation::Protect { .. } | Operation::Unprotect { .. } | Operation::Export { .. } => {
+            unreachable!("copies and exports handled before PDF parsing")
         }
         Operation::Images { .. } => unreachable!("images handled before PDF parsing"),
         Operation::Merge { .. } => unreachable!("merge handled before PDF parsing"),
@@ -1622,6 +1700,88 @@ fn merge(payload: &[u8], lengths: &[usize]) -> Result<Reply, String> {
             .map_err(|error| error.to_string())?;
     }
     document_reply(merged, Some(0))
+}
+
+/// The PDF, and the secret that follows it.
+fn secret_suffix(payload: &[u8], length: u32) -> Result<(&[u8], &str), String> {
+    let length = length as usize;
+    if length > MAX_PASSWORD_BYTES {
+        return Err("Password exceeds 4096 UTF-8 bytes".into());
+    }
+    let split = payload
+        .len()
+        .checked_sub(length)
+        .filter(|split| *split > 0)
+        .ok_or("Password length leaves no PDF input")?;
+    let (rest, secret) = payload.split_at(split);
+    let secret = std::str::from_utf8(secret).map_err(|_| "Password must be UTF-8")?;
+    Ok((rest, secret))
+}
+
+fn export(bytes: &[u8], request: &ExportRequest) -> Result<Reply, String> {
+    let page_index = |page: u32| {
+        (page as usize)
+            .checked_sub(1)
+            .ok_or_else(|| "Page numbers start at 1".to_owned())
+    };
+    let (files, left_out) = match request {
+        ExportRequest::Page { page, dpi, format } => {
+            if !(MIN_EXPORT_DPI..=MAX_EXPORT_DPI).contains(dpi) {
+                return Err("Pictures of pages can have 36 to 600 dots per inch".into());
+            }
+            let image = pdf_render::render_page(bytes, page_index(*page)?, f32::from(*dpi) / 72.0)
+                .map_err(|error| match error {
+                    pdf_render::RenderError::OutputTooLarge => {
+                        "This page is too large for that resolution. Choose a lower one.".into()
+                    }
+                    error => error.to_string(),
+                })?;
+            let file = pdf_convert::encode_picture(
+                &image.rgba,
+                image.width,
+                image.height,
+                *format,
+                Some(*dpi),
+            )
+            .map_err(|error| error.to_string())?;
+            (vec![file], 0)
+        }
+        ExportRequest::Pictures { page } => {
+            let found = pdf_render::page_pictures(bytes, page_index(*page)?)
+                .map_err(|error| error.to_string())?;
+            let mut files = Vec::with_capacity(found.items.len());
+            for picture in &found.items {
+                files.push(
+                    pdf_convert::encode_picture(
+                        &picture.rgba,
+                        picture.width,
+                        picture.height,
+                        pdf_convert::PictureFormat::Png,
+                        None,
+                    )
+                    .map_err(|error| error.to_string())?,
+                );
+            }
+            (files, found.left_out)
+        }
+        ExportRequest::Text { pages, format } => {
+            let document =
+                PdfDocument::from_bytes(bytes, None).map_err(|error| error.to_string())?;
+            let text = document
+                .export_text(pages, *format)
+                .map_err(|error| error.to_string())?;
+            (vec![text.into_bytes()], 0)
+        }
+    };
+    let lengths = files.iter().map(Vec::len).collect::<Vec<_>>();
+    if lengths.iter().sum::<usize>() > crate::MAX_PDF_BYTES {
+        return Err("The exported files exceed 128 MiB".into());
+    }
+    reply(
+        DocumentResult::Files { lengths, left_out },
+        PayloadKind::Files,
+        files.concat(),
+    )
 }
 
 fn images(payload: &[u8], lengths: &[usize], size: ImagePageSize) -> Result<Reply, String> {

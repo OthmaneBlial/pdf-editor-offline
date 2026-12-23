@@ -1,4 +1,5 @@
 mod content;
+mod export;
 mod isolation;
 mod page_text;
 mod render;
@@ -555,6 +556,23 @@ enum Command {
         #[arg(long)]
         dry_run: bool,
     },
+    /// Save a copy that needs a password, encrypted with AES-256. The first line of
+    /// --password-stdin opens it, an optional second line is the owner password.
+    Protect(export::ProtectArgs),
+    /// Save a copy without a password; give the password with --password-stdin.
+    Unprotect {
+        input: PathBuf,
+        #[arg(short, long)]
+        output: PathBuf,
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Save pages as PNG or JPEG pictures in a new folder.
+    ExportPages(export::PagesArgs),
+    /// Save the pictures inside a PDF as PNG files in a new folder.
+    ExtractImages(export::PicturesArgs),
+    /// Save the text as a Markdown or plain text file, with joined paragraphs.
+    ExportText(export::TextArgs),
     /// Insert pages of another PDF before a one-based position; count + 1 appends.
     InsertPages {
         input: PathBuf,
@@ -1376,6 +1394,15 @@ fn run(cli: &Cli, password: Option<&str>) -> pdf_core::Result<Value> {
                 json!({"operation": "insert-blank", "position": position, "width": width, "height": height, "page_count": document.page_count(), "output": json_path(output), "dry_run": dry_run}),
             )
         }
+        Command::Protect(args) => export::protect(args, password),
+        Command::Unprotect {
+            input,
+            output,
+            dry_run,
+        } => export::unprotect(input, output, *dry_run, password),
+        Command::ExportPages(args) => export::pages(args, password),
+        Command::ExtractImages(args) => export::pictures(args, password),
+        Command::ExportText(args) => export::text(args, password),
         Command::InsertPages {
             input,
             from,
@@ -1473,7 +1500,7 @@ fn run(cli: &Cli, password: Option<&str>) -> pdf_core::Result<Value> {
         }
         Command::Capabilities => Ok(
             json!({ "runtime": "rust-native", "version": env!("CARGO_PKG_VERSION"), "migration_preview": true,
-            "commands": ["list-text", "edit-text", "replace-text", "redact-images", "set-content-text-font", "redact-text", "verify-redaction", "number-pages", "list-image-instances", "replace-image", "add-image-overlay", "add-vector-overlay", "set-content-text-properties", "split", "add-text-overlay", "inspect-content-text", "replace-content-text", "info", "sanitize", "list-forms", "list-choices", "fill-button", "fill-text", "fill-choice", "metadata", "set-metadata", "remove-metadata", "inspect-security", "list-notes", "add-note", "edit-note", "remove-note", "extract-text", "render-page", "images-to-pdf", "rotate", "compress", "merge", "reverse", "reorder", "crop", "insert-blank", "insert-pages", "extract-pages", "duplicate-pages", "delete-pages", "search", "compare", "capabilities", "completions"],
+            "commands": ["list-text", "edit-text", "replace-text", "redact-images", "set-content-text-font", "redact-text", "verify-redaction", "number-pages", "list-image-instances", "replace-image", "add-image-overlay", "add-vector-overlay", "set-content-text-properties", "split", "add-text-overlay", "inspect-content-text", "replace-content-text", "info", "sanitize", "list-forms", "list-choices", "fill-button", "fill-text", "fill-choice", "metadata", "set-metadata", "remove-metadata", "inspect-security", "list-notes", "add-note", "edit-note", "remove-note", "extract-text", "render-page", "images-to-pdf", "rotate", "compress", "merge", "reverse", "reorder", "crop", "insert-blank", "insert-pages", "protect", "unprotect", "export-pages", "extract-images", "export-text", "extract-pages", "duplicate-pages", "delete-pages", "search", "compare", "capabilities", "completions"],
             "image_redaction":"whole_selected_source_bound_rgb_gray8_plain_flate_smask_assets_full_rewrite_gc_all_shared_uses_required_not_partial_pixel_or_general_privacy_verification",
             "text_redaction":"exact_ascii_standard_font_profile_full_rewrite_strict_actual_byte_verification_not_arbitrary_pdf_redaction",
             "vector_overlays":"new_rectangle_ellipse_line_bounded_polyline_and_multi_stroke_visual_signatures_with_stroke_fill_paint_alpha_not_redaction_or_cryptographic_signing",

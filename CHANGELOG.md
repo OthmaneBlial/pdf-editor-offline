@@ -26,6 +26,12 @@
 - Merge, split, extract, delete, duplicate and reorder real documents. Bookmarks, links,
   named places, form fields, layers, tags and page labels follow their pages; before,
   such files were refused. Extracted files no longer carry objects of other pages.
+- Protect a copy with a password (AES-256), with optional limits on printing, copying and
+  changes. Open a copy of a protected document without its password, to edit it. New CLI
+  commands: `protect` and `unprotect`.
+- Export pages as PNG or JPEG, the pictures inside a document as PNG, and its text as
+  Markdown or plain text, for all or some pages. New CLI commands: `export-pages`,
+  `extract-images` and `export-text`.
 - Show highlights of other programs without hiding the marked words.
 - Show file names and ages when unsaved work can be recovered.
 

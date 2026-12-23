@@ -304,6 +304,33 @@ every append succeeds. `--dry-run` validates all appends without creating output
 Existing output files/symlinks are never overwritten. Merge remaps object IDs;
 it is not a privacy operation.
 
+## Passwords
+
+`protect` saves a copy encrypted with AES-256. The first line on standard input opens it;
+an optional second line is the owner password, needed for the limits:
+
+```sh
+printf '%s\n%s\n' "$OPEN" "$OWNER" | pdf-editor-offline protect report.pdf \
+  --no-printing --no-copying --no-changes -o locked.pdf --password-stdin
+```
+
+Readers decide whether they respect these limits. The result is opened again with each
+password and compared before it is written. `unprotect` saves an ordinary copy with the
+password on standard input. When the author set limits, only the owner password works.
+
+## Export
+
+```sh
+pdf-editor-offline export-pages report.pdf --pages 1-3 --format jpeg --dpi 150 --output-dir pages
+pdf-editor-offline extract-images report.pdf --output-dir pictures
+pdf-editor-offline export-text report.pdf --format markdown -o report.md
+```
+
+Folders must be new. `extract-images` saves every picture once, as PNG at its own size,
+and reports the ones it could not read. `export-text` joins the lines of a paragraph and
+words split at a line end. In Markdown, titles come from larger letters, lists from
+bullets, and tables from cells side by side: check the result. Scanned pages have no text.
+
 `render-page` exports exactly one one-based page as an opaque RGBA8 PNG. Scale
 is finite positive pixels per PDF point (default 1); CropBox and page rotation
 affect output dimensions. It renders locally with the existing Rust renderer,

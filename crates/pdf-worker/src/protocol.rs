@@ -19,6 +19,8 @@ pub enum PayloadKind {
     Rgba,
     Json,
     Text,
+    /// Exported files, one after the other.
+    Files,
 }
 
 #[derive(Clone, Copy)]
@@ -32,7 +34,7 @@ impl ReplyPolicy {
         match self {
             Self::Document => matches!(
                 kind,
-                PayloadKind::None | PayloadKind::Pdf | PayloadKind::Rgba
+                PayloadKind::None | PayloadKind::Pdf | PayloadKind::Rgba | PayloadKind::Files
             ),
             Self::Cli => matches!(
                 kind,
@@ -72,7 +74,7 @@ impl std::fmt::Debug for Reply {
 fn limit(kind: PayloadKind) -> usize {
     match kind {
         PayloadKind::None => 0,
-        PayloadKind::Pdf => MAX_PDF_BYTES,
+        PayloadKind::Pdf | PayloadKind::Files => MAX_PDF_BYTES,
         PayloadKind::Rgba => MAX_RGBA_BYTES,
         PayloadKind::Json => MAX_JSON_BYTES,
         PayloadKind::Text => MAX_TEXT_BYTES,
@@ -102,6 +104,7 @@ fn write_frame(
         PayloadKind::Rgba => 2,
         PayloadKind::Json => 3,
         PayloadKind::Text => 4,
+        PayloadKind::Files => 5,
     };
     header[10..14].copy_from_slice(&(control.len() as u32).to_be_bytes());
     header[14..22].copy_from_slice(&(payload.len() as u64).to_be_bytes());
@@ -123,6 +126,7 @@ fn read_frame(reader: &mut impl Read, frame: u8, policy: ReplyPolicy) -> Result<
         2 => PayloadKind::Rgba,
         3 => PayloadKind::Json,
         4 => PayloadKind::Text,
+        5 => PayloadKind::Files,
         _ => return Err(Error::Protocol("unknown payload kind")),
     };
     if (frame == READY && kind != PayloadKind::None)

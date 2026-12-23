@@ -11,6 +11,7 @@ description = "Native offline PDF viewer and page rotation editor"
 eframe = { version = "0.36.2", default-features = false, features = ["default_fonts", "glow", "x11", "wayland", "accesskit"] }
 rfd = "0.15.4"
 pdf-core = { path = "../../crates/pdf-core" }
+pdf-convert = { path = "../../crates/pdf-convert" }
 pdf-fonts = { path = "../../crates/pdf-fonts" }
 pdf-render = { path = "../../crates/pdf-render" }
 pdf-worker = { path = "../../crates/pdf-worker" }

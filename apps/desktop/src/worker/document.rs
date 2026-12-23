@@ -1,7 +1,9 @@
-use super::{Edit, HISTORY_BYTES, HISTORY_LIMIT};
+use super::{Edit, ExportTarget, HISTORY_BYTES, HISTORY_LIMIT};
 use crate::state::DocumentStatus;
 use pdf_core::DocumentInfo;
-use pdf_worker::document::{DocumentResult, MetadataChange, Mutation, Operation, ReadOperation};
+use pdf_worker::document::{
+    DocumentResult, ExportRequest, MetadataChange, Mutation, Operation, ReadOperation,
+};
 use pdf_worker::journal::{DocumentStateRef, Journal, SnapshotRef};
 use pdf_worker::{PayloadKind, Reply, Request};
 use std::ffi::OsString;
@@ -800,6 +802,162 @@ impl WorkingDocument {
             || selected_page != Some(0)
         {
             return Err("Invalid extracted document payload or selection".into());
+        }
+        Ok(Self {
+            current: Snapshot {
+                bytes: SharedBytes::from(reply.payload),
+                info,
+                revision: 0,
+            },
+            undo: Vec::new(),
+            redo: Vec::new(),
+            saved_revision: None,
+            next_revision: 1,
+            path: None,
+            password: None,
+            replaced: None,
+        })
+    }
+
+    /// Files made from the current pages. Pictures in `seen` are not written again.
+    pub fn export(
+        &self,
+        revision: u64,
+        request: &ExportRequest,
+        target: &ExportTarget,
+        seen: &mut Vec<[u8; 32]>,
+    ) -> Result<(Vec<PathBuf>, usize), String> {
+        if revision != self.current.revision {
+            return Err("The document changed. Start the export again.".into());
+        }
+        if self.session_only() {
+            return Err("Make a copy without the password first.".into());
+        }
+        let (result, reply) = execute(
+            Operation::Export {
+                request: request.clone(),
+            },
+            &self.current.bytes,
+        )?;
+        let DocumentResult::Files { lengths, left_out } = result else {
+            return Err("Unexpected export reply".into());
+        };
+        if reply.kind != PayloadKind::Files
+            || lengths
+                .iter()
+                .try_fold(0usize, |sum, length| sum.checked_add(*length))
+                != Some(reply.payload.len())
+        {
+            return Err("Invalid export payload".into());
+        }
+        let mut rest = reply.payload.as_slice();
+        let mut written = Vec::new();
+        for length in lengths {
+            let (bytes, after) = rest.split_at(length);
+            rest = after;
+            let path = match (target, request) {
+                (ExportTarget::File(path), _) => path.clone(),
+                (
+                    ExportTarget::Folder { folder, stem },
+                    ExportRequest::Page { page, format, .. },
+                ) => {
+                    let digits = self.current.info.page_count.to_string().len();
+                    folder.join(format!(
+                        "{stem} page {page:0digits$}.{}",
+                        format.extension()
+                    ))
+                }
+                (ExportTarget::Folder { folder, stem }, ExportRequest::Pictures { page }) => {
+                    let fingerprint = pdf_worker::payload_fingerprint(bytes);
+                    if seen.contains(&fingerprint) {
+                        continue;
+                    }
+                    seen.push(fingerprint);
+                    let digits = self.current.info.page_count.to_string().len();
+                    folder.join(format!(
+                        "{stem} page {page:0digits$} picture {}.png",
+                        written.len() + 1
+                    ))
+                }
+                (ExportTarget::Folder { .. }, ExportRequest::Text { .. }) => {
+                    return Err("Text goes into one file".into());
+                }
+            };
+            pdf_core::write_new_bytes(&path, bytes).map_err(|error| error.to_string())?;
+            written.push(path);
+        }
+        Ok((written, left_out))
+    }
+
+    /// Write an encrypted copy. This document and its history stay as they are.
+    pub fn save_protected(
+        &self,
+        revision: u64,
+        protection: &pdf_core::Protection,
+        path: &Path,
+    ) -> Result<(), String> {
+        if revision != self.current.revision || self.session_only() {
+            return Err("The document changed. Start again.".into());
+        }
+        let secrets = [&protection.open_password, &protection.owner_password];
+        let mut payload = Vec::new();
+        payload
+            .try_reserve_exact(
+                self.current.bytes.len() + secrets.iter().map(|text| text.len()).sum::<usize>(),
+            )
+            .map_err(|_| "Cannot allocate the request")?;
+        payload.extend_from_slice(&self.current.bytes);
+        for secret in secrets {
+            payload.extend_from_slice(secret.as_bytes());
+        }
+        let (result, reply) = execute(
+            Operation::Protect {
+                open_bytes_len: protection.open_password.len() as u32,
+                owner_bytes_len: protection.owner_password.len() as u32,
+                allow_printing: protection.allow_printing,
+                allow_copying: protection.allow_copying,
+                allow_changes: protection.allow_changes,
+            },
+            &payload,
+        )?;
+        if !matches!(result, DocumentResult::Protected {})
+            || reply.kind != PayloadKind::Pdf
+            || !reply.payload.starts_with(b"%PDF-")
+        {
+            return Err("Unexpected protected copy".into());
+        }
+        pdf_core::write_new_bytes(path, &reply.payload).map_err(|error| error.to_string())
+    }
+
+    /// A new unsaved document with the pages of this protected one.
+    pub fn unprotected(&self) -> Result<Self, String> {
+        let password = self
+            .password
+            .as_deref()
+            .ok_or("This document has no password")?;
+        let mut payload = Vec::new();
+        payload
+            .try_reserve_exact(self.current.bytes.len() + password.len())
+            .map_err(|_| "Cannot allocate the request")?;
+        payload.extend_from_slice(&self.current.bytes);
+        payload.extend_from_slice(password.as_bytes());
+        let (result, reply) = execute(
+            Operation::Unprotect {
+                password_bytes_len: password.len() as u32,
+            },
+            &payload,
+        )?;
+        let DocumentResult::Document { info, .. } = result else {
+            return Err("Unexpected copy without password".into());
+        };
+        validate_info(&info)?;
+        if reply.kind != PayloadKind::Pdf
+            || reply.payload.is_empty()
+            || reply.payload.len() > HISTORY_BYTES
+            || info.encrypted
+            || info.page_count != self.current.info.page_count
+        {
+            return Err("Invalid copy without password".into());
         }
         Ok(Self {
             current: Snapshot {

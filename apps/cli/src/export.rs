@@ -1,0 +1,252 @@
+//! Protected copies, and files for use outside a PDF.
+
+use pdf_convert::PictureFormat;
+use pdf_core::{
+    Error, PdfDocument, Protection, Result, TextFormat, read_pdf_bytes, write_new_bytes,
+};
+use serde_json::{Value, json};
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+
+#[derive(clap::Args)]
+pub(crate) struct ProtectArgs {
+    input: PathBuf,
+    /// Ask readers not to print. Needs an owner password.
+    #[arg(long)]
+    no_printing: bool,
+    /// Ask readers not to copy text and pictures. Needs an owner password.
+    #[arg(long)]
+    no_copying: bool,
+    /// Ask readers not to allow changes. Needs an owner password.
+    #[arg(long)]
+    no_changes: bool,
+    #[arg(short, long)]
+    output: PathBuf,
+    #[arg(long)]
+    dry_run: bool,
+}
+
+#[derive(Clone, Copy, clap::ValueEnum)]
+pub(crate) enum Picture {
+    Png,
+    Jpeg,
+}
+
+#[derive(clap::Args)]
+pub(crate) struct PagesArgs {
+    input: PathBuf,
+    /// Pages to export; all of them when omitted.
+    #[arg(long)]
+    pages: Option<String>,
+    #[arg(long, value_enum, default_value = "png")]
+    format: Picture,
+    /// Dots per inch.
+    #[arg(long, default_value_t = 150)]
+    dpi: u16,
+    /// JPEG quality from 1 to 100.
+    #[arg(long, default_value_t = 85)]
+    quality: u8,
+    /// New folder for the files.
+    #[arg(long)]
+    output_dir: PathBuf,
+}
+
+#[derive(clap::Args)]
+pub(crate) struct PicturesArgs {
+    input: PathBuf,
+    /// Pages to search; all of them when omitted.
+    #[arg(long)]
+    pages: Option<String>,
+    /// New folder for the files.
+    #[arg(long)]
+    output_dir: PathBuf,
+}
+
+#[derive(Clone, Copy, clap::ValueEnum)]
+pub(crate) enum Text {
+    Plain,
+    Markdown,
+}
+
+#[derive(clap::Args)]
+pub(crate) struct TextArgs {
+    input: PathBuf,
+    /// Pages to export; all of them when omitted.
+    #[arg(long)]
+    pages: Option<String>,
+    #[arg(long, value_enum, default_value = "markdown")]
+    format: Text,
+    #[arg(short, long)]
+    output: PathBuf,
+}
+
+pub(crate) fn protect(args: &ProtectArgs, password: Option<&str>) -> Result<Value> {
+    let text = password.ok_or(Error::Refused(
+        "give the new password with --password-stdin; a second line is the owner password",
+    ))?;
+    let mut lines = text.lines();
+    let protection = Protection {
+        open_password: lines.next().unwrap_or_default().to_owned(),
+        owner_password: lines.next().unwrap_or_default().to_owned(),
+        allow_printing: !args.no_printing,
+        allow_copying: !args.no_copying,
+        allow_changes: !args.no_changes,
+    };
+    let bytes = PdfDocument::open(&args.input, None)?.protected_bytes(&protection)?;
+    if !args.dry_run {
+        write_new_bytes(&args.output, &bytes)?;
+    }
+    Ok(json!({
+        "operation": "protect", "encryption": "AES-256",
+        "opens_without_password": protection.open_password.is_empty(),
+        "printing": protection.allow_printing, "copying": protection.allow_copying,
+        "changes": protection.allow_changes,
+        "output": args.output.to_string_lossy(), "dry_run": args.dry_run,
+    }))
+}
+
+pub(crate) fn unprotect(
+    input: &Path,
+    output: &Path,
+    dry_run: bool,
+    password: Option<&str>,
+) -> Result<Value> {
+    let password = password.unwrap_or_default();
+    let copy = PdfDocument::open(input, Some(password))?.unprotected(password)?;
+    if !dry_run {
+        copy.save_new(output)?;
+    }
+    Ok(json!({
+        "operation": "unprotect", "page_count": copy.page_count(),
+        "output": output.to_string_lossy(), "dry_run": dry_run,
+    }))
+}
+
+fn readable(input: &Path, password: Option<&str>) -> Result<(Vec<u8>, PdfDocument)> {
+    let bytes = read_pdf_bytes(input)?;
+    let document = PdfDocument::from_bytes(&bytes, password)?;
+    let info = document.info()?;
+    if info.encrypted {
+        return Err(Error::Refused(
+            "make a copy without a password first, with the unprotect command",
+        ));
+    }
+    let bytes = if info.repaired {
+        document.verified_bytes()?
+    } else {
+        bytes
+    };
+    Ok((bytes, document))
+}
+
+fn new_folder(path: &Path) -> Result<()> {
+    std::fs::create_dir(path).map_err(|error| {
+        if error.kind() == std::io::ErrorKind::AlreadyExists {
+            Error::OutputExists(path.to_owned())
+        } else {
+            Error::Io(error)
+        }
+    })
+}
+
+fn picture_error(error: pdf_convert::Error) -> Error {
+    crate::image_error(error)
+}
+
+pub(crate) fn pages(args: &PagesArgs, password: Option<&str>) -> Result<Value> {
+    use pdf_worker::document::{MAX_EXPORT_DPI, MIN_EXPORT_DPI};
+    if !(MIN_EXPORT_DPI..=MAX_EXPORT_DPI).contains(&args.dpi) {
+        return Err(Error::Invalid("--dpi goes from 36 to 600"));
+    }
+    if !(1..=100).contains(&args.quality) {
+        return Err(Error::Invalid("--quality goes from 1 to 100"));
+    }
+    let format = match args.format {
+        Picture::Png => PictureFormat::Png,
+        Picture::Jpeg => PictureFormat::Jpeg(args.quality),
+    };
+    let (bytes, document) = readable(&args.input, password)?;
+    let pages = crate::selection::parse(args.pages.as_deref(), document.page_count())?;
+    new_folder(&args.output_dir)?;
+    let mut files = Vec::new();
+    for page in pages {
+        let image = pdf_render::render_page(&bytes, page as usize - 1, f32::from(args.dpi) / 72.0)
+            .map_err(|error| match error {
+                pdf_render::RenderError::OutputTooLarge => {
+                    Error::Limit("a page is too large for this resolution; use a lower --dpi")
+                }
+                _ => Error::Refused("a page could not be drawn"),
+            })?;
+        let file = pdf_convert::encode_picture(
+            &image.rgba,
+            image.width,
+            image.height,
+            format,
+            Some(args.dpi),
+        )
+        .map_err(picture_error)?;
+        let name = format!("page-{page:04}.{}", format.extension());
+        write_new_bytes(&args.output_dir.join(&name), &file)?;
+        files.push(
+            json!({"page": page, "file": name, "width": image.width, "height": image.height}),
+        );
+    }
+    Ok(json!({
+        "operation": "export-pages", "dpi": args.dpi, "files": files,
+        "output_dir": args.output_dir.to_string_lossy(),
+    }))
+}
+
+pub(crate) fn pictures(args: &PicturesArgs, password: Option<&str>) -> Result<Value> {
+    let (bytes, document) = readable(&args.input, password)?;
+    let pages = crate::selection::parse(args.pages.as_deref(), document.page_count())?;
+    new_folder(&args.output_dir)?;
+    let mut files = Vec::new();
+    let mut seen = HashSet::new();
+    let mut left_out = 0;
+    for page in pages {
+        let found = pdf_render::page_pictures(&bytes, page as usize - 1)
+            .map_err(|_| Error::Refused("the pictures of a page could not be read"))?;
+        left_out += found.left_out;
+        let mut number = 0;
+        for picture in found.items {
+            let file = pdf_convert::encode_picture(
+                &picture.rgba,
+                picture.width,
+                picture.height,
+                PictureFormat::Png,
+                None,
+            )
+            .map_err(picture_error)?;
+            // A logo on every page is one picture.
+            if !seen.insert(pdf_worker::payload_fingerprint(&file)) {
+                continue;
+            }
+            number += 1;
+            let name = format!("page-{page:04}-{number:02}.png");
+            write_new_bytes(&args.output_dir.join(&name), &file)?;
+            files.push(
+                json!({"page": page, "file": name, "width": picture.width, "height": picture.height}),
+            );
+        }
+    }
+    Ok(json!({
+        "operation": "extract-images", "files": files, "left_out": left_out,
+        "output_dir": args.output_dir.to_string_lossy(),
+    }))
+}
+
+pub(crate) fn text(args: &TextArgs, password: Option<&str>) -> Result<Value> {
+    let document = PdfDocument::open(&args.input, password)?;
+    let pages = crate::selection::parse(args.pages.as_deref(), document.page_count())?;
+    let (format, name) = match args.format {
+        Text::Plain => (TextFormat::Plain, "plain"),
+        Text::Markdown => (TextFormat::Markdown, "markdown"),
+    };
+    let text = document.export_text(&pages, format)?;
+    write_new_bytes(&args.output, text.as_bytes())?;
+    Ok(json!({
+        "operation": "export-text", "format": name, "pages": pages, "bytes": text.len(),
+        "output": args.output.to_string_lossy(),
+    }))
+}

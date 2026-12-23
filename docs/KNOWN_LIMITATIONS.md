@@ -58,8 +58,11 @@ manual platform verification claim.
   RC4-40/128 and AES-128/256; custom handlers/R5 and arbitrary damaged files are
   not claimed supported. Passwords/plaintext PDFs are not journaled or exported;
   a restart requires reopening and authenticating. Signed and decrypted inputs
-  remain read-only. Password creation/removal and encrypted export are unavailable;
-  this does not promise secure memory erasure or prevent OS swap/crash capture.
+  remain read-only; make a copy without the password to edit. This does not promise
+  secure memory erasure or prevent OS swap/crash capture.
+- Limits set with a password are requests that other programs may ignore.
+- Text export finds titles, lists and tables by letter size, bullets and position.
+  Scanned pages have no text to export.
 - [Drawn visual signatures](VISUAL_SIGNATURES_RUST.md) are vector artwork only.
   They add no certificate, signature field, identity proof or tamper protection.
   Current source also places typed/image visual artwork through text/image

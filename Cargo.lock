@@ -2701,6 +2701,7 @@ name = "pdf-core"
 version = "4.0.0-preview.4"
 dependencies = [
  "encoding_rs",
+ "getrandom 0.4.3",
  "harfrust",
  "lopdf",
  "pdf-fonts",
@@ -2741,6 +2742,7 @@ version = "4.0.0-preview.4"
 dependencies = [
  "eframe",
  "lopdf",
+ "pdf-convert",
  "pdf-core",
  "pdf-fonts",
  "pdf-render",

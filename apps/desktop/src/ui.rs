@@ -5,6 +5,7 @@ use eframe::egui;
 mod canvas;
 mod commands;
 mod dialogs;
+mod export;
 mod flow;
 mod forms;
 mod grid;
@@ -19,6 +20,7 @@ mod organizer;
 mod pages;
 mod palette;
 mod password;
+mod protect;
 mod recovery;
 mod redaction;
 #[cfg(test)]
@@ -97,6 +99,9 @@ enum Action {
     DeletePages,
     DuplicatePages,
     Sanitize,
+    Export,
+    Protect,
+    Unprotect,
     RedactText,
     RedactImages,
     Split,
@@ -163,6 +168,8 @@ pub struct EditorApp {
     pages_dialog: Option<pages::Dialog>,
     grid: Option<grid::Grid>,
     sanitize_dialog: Option<sanitize::Dialog>,
+    export_dialog: Option<export::Dialog>,
+    protect_dialog: Option<protect::Dialog>,
     redaction_dialog: Option<redaction::Dialog>,
     split_dialog: Option<split::Dialog>,
     merge_dialog: Option<merge::Dialog>,
@@ -237,6 +244,8 @@ impl EditorApp {
             pages_dialog: None,
             grid: None,
             sanitize_dialog: None,
+            export_dialog: None,
+            protect_dialog: None,
             redaction_dialog: None,
             split_dialog: None,
             merge_dialog: None,
@@ -374,6 +383,24 @@ impl EditorApp {
                         self.message = message;
                         self.close_after_save = None;
                         self.close_target = None;
+                    }
+                }
+                Event::Exported {
+                    id,
+                    files,
+                    left_out,
+                    seen,
+                } => self.accept_exported(id, &files, left_out, seen),
+                Event::Protected { id, path } => self.accept_protected(id, &path),
+                Event::Unprotected { id, path, status } => {
+                    if id != 0 && !self.tabs.iter().any(|tab| tab.id == id) {
+                        let mut tab = Tab::new(id, path, status);
+                        tab.set_device_ratio(context.pixels_per_point());
+                        self.tabs.push(tab);
+                        self.active = Some(id);
+                        self.message =
+                            "This copy has no password and can be edited. Save it to keep it."
+                                .into();
                     }
                 }
                 Event::Extracted { id, path, status } => {
@@ -781,6 +808,12 @@ impl EditorApp {
                         self.message = message;
                         continue;
                     }
+                    if task.is_none()
+                        && (self.export_refused(id, &message)
+                            || self.protection_refused(id, &message))
+                    {
+                        continue;
+                    }
                     if task.is_none() && self.grid_refused(id, &message) {
                         continue;
                     }
@@ -1152,6 +1185,8 @@ impl EditorApp {
         self.forms_dialog = None;
         self.pages_dialog = None;
         self.sanitize_dialog = None;
+        self.export_dialog = None;
+        self.protect_dialog = None;
         self.redaction_dialog = None;
         self.merge_dialog = None;
         self.split_dialog = None;
@@ -1444,6 +1479,9 @@ impl EditorApp {
             Action::DeletePages => self.open_page_ranges(pages::Mode::Delete),
             Action::DuplicatePages => self.open_page_ranges(pages::Mode::Duplicate),
             Action::Sanitize => self.open_sanitization(),
+            Action::Export => self.open_export(),
+            Action::Protect => self.open_protection(),
+            Action::Unprotect => self.remove_password(),
             Action::RedactText => self.open_redaction(),
             Action::RedactImages => self.open_image_redaction(),
             Action::Split => self.open_split(),
@@ -1505,6 +1543,8 @@ impl eframe::App for EditorApp {
         self.pending_save_dialog(&context);
         self.page_ranges_dialog(&context);
         self.sanitization_dialog(&context);
+        self.export_dialog_ui(&context);
+        self.protection_dialog_ui(&context);
         self.redaction_dialog_ui(&context);
         self.split_dialog_ui(&context);
         self.notes_dialog_ui(&context);

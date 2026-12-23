@@ -1,9 +1,12 @@
 //! Native, bounded image-to-PDF conversion. It never writes files, turns photos upright,
 //! keeps color profiles and leaves camera, location and preview data out of the PDF.
 
+mod export;
 mod jpeg;
 mod metadata;
 mod png_image;
+
+pub use export::{PictureFormat, encode_picture};
 
 use lopdf::{Document, Object, Stream, dictionary};
 use pdf_core::{MAX_INPUT_BYTES, MAX_OBJECTS, MAX_PAGES, MAX_STREAM_BYTES, PdfDocument};

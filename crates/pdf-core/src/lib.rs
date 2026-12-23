@@ -5,6 +5,7 @@ mod assemble;
 mod content_edit;
 pub(crate) mod content_spans;
 mod error;
+mod export_text;
 mod forms;
 mod input;
 mod inspect;
@@ -15,6 +16,7 @@ mod note_updates;
 mod notes;
 mod page_text;
 mod pages;
+mod protect;
 mod redaction;
 mod repair;
 mod sanitize;
@@ -28,6 +30,7 @@ mod viewing;
 
 pub use content_edit::*;
 pub use error::{Error, Result};
+pub use export_text::TextFormat;
 pub use forms::*;
 pub use input::{read_input_bytes, read_pdf_bytes};
 pub use inspect::*;
@@ -36,6 +39,7 @@ pub use markup::*;
 pub use metadata::*;
 pub use notes::*;
 pub use page_text::*;
+pub use protect::{MAX_PROTECTION_PASSWORD_BYTES, Protection};
 pub use redaction::*;
 pub use sanitize::*;
 use serde::{Deserialize, Serialize};
@@ -313,38 +317,47 @@ impl PdfDocument {
         if output.symlink_metadata().is_ok() {
             return Err(Error::OutputExists(output.to_owned()));
         }
-        let parent = output
-            .parent()
-            .filter(|path| !path.as_os_str().is_empty())
-            .unwrap_or(Path::new("."));
         let bytes = self.verified_bytes()?;
-        let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
-        temporary.as_file_mut().write_all(&bytes)?;
-        temporary.as_file().sync_all()?;
-        temporary.as_file_mut().seek(SeekFrom::Start(0))?;
-        let mut buffer = [0u8; 64 * 1024];
-        for expected in bytes.chunks(buffer.len()) {
-            temporary
-                .as_file_mut()
-                .read_exact(&mut buffer[..expected.len()])?;
-            if &buffer[..expected.len()] != expected {
-                return Err(Error::Verification(
-                    "written output differs from verified bytes",
-                ));
-            }
-        }
-        if temporary.as_file_mut().read(&mut buffer[..1])? != 0 {
-            return Err(Error::Verification("written output exceeds verified bytes"));
-        }
-        temporary.persist_noclobber(output).map_err(|error| {
-            if error.error.kind() == std::io::ErrorKind::AlreadyExists {
-                Error::OutputExists(output.to_owned())
-            } else {
-                Error::Io(error.error)
-            }
-        })?;
-        Ok(())
+        write_new_bytes(output, &bytes)
     }
+}
+
+/// Write a new file: complete, read back and flushed before it gets its name. An
+/// existing file is never touched.
+pub fn write_new_bytes(output: &Path, bytes: &[u8]) -> Result<()> {
+    if output.symlink_metadata().is_ok() {
+        return Err(Error::OutputExists(output.to_owned()));
+    }
+    let parent = output
+        .parent()
+        .filter(|path| !path.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
+    temporary.as_file_mut().write_all(bytes)?;
+    temporary.as_file().sync_all()?;
+    temporary.as_file_mut().seek(SeekFrom::Start(0))?;
+    let mut buffer = [0u8; 64 * 1024];
+    for expected in bytes.chunks(buffer.len()) {
+        temporary
+            .as_file_mut()
+            .read_exact(&mut buffer[..expected.len()])?;
+        if &buffer[..expected.len()] != expected {
+            return Err(Error::Verification(
+                "written output differs from verified bytes",
+            ));
+        }
+    }
+    if temporary.as_file_mut().read(&mut buffer[..1])? != 0 {
+        return Err(Error::Verification("written output exceeds verified bytes"));
+    }
+    temporary.persist_noclobber(output).map_err(|error| {
+        if error.error.kind() == std::io::ErrorKind::AlreadyExists {
+            Error::OutputExists(output.to_owned())
+        } else {
+            Error::Io(error.error)
+        }
+    })?;
+    Ok(())
 }
 
 fn validate_object_budget(document: &Document) -> Result<()> {
