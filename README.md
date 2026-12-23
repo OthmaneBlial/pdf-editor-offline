@@ -8,7 +8,10 @@
 [![MIT license](https://img.shields.io/badge/license-MIT-forestgreen)](LICENSE)
 [![npm version](https://img.shields.io/npm/v/pdf-editor-offline)](https://www.npmjs.com/package/pdf-editor-offline)
 
-[![Watch the film: one minute, with sound. The real app edits, redacts, signs and searches PDF files with the Wi-Fi off](docs/assets/film-2026-12-23.jpg)](https://othmaneblial.github.io/pdf-editor-offline/#film)
+https://github.com/user-attachments/assets/678f5f38-cb27-4c5f-b84e-25df1ebfa686
+
+One minute, with sound: the real app edits, redacts, signs and searches PDF files with the
+Wi-Fi off. [Watch it with captions on the website](https://othmaneblial.github.io/pdf-editor-offline/#film).
 
 ![Clicking a paragraph in a PDF and typing a new sentence. The lines wrap and stay justified](docs/assets/edit-text-2026-12-23.gif)
 
