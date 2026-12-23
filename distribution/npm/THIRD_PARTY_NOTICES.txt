@@ -1,8 +1,8 @@
 
 ########## darwin-arm64 ##########
-Native CLI 4.0.0-preview.4
+Native CLI 4.0.0-preview.5
 Target aarch64-apple-darwin
-Source b3a939aca1eb324ec5cc5785c9a20fd780289edc
+Source 586def45a36c8ea4fd3fefc1eeb5ac8d1a4475cb
 
 
 ========== adler2 2.0.1 ==========
@@ -537,7 +537,7 @@ THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND 
 ========== anstream 1.0.0 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/rust-cli/anstyle.git
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -769,7 +769,7 @@ SOFTWARE.
 ========== anstyle-parse 1.0.0 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/rust-cli/anstyle.git
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -1001,7 +1001,7 @@ SOFTWARE.
 ========== anstyle-query 1.1.5 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/rust-cli/anstyle.git
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -1233,7 +1233,7 @@ SOFTWARE.
 ========== anstyle 1.0.14 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/rust-cli/anstyle.git
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -2902,7 +2902,7 @@ Permission is granted to anyone to use this software for any purpose, including 
 ========== byteorder-lite 0.1.0 ==========
 SPDX: Unlicense OR MIT
 Repository: https://github.com/image-rs/byteorder-lite
-Authors: 
+Authors:
 
 --- LICENSE-MIT ---
 The MIT License (MIT)
@@ -3880,7 +3880,7 @@ DEALINGS IN THE SOFTWARE.
 ========== clap_builder 4.6.7 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/clap-rs/clap
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -4112,7 +4112,7 @@ SOFTWARE.
 ========== clap_complete 4.6.11 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/clap-rs/clap
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -4344,7 +4344,7 @@ SOFTWARE.
 ========== clap_derive 4.6.7 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/clap-rs/clap
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -4576,7 +4576,7 @@ SOFTWARE.
 ========== clap_lex 1.1.1 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/clap-rs/clap
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -4808,7 +4808,7 @@ SOFTWARE.
 ========== clap 4.6.7 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/clap-rs/clap
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -5040,7 +5040,7 @@ SOFTWARE.
 ========== color 0.3.3 ==========
 SPDX: Apache-2.0 OR MIT
 Repository: https://github.com/linebender/color
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -5246,7 +5246,7 @@ SOFTWARE.
 ========== colorchoice 1.0.5 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/rust-cli/anstyle.git
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -7402,7 +7402,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ========== equivalent 1.0.2 ==========
 SPDX: Apache-2.0 OR MIT
 Repository: https://github.com/indexmap-rs/equivalent
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                               Apache License
@@ -9263,7 +9263,7 @@ the following restrictions:
 ========== font-types 0.12.6 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/googlefonts/fontations
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
 Apache License
@@ -9604,7 +9604,7 @@ DEALINGS IN THE SOFTWARE.
 ========== glifo 0.4.0 ==========
 SPDX: Apache-2.0 OR MIT
 Repository: https://github.com/linebender/vello
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                               Apache License
@@ -10096,7 +10096,7 @@ SOFTWARE.
 ========== hashbrown 0.17.1 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/rust-lang/hashbrown
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                               Apache License
@@ -11900,7 +11900,7 @@ THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR I
 ========== heck 0.5.0 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/withoutboats/heck
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                               Apache License
@@ -12587,7 +12587,7 @@ DEALINGS IN THE SOFTWARE.
 ========== indexmap 2.14.2 ==========
 SPDX: Apache-2.0 OR MIT
 Repository: https://github.com/indexmap-rs/indexmap
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                               Apache License
@@ -13062,7 +13062,7 @@ DEALINGS IN THE SOFTWARE.
 ========== is_terminal_polyfill 1.70.2 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/polyfill-rs/is_terminal_polyfill
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -13504,7 +13504,7 @@ DEALINGS IN THE SOFTWARE.
 ========== kurbo 0.13.1 ==========
 SPDX: Apache-2.0 OR MIT
 Repository: https://github.com/linebender/kurbo
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
 
@@ -13742,7 +13742,7 @@ DEALINGS IN THE SOFTWARE.
 ========== libc 0.2.190 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/rust-lang/libc
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                               Apache License
@@ -14220,7 +14220,7 @@ Copyright notices are retained in src/* files where relevant.
 ========== linebender_resource_handle 0.1.1 ==========
 SPDX: Apache-2.0 OR MIT
 Repository: https://github.com/linebender/raw_resource_handle
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -14688,6 +14688,29 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
+
+--- LICENSE ---
+MIT License
+
+Copyright (c) 2026 Othmane BLIAL
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 
 ========== md-5 0.11.0 ==========
 SPDX: MIT OR Apache-2.0
@@ -16453,7 +16476,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 
-========== pdf-convert 4.0.0-preview.4 ==========
+========== pdf-convert 4.0.0-preview.5 ==========
 SPDX: MIT
 Repository: https://github.com/OthmaneBlial/pdf-editor-offline
 Authors: Othmane BLIAL
@@ -16481,7 +16504,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-========== pdf-core 4.0.0-preview.4 ==========
+========== pdf-core 4.0.0-preview.5 ==========
 SPDX: MIT
 Repository: https://github.com/OthmaneBlial/pdf-editor-offline
 Authors: Othmane BLIAL
@@ -16509,7 +16532,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-========== pdf-editor-offline-cli 4.0.0-preview.4 ==========
+========== pdf-editor-offline-cli 4.0.0-preview.5 ==========
 SPDX: MIT
 Repository: https://github.com/OthmaneBlial/pdf-editor-offline
 Authors: Othmane BLIAL
@@ -16537,7 +16560,35 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-========== pdf-render 4.0.0-preview.4 ==========
+========== pdf-fonts 4.0.0-preview.5 ==========
+SPDX: MIT AND OFL-1.1
+Repository: https://github.com/OthmaneBlial/pdf-editor-offline
+Authors: Othmane BLIAL
+
+--- LICENSE ---
+MIT License
+
+Copyright (c) 2026 Othmane BLIAL
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+========== pdf-render 4.0.0-preview.5 ==========
 SPDX: MIT
 Repository: not declared
 Authors: Othmane BLIAL
@@ -16565,10 +16616,10 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-========== pdf-worker 4.0.0-preview.4 ==========
+========== pdf-worker 4.0.0-preview.5 ==========
 SPDX: MIT
 Repository: not declared
-Authors: 
+Authors:
 
 --- LICENSE ---
 MIT License
@@ -16596,7 +16647,7 @@ SOFTWARE.
 ========== peniko 0.6.1 ==========
 SPDX: Apache-2.0 OR MIT
 Repository: https://github.com/linebender/peniko
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
 
@@ -17420,7 +17471,7 @@ DEALINGS IN THE SOFTWARE.
 ========== polycool 0.4.0 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/linebender/kurbo
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
 
@@ -19192,7 +19243,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 ========== read-fonts 0.41.0 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/googlefonts/fontations
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
 Apache License
@@ -19295,7 +19346,7 @@ DEALINGS IN THE SOFTWARE.
 ========== read-fonts 0.43.3 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/googlefonts/fontations
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
 Apache License
@@ -20508,7 +20559,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 
-========== serde_core 1.0.229 ==========
+========== serde_core 1.0.230 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/serde-rs/serde
 Authors: Erick Tryzelaar <erick.tryzelaar@gmail.com>, David Tolnay <dtolnay@gmail.com>
@@ -20718,7 +20769,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 
-========== serde_derive 1.0.229 ==========
+========== serde_derive 1.0.230 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/serde-rs/serde
 Authors: Erick Tryzelaar <erick.tryzelaar@gmail.com>, David Tolnay <dtolnay@gmail.com>
@@ -20928,10 +20979,10 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 
-========== serde_json 1.0.154 ==========
+========== serde_json 1.0.157 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/serde-rs/json
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                               Apache License
@@ -21138,7 +21189,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 
-========== serde 1.0.229 ==========
+========== serde 1.0.230 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/serde-rs/serde
 Authors: Erick Tryzelaar <erick.tryzelaar@gmail.com>, David Tolnay <dtolnay@gmail.com>
@@ -22065,7 +22116,7 @@ SOFTWARE.
 ========== skrifa 0.44.0 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/googlefonts/fontations
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
 Apache License
@@ -22168,7 +22219,7 @@ DEALINGS IN THE SOFTWARE.
 ========== skrifa 0.46.2 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/googlefonts/fontations
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
 Apache License
@@ -24360,7 +24411,7 @@ Permission is granted to anyone to use this software for any purpose, including 
 ========== typenum 1.20.1 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/paholg/typenum
-Authors: 
+Authors:
 
 --- LICENSE ---
 MIT OR Apache-2.0
@@ -26455,7 +26506,7 @@ DEALINGS IN THE SOFTWARE.
 ========== vello_common 0.3.0 ==========
 SPDX: Apache-2.0 OR MIT
 Repository: https://github.com/linebender/vello
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -26667,7 +26718,7 @@ DEALINGS IN THE SOFTWARE.
 ========== vello_cpu 0.3.0 ==========
 SPDX: Apache-2.0 OR MIT
 Repository: https://github.com/linebender/vello
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -27453,7 +27504,7 @@ ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation a
 ========== zerocopy-derive 0.8.62 ==========
 SPDX: BSD-2-Clause OR Apache-2.0 OR MIT
 Repository: https://github.com/google/zerocopy
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -27719,7 +27770,7 @@ DEALINGS IN THE SOFTWARE.
 ========== zerocopy 0.8.62 ==========
 SPDX: BSD-2-Clause OR Apache-2.0 OR MIT
 Repository: https://github.com/google/zerocopy
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -28093,7 +28144,7 @@ ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation a
 ========== zlib-rs 0.6.8 ==========
 SPDX: Zlib
 Repository: https://github.com/trifectatechfoundation/zlib-rs
-Authors: 
+Authors:
 
 --- LICENSE ---
 (C) 2024 Trifecta Tech Foundation 
@@ -28151,7 +28202,7 @@ DEALINGS IN THE SOFTWARE.
 ========== zune-core 0.5.3 ==========
 SPDX: MIT OR Apache-2.0 OR Zlib
 Repository: https://github.com/etemesi254/zune-image
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -28825,9 +28876,9 @@ The LAB.icc profile was generated with LCMS2.
 
 
 ########## darwin-x64 ##########
-Native CLI 4.0.0-preview.4
+Native CLI 4.0.0-preview.5
 Target x86_64-apple-darwin
-Source b3a939aca1eb324ec5cc5785c9a20fd780289edc
+Source 586def45a36c8ea4fd3fefc1eeb5ac8d1a4475cb
 
 
 ========== adler2 2.0.1 ==========
@@ -29362,7 +29413,7 @@ THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND 
 ========== anstream 1.0.0 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/rust-cli/anstyle.git
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -29594,7 +29645,7 @@ SOFTWARE.
 ========== anstyle-parse 1.0.0 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/rust-cli/anstyle.git
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -29826,7 +29877,7 @@ SOFTWARE.
 ========== anstyle-query 1.1.5 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/rust-cli/anstyle.git
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -30058,7 +30109,7 @@ SOFTWARE.
 ========== anstyle 1.0.14 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/rust-cli/anstyle.git
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -31727,7 +31778,7 @@ Permission is granted to anyone to use this software for any purpose, including 
 ========== byteorder-lite 0.1.0 ==========
 SPDX: Unlicense OR MIT
 Repository: https://github.com/image-rs/byteorder-lite
-Authors: 
+Authors:
 
 --- LICENSE-MIT ---
 The MIT License (MIT)
@@ -32705,7 +32756,7 @@ DEALINGS IN THE SOFTWARE.
 ========== clap_builder 4.6.7 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/clap-rs/clap
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -32937,7 +32988,7 @@ SOFTWARE.
 ========== clap_complete 4.6.11 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/clap-rs/clap
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -33169,7 +33220,7 @@ SOFTWARE.
 ========== clap_derive 4.6.7 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/clap-rs/clap
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -33401,7 +33452,7 @@ SOFTWARE.
 ========== clap_lex 1.1.1 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/clap-rs/clap
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -33633,7 +33684,7 @@ SOFTWARE.
 ========== clap 4.6.7 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/clap-rs/clap
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -33865,7 +33916,7 @@ SOFTWARE.
 ========== color 0.3.3 ==========
 SPDX: Apache-2.0 OR MIT
 Repository: https://github.com/linebender/color
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -34071,7 +34122,7 @@ SOFTWARE.
 ========== colorchoice 1.0.5 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/rust-cli/anstyle.git
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -36463,7 +36514,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ========== equivalent 1.0.2 ==========
 SPDX: Apache-2.0 OR MIT
 Repository: https://github.com/indexmap-rs/equivalent
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                               Apache License
@@ -38324,7 +38375,7 @@ the following restrictions:
 ========== font-types 0.12.6 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/googlefonts/fontations
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
 Apache License
@@ -38665,7 +38716,7 @@ DEALINGS IN THE SOFTWARE.
 ========== glifo 0.4.0 ==========
 SPDX: Apache-2.0 OR MIT
 Repository: https://github.com/linebender/vello
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                               Apache License
@@ -39157,7 +39208,7 @@ SOFTWARE.
 ========== hashbrown 0.17.1 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/rust-lang/hashbrown
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                               Apache License
@@ -40961,7 +41012,7 @@ THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR I
 ========== heck 0.5.0 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/withoutboats/heck
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                               Apache License
@@ -41648,7 +41699,7 @@ DEALINGS IN THE SOFTWARE.
 ========== indexmap 2.14.2 ==========
 SPDX: Apache-2.0 OR MIT
 Repository: https://github.com/indexmap-rs/indexmap
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                               Apache License
@@ -42123,7 +42174,7 @@ DEALINGS IN THE SOFTWARE.
 ========== is_terminal_polyfill 1.70.2 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/polyfill-rs/is_terminal_polyfill
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -42565,7 +42616,7 @@ DEALINGS IN THE SOFTWARE.
 ========== kurbo 0.13.1 ==========
 SPDX: Apache-2.0 OR MIT
 Repository: https://github.com/linebender/kurbo
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
 
@@ -42803,7 +42854,7 @@ DEALINGS IN THE SOFTWARE.
 ========== libc 0.2.190 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/rust-lang/libc
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                               Apache License
@@ -43281,7 +43332,7 @@ Copyright notices are retained in src/* files where relevant.
 ========== linebender_resource_handle 0.1.1 ==========
 SPDX: Apache-2.0 OR MIT
 Repository: https://github.com/linebender/raw_resource_handle
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -43749,6 +43800,29 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
+
+--- LICENSE ---
+MIT License
+
+Copyright (c) 2026 Othmane BLIAL
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 
 ========== md-5 0.11.0 ==========
 SPDX: MIT OR Apache-2.0
@@ -45514,7 +45588,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 
-========== pdf-convert 4.0.0-preview.4 ==========
+========== pdf-convert 4.0.0-preview.5 ==========
 SPDX: MIT
 Repository: https://github.com/OthmaneBlial/pdf-editor-offline
 Authors: Othmane BLIAL
@@ -45542,7 +45616,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-========== pdf-core 4.0.0-preview.4 ==========
+========== pdf-core 4.0.0-preview.5 ==========
 SPDX: MIT
 Repository: https://github.com/OthmaneBlial/pdf-editor-offline
 Authors: Othmane BLIAL
@@ -45570,7 +45644,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-========== pdf-editor-offline-cli 4.0.0-preview.4 ==========
+========== pdf-editor-offline-cli 4.0.0-preview.5 ==========
 SPDX: MIT
 Repository: https://github.com/OthmaneBlial/pdf-editor-offline
 Authors: Othmane BLIAL
@@ -45598,7 +45672,35 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-========== pdf-render 4.0.0-preview.4 ==========
+========== pdf-fonts 4.0.0-preview.5 ==========
+SPDX: MIT AND OFL-1.1
+Repository: https://github.com/OthmaneBlial/pdf-editor-offline
+Authors: Othmane BLIAL
+
+--- LICENSE ---
+MIT License
+
+Copyright (c) 2026 Othmane BLIAL
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+========== pdf-render 4.0.0-preview.5 ==========
 SPDX: MIT
 Repository: not declared
 Authors: Othmane BLIAL
@@ -45626,10 +45728,10 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-========== pdf-worker 4.0.0-preview.4 ==========
+========== pdf-worker 4.0.0-preview.5 ==========
 SPDX: MIT
 Repository: not declared
-Authors: 
+Authors:
 
 --- LICENSE ---
 MIT License
@@ -45657,7 +45759,7 @@ SOFTWARE.
 ========== peniko 0.6.1 ==========
 SPDX: Apache-2.0 OR MIT
 Repository: https://github.com/linebender/peniko
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
 
@@ -46481,7 +46583,7 @@ DEALINGS IN THE SOFTWARE.
 ========== polycool 0.4.0 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/linebender/kurbo
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
 
@@ -48253,7 +48355,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 ========== read-fonts 0.41.0 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/googlefonts/fontations
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
 Apache License
@@ -48356,7 +48458,7 @@ DEALINGS IN THE SOFTWARE.
 ========== read-fonts 0.43.3 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/googlefonts/fontations
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
 Apache License
@@ -49569,7 +49671,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 
-========== serde_core 1.0.229 ==========
+========== serde_core 1.0.230 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/serde-rs/serde
 Authors: Erick Tryzelaar <erick.tryzelaar@gmail.com>, David Tolnay <dtolnay@gmail.com>
@@ -49779,7 +49881,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 
-========== serde_derive 1.0.229 ==========
+========== serde_derive 1.0.230 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/serde-rs/serde
 Authors: Erick Tryzelaar <erick.tryzelaar@gmail.com>, David Tolnay <dtolnay@gmail.com>
@@ -49989,10 +50091,10 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 
-========== serde_json 1.0.154 ==========
+========== serde_json 1.0.157 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/serde-rs/json
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                               Apache License
@@ -50199,7 +50301,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 
-========== serde 1.0.229 ==========
+========== serde 1.0.230 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/serde-rs/serde
 Authors: Erick Tryzelaar <erick.tryzelaar@gmail.com>, David Tolnay <dtolnay@gmail.com>
@@ -51126,7 +51228,7 @@ SOFTWARE.
 ========== skrifa 0.44.0 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/googlefonts/fontations
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
 Apache License
@@ -51229,7 +51331,7 @@ DEALINGS IN THE SOFTWARE.
 ========== skrifa 0.46.2 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/googlefonts/fontations
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
 Apache License
@@ -53421,7 +53523,7 @@ Permission is granted to anyone to use this software for any purpose, including 
 ========== typenum 1.20.1 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/paholg/typenum
-Authors: 
+Authors:
 
 --- LICENSE ---
 MIT OR Apache-2.0
@@ -55516,7 +55618,7 @@ DEALINGS IN THE SOFTWARE.
 ========== vello_common 0.3.0 ==========
 SPDX: Apache-2.0 OR MIT
 Repository: https://github.com/linebender/vello
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -55728,7 +55830,7 @@ DEALINGS IN THE SOFTWARE.
 ========== vello_cpu 0.3.0 ==========
 SPDX: Apache-2.0 OR MIT
 Repository: https://github.com/linebender/vello
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -56514,7 +56616,7 @@ ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation a
 ========== zerocopy-derive 0.8.62 ==========
 SPDX: BSD-2-Clause OR Apache-2.0 OR MIT
 Repository: https://github.com/google/zerocopy
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -56780,7 +56882,7 @@ DEALINGS IN THE SOFTWARE.
 ========== zerocopy 0.8.62 ==========
 SPDX: BSD-2-Clause OR Apache-2.0 OR MIT
 Repository: https://github.com/google/zerocopy
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -57154,7 +57256,7 @@ ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation a
 ========== zlib-rs 0.6.8 ==========
 SPDX: Zlib
 Repository: https://github.com/trifectatechfoundation/zlib-rs
-Authors: 
+Authors:
 
 --- LICENSE ---
 (C) 2024 Trifecta Tech Foundation 
@@ -57212,7 +57314,7 @@ DEALINGS IN THE SOFTWARE.
 ========== zune-core 0.5.3 ==========
 SPDX: MIT OR Apache-2.0 OR Zlib
 Repository: https://github.com/etemesi254/zune-image
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -57886,9 +57988,9 @@ The LAB.icc profile was generated with LCMS2.
 
 
 ########## win32-x64 ##########
-Native CLI 4.0.0-preview.4
+Native CLI 4.0.0-preview.5
 Target x86_64-pc-windows-msvc
-Source b3a939aca1eb324ec5cc5785c9a20fd780289edc
+Source 586def45a36c8ea4fd3fefc1eeb5ac8d1a4475cb
 
 
 ========== adler2 2.0.1 ==========
@@ -58423,7 +58525,7 @@ THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND 
 ========== anstream 1.0.0 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/rust-cli/anstyle.git
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -58655,7 +58757,7 @@ SOFTWARE.
 ========== anstyle-parse 1.0.0 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/rust-cli/anstyle.git
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -58887,7 +58989,7 @@ SOFTWARE.
 ========== anstyle-query 1.1.5 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/rust-cli/anstyle.git
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -59119,7 +59221,7 @@ SOFTWARE.
 ========== anstyle-wincon 3.0.11 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/rust-cli/anstyle.git
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -59351,7 +59453,7 @@ SOFTWARE.
 ========== anstyle 1.0.14 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/rust-cli/anstyle.git
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -61020,7 +61122,7 @@ Permission is granted to anyone to use this software for any purpose, including 
 ========== byteorder-lite 0.1.0 ==========
 SPDX: Unlicense OR MIT
 Repository: https://github.com/image-rs/byteorder-lite
-Authors: 
+Authors:
 
 --- LICENSE-MIT ---
 The MIT License (MIT)
@@ -61998,7 +62100,7 @@ DEALINGS IN THE SOFTWARE.
 ========== clap_builder 4.6.7 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/clap-rs/clap
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -62230,7 +62332,7 @@ SOFTWARE.
 ========== clap_complete 4.6.11 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/clap-rs/clap
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -62462,7 +62564,7 @@ SOFTWARE.
 ========== clap_derive 4.6.7 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/clap-rs/clap
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -62694,7 +62796,7 @@ SOFTWARE.
 ========== clap_lex 1.1.1 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/clap-rs/clap
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -62926,7 +63028,7 @@ SOFTWARE.
 ========== clap 4.6.7 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/clap-rs/clap
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -63158,7 +63260,7 @@ SOFTWARE.
 ========== color 0.3.3 ==========
 SPDX: Apache-2.0 OR MIT
 Repository: https://github.com/linebender/color
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -63364,7 +63466,7 @@ SOFTWARE.
 ========== colorchoice 1.0.5 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/rust-cli/anstyle.git
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -65756,7 +65858,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ========== equivalent 1.0.2 ==========
 SPDX: Apache-2.0 OR MIT
 Repository: https://github.com/indexmap-rs/equivalent
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                               Apache License
@@ -67380,7 +67482,7 @@ the following restrictions:
 ========== font-types 0.12.6 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/googlefonts/fontations
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
 Apache License
@@ -67721,7 +67823,7 @@ DEALINGS IN THE SOFTWARE.
 ========== glifo 0.4.0 ==========
 SPDX: Apache-2.0 OR MIT
 Repository: https://github.com/linebender/vello
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                               Apache License
@@ -68213,7 +68315,7 @@ SOFTWARE.
 ========== hashbrown 0.17.1 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/rust-lang/hashbrown
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                               Apache License
@@ -70017,7 +70119,7 @@ THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR I
 ========== heck 0.5.0 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/withoutboats/heck
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                               Apache License
@@ -70704,7 +70806,7 @@ DEALINGS IN THE SOFTWARE.
 ========== indexmap 2.14.2 ==========
 SPDX: Apache-2.0 OR MIT
 Repository: https://github.com/indexmap-rs/indexmap
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                               Apache License
@@ -71179,7 +71281,7 @@ DEALINGS IN THE SOFTWARE.
 ========== is_terminal_polyfill 1.70.2 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/polyfill-rs/is_terminal_polyfill
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -71621,7 +71723,7 @@ DEALINGS IN THE SOFTWARE.
 ========== kurbo 0.13.1 ==========
 SPDX: Apache-2.0 OR MIT
 Repository: https://github.com/linebender/kurbo
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
 
@@ -72125,7 +72227,7 @@ Copyright notices are retained in src/* files where relevant.
 ========== linebender_resource_handle 0.1.1 ==========
 SPDX: Apache-2.0 OR MIT
 Repository: https://github.com/linebender/raw_resource_handle
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -72593,6 +72695,29 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
+
+--- LICENSE ---
+MIT License
+
+Copyright (c) 2026 Othmane BLIAL
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 
 ========== md-5 0.11.0 ==========
 SPDX: MIT OR Apache-2.0
@@ -74126,7 +74251,7 @@ DEALINGS IN THE SOFTWARE.
 ========== once_cell_polyfill 1.70.2 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/polyfill-rs/once_cell_polyfill
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -74590,7 +74715,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 
-========== pdf-convert 4.0.0-preview.4 ==========
+========== pdf-convert 4.0.0-preview.5 ==========
 SPDX: MIT
 Repository: https://github.com/OthmaneBlial/pdf-editor-offline
 Authors: Othmane BLIAL
@@ -74618,7 +74743,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-========== pdf-core 4.0.0-preview.4 ==========
+========== pdf-core 4.0.0-preview.5 ==========
 SPDX: MIT
 Repository: https://github.com/OthmaneBlial/pdf-editor-offline
 Authors: Othmane BLIAL
@@ -74646,7 +74771,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-========== pdf-editor-offline-cli 4.0.0-preview.4 ==========
+========== pdf-editor-offline-cli 4.0.0-preview.5 ==========
 SPDX: MIT
 Repository: https://github.com/OthmaneBlial/pdf-editor-offline
 Authors: Othmane BLIAL
@@ -74674,7 +74799,35 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-========== pdf-render 4.0.0-preview.4 ==========
+========== pdf-fonts 4.0.0-preview.5 ==========
+SPDX: MIT AND OFL-1.1
+Repository: https://github.com/OthmaneBlial/pdf-editor-offline
+Authors: Othmane BLIAL
+
+--- LICENSE ---
+MIT License
+
+Copyright (c) 2026 Othmane BLIAL
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+========== pdf-render 4.0.0-preview.5 ==========
 SPDX: MIT
 Repository: not declared
 Authors: Othmane BLIAL
@@ -74702,10 +74855,10 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-========== pdf-worker 4.0.0-preview.4 ==========
+========== pdf-worker 4.0.0-preview.5 ==========
 SPDX: MIT
 Repository: not declared
-Authors: 
+Authors:
 
 --- LICENSE ---
 MIT License
@@ -74733,7 +74886,7 @@ SOFTWARE.
 ========== peniko 0.6.1 ==========
 SPDX: Apache-2.0 OR MIT
 Repository: https://github.com/linebender/peniko
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
 
@@ -75557,7 +75710,7 @@ DEALINGS IN THE SOFTWARE.
 ========== polycool 0.4.0 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/linebender/kurbo
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
 
@@ -77329,7 +77482,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 ========== read-fonts 0.41.0 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/googlefonts/fontations
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
 Apache License
@@ -77432,7 +77585,7 @@ DEALINGS IN THE SOFTWARE.
 ========== read-fonts 0.43.3 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/googlefonts/fontations
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
 Apache License
@@ -78187,7 +78340,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 
-========== serde_core 1.0.229 ==========
+========== serde_core 1.0.230 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/serde-rs/serde
 Authors: Erick Tryzelaar <erick.tryzelaar@gmail.com>, David Tolnay <dtolnay@gmail.com>
@@ -78397,7 +78550,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 
-========== serde_derive 1.0.229 ==========
+========== serde_derive 1.0.230 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/serde-rs/serde
 Authors: Erick Tryzelaar <erick.tryzelaar@gmail.com>, David Tolnay <dtolnay@gmail.com>
@@ -78607,10 +78760,10 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 
-========== serde_json 1.0.154 ==========
+========== serde_json 1.0.157 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/serde-rs/json
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                               Apache License
@@ -78817,7 +78970,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 
-========== serde 1.0.229 ==========
+========== serde 1.0.230 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/serde-rs/serde
 Authors: Erick Tryzelaar <erick.tryzelaar@gmail.com>, David Tolnay <dtolnay@gmail.com>
@@ -79744,7 +79897,7 @@ SOFTWARE.
 ========== skrifa 0.44.0 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/googlefonts/fontations
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
 Apache License
@@ -79847,7 +80000,7 @@ DEALINGS IN THE SOFTWARE.
 ========== skrifa 0.46.2 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/googlefonts/fontations
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
 Apache License
@@ -82039,7 +82192,7 @@ Permission is granted to anyone to use this software for any purpose, including 
 ========== typenum 1.20.1 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/paholg/typenum
-Authors: 
+Authors:
 
 --- LICENSE ---
 MIT OR Apache-2.0
@@ -84134,7 +84287,7 @@ DEALINGS IN THE SOFTWARE.
 ========== vello_common 0.3.0 ==========
 SPDX: Apache-2.0 OR MIT
 Repository: https://github.com/linebender/vello
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -84346,7 +84499,7 @@ DEALINGS IN THE SOFTWARE.
 ========== vello_cpu 0.3.0 ==========
 SPDX: Apache-2.0 OR MIT
 Repository: https://github.com/linebender/vello
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -85024,7 +85177,7 @@ SOFTWARE.
 ========== windows-link 0.2.1 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/microsoft/windows-rs
-Authors: 
+Authors:
 
 --- license-apache-2.0 ---
                                  Apache License
@@ -85257,7 +85410,7 @@ Authors:
 ========== windows-sys 0.61.2 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/microsoft/windows-rs
-Authors: 
+Authors:
 
 --- license-apache-2.0 ---
                                  Apache License
@@ -85598,7 +85751,7 @@ ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation a
 ========== zerocopy-derive 0.8.62 ==========
 SPDX: BSD-2-Clause OR Apache-2.0 OR MIT
 Repository: https://github.com/google/zerocopy
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -85864,7 +86017,7 @@ DEALINGS IN THE SOFTWARE.
 ========== zerocopy 0.8.62 ==========
 SPDX: BSD-2-Clause OR Apache-2.0 OR MIT
 Repository: https://github.com/google/zerocopy
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -86238,7 +86391,7 @@ ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation a
 ========== zlib-rs 0.6.8 ==========
 SPDX: Zlib
 Repository: https://github.com/trifectatechfoundation/zlib-rs
-Authors: 
+Authors:
 
 --- LICENSE ---
 (C) 2024 Trifecta Tech Foundation 
@@ -86296,7 +86449,7 @@ DEALINGS IN THE SOFTWARE.
 ========== zune-core 0.5.3 ==========
 SPDX: MIT OR Apache-2.0 OR Zlib
 Repository: https://github.com/etemesi254/zune-image
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -86970,9 +87123,9 @@ The LAB.icc profile was generated with LCMS2.
 
 
 ########## linux-x64 ##########
-Native CLI 4.0.0-preview.4
+Native CLI 4.0.0-preview.5
 Target x86_64-unknown-linux-musl
-Source b3a939aca1eb324ec5cc5785c9a20fd780289edc
+Source 586def45a36c8ea4fd3fefc1eeb5ac8d1a4475cb
 
 
 ========== adler2 2.0.1 ==========
@@ -87507,7 +87660,7 @@ THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND 
 ========== anstream 1.0.0 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/rust-cli/anstyle.git
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -87739,7 +87892,7 @@ SOFTWARE.
 ========== anstyle-parse 1.0.0 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/rust-cli/anstyle.git
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -87971,7 +88124,7 @@ SOFTWARE.
 ========== anstyle-query 1.1.5 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/rust-cli/anstyle.git
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -88203,7 +88356,7 @@ SOFTWARE.
 ========== anstyle 1.0.14 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/rust-cli/anstyle.git
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -89872,7 +90025,7 @@ Permission is granted to anyone to use this software for any purpose, including 
 ========== byteorder-lite 0.1.0 ==========
 SPDX: Unlicense OR MIT
 Repository: https://github.com/image-rs/byteorder-lite
-Authors: 
+Authors:
 
 --- LICENSE-MIT ---
 The MIT License (MIT)
@@ -90850,7 +91003,7 @@ DEALINGS IN THE SOFTWARE.
 ========== clap_builder 4.6.7 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/clap-rs/clap
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -91082,7 +91235,7 @@ SOFTWARE.
 ========== clap_complete 4.6.11 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/clap-rs/clap
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -91314,7 +91467,7 @@ SOFTWARE.
 ========== clap_derive 4.6.7 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/clap-rs/clap
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -91546,7 +91699,7 @@ SOFTWARE.
 ========== clap_lex 1.1.1 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/clap-rs/clap
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -91778,7 +91931,7 @@ SOFTWARE.
 ========== clap 4.6.7 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/clap-rs/clap
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -92010,7 +92163,7 @@ SOFTWARE.
 ========== color 0.3.3 ==========
 SPDX: Apache-2.0 OR MIT
 Repository: https://github.com/linebender/color
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -92216,7 +92369,7 @@ SOFTWARE.
 ========== colorchoice 1.0.5 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/rust-cli/anstyle.git
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -94608,7 +94761,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ========== equivalent 1.0.2 ==========
 SPDX: Apache-2.0 OR MIT
 Repository: https://github.com/indexmap-rs/equivalent
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                               Apache License
@@ -96469,7 +96622,7 @@ the following restrictions:
 ========== font-types 0.12.6 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/googlefonts/fontations
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
 Apache License
@@ -96810,7 +96963,7 @@ DEALINGS IN THE SOFTWARE.
 ========== glifo 0.4.0 ==========
 SPDX: Apache-2.0 OR MIT
 Repository: https://github.com/linebender/vello
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                               Apache License
@@ -97302,7 +97455,7 @@ SOFTWARE.
 ========== hashbrown 0.17.1 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/rust-lang/hashbrown
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                               Apache License
@@ -99106,7 +99259,7 @@ THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR I
 ========== heck 0.5.0 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/withoutboats/heck
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                               Apache License
@@ -99793,7 +99946,7 @@ DEALINGS IN THE SOFTWARE.
 ========== indexmap 2.14.2 ==========
 SPDX: Apache-2.0 OR MIT
 Repository: https://github.com/indexmap-rs/indexmap
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                               Apache License
@@ -100268,7 +100421,7 @@ DEALINGS IN THE SOFTWARE.
 ========== is_terminal_polyfill 1.70.2 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/polyfill-rs/is_terminal_polyfill
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -100710,7 +100863,7 @@ DEALINGS IN THE SOFTWARE.
 ========== kurbo 0.13.1 ==========
 SPDX: Apache-2.0 OR MIT
 Repository: https://github.com/linebender/kurbo
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
 
@@ -100948,7 +101101,7 @@ DEALINGS IN THE SOFTWARE.
 ========== libc 0.2.190 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/rust-lang/libc
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                               Apache License
@@ -101426,7 +101579,7 @@ Copyright notices are retained in src/* files where relevant.
 ========== linebender_resource_handle 0.1.1 ==========
 SPDX: Apache-2.0 OR MIT
 Repository: https://github.com/linebender/raw_resource_handle
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -102352,6 +102505,29 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
+
+--- LICENSE ---
+MIT License
+
+Copyright (c) 2026 Othmane BLIAL
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 
 ========== md-5 0.11.0 ==========
 SPDX: MIT OR Apache-2.0
@@ -104117,7 +104293,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 
-========== pdf-convert 4.0.0-preview.4 ==========
+========== pdf-convert 4.0.0-preview.5 ==========
 SPDX: MIT
 Repository: https://github.com/OthmaneBlial/pdf-editor-offline
 Authors: Othmane BLIAL
@@ -104145,7 +104321,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-========== pdf-core 4.0.0-preview.4 ==========
+========== pdf-core 4.0.0-preview.5 ==========
 SPDX: MIT
 Repository: https://github.com/OthmaneBlial/pdf-editor-offline
 Authors: Othmane BLIAL
@@ -104173,7 +104349,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-========== pdf-editor-offline-cli 4.0.0-preview.4 ==========
+========== pdf-editor-offline-cli 4.0.0-preview.5 ==========
 SPDX: MIT
 Repository: https://github.com/OthmaneBlial/pdf-editor-offline
 Authors: Othmane BLIAL
@@ -104201,7 +104377,35 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-========== pdf-render 4.0.0-preview.4 ==========
+========== pdf-fonts 4.0.0-preview.5 ==========
+SPDX: MIT AND OFL-1.1
+Repository: https://github.com/OthmaneBlial/pdf-editor-offline
+Authors: Othmane BLIAL
+
+--- LICENSE ---
+MIT License
+
+Copyright (c) 2026 Othmane BLIAL
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+========== pdf-render 4.0.0-preview.5 ==========
 SPDX: MIT
 Repository: not declared
 Authors: Othmane BLIAL
@@ -104229,10 +104433,10 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-========== pdf-worker 4.0.0-preview.4 ==========
+========== pdf-worker 4.0.0-preview.5 ==========
 SPDX: MIT
 Repository: not declared
-Authors: 
+Authors:
 
 --- LICENSE ---
 MIT License
@@ -104260,7 +104464,7 @@ SOFTWARE.
 ========== peniko 0.6.1 ==========
 SPDX: Apache-2.0 OR MIT
 Repository: https://github.com/linebender/peniko
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
 
@@ -105084,7 +105288,7 @@ DEALINGS IN THE SOFTWARE.
 ========== polycool 0.4.0 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/linebender/kurbo
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
 
@@ -106856,7 +107060,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 ========== read-fonts 0.41.0 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/googlefonts/fontations
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
 Apache License
@@ -106959,7 +107163,7 @@ DEALINGS IN THE SOFTWARE.
 ========== read-fonts 0.43.3 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/googlefonts/fontations
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
 Apache License
@@ -108172,7 +108376,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 
-========== serde_core 1.0.229 ==========
+========== serde_core 1.0.230 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/serde-rs/serde
 Authors: Erick Tryzelaar <erick.tryzelaar@gmail.com>, David Tolnay <dtolnay@gmail.com>
@@ -108382,7 +108586,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 
-========== serde_derive 1.0.229 ==========
+========== serde_derive 1.0.230 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/serde-rs/serde
 Authors: Erick Tryzelaar <erick.tryzelaar@gmail.com>, David Tolnay <dtolnay@gmail.com>
@@ -108592,10 +108796,10 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 
-========== serde_json 1.0.154 ==========
+========== serde_json 1.0.157 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/serde-rs/json
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                               Apache License
@@ -108802,7 +109006,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 
-========== serde 1.0.229 ==========
+========== serde 1.0.230 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/serde-rs/serde
 Authors: Erick Tryzelaar <erick.tryzelaar@gmail.com>, David Tolnay <dtolnay@gmail.com>
@@ -109729,7 +109933,7 @@ SOFTWARE.
 ========== skrifa 0.44.0 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/googlefonts/fontations
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
 Apache License
@@ -109832,7 +110036,7 @@ DEALINGS IN THE SOFTWARE.
 ========== skrifa 0.46.2 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/googlefonts/fontations
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
 Apache License
@@ -112024,7 +112228,7 @@ Permission is granted to anyone to use this software for any purpose, including 
 ========== typenum 1.20.1 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/paholg/typenum
-Authors: 
+Authors:
 
 --- LICENSE ---
 MIT OR Apache-2.0
@@ -114119,7 +114323,7 @@ DEALINGS IN THE SOFTWARE.
 ========== vello_common 0.3.0 ==========
 SPDX: Apache-2.0 OR MIT
 Repository: https://github.com/linebender/vello
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -114331,7 +114535,7 @@ DEALINGS IN THE SOFTWARE.
 ========== vello_cpu 0.3.0 ==========
 SPDX: Apache-2.0 OR MIT
 Repository: https://github.com/linebender/vello
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -115117,7 +115321,7 @@ ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation a
 ========== zerocopy-derive 0.8.62 ==========
 SPDX: BSD-2-Clause OR Apache-2.0 OR MIT
 Repository: https://github.com/google/zerocopy
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -115383,7 +115587,7 @@ DEALINGS IN THE SOFTWARE.
 ========== zerocopy 0.8.62 ==========
 SPDX: BSD-2-Clause OR Apache-2.0 OR MIT
 Repository: https://github.com/google/zerocopy
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -115757,7 +115961,7 @@ ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation a
 ========== zlib-rs 0.6.8 ==========
 SPDX: Zlib
 Repository: https://github.com/trifectatechfoundation/zlib-rs
-Authors: 
+Authors:
 
 --- LICENSE ---
 (C) 2024 Trifecta Tech Foundation 
@@ -115815,7 +116019,7 @@ DEALINGS IN THE SOFTWARE.
 ========== zune-core 0.5.3 ==========
 SPDX: MIT OR Apache-2.0 OR Zlib
 Repository: https://github.com/etemesi254/zune-image
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -116489,9 +116693,9 @@ The LAB.icc profile was generated with LCMS2.
 
 
 ########## linux-arm64 ##########
-Native CLI 4.0.0-preview.4
+Native CLI 4.0.0-preview.5
 Target aarch64-unknown-linux-musl
-Source b3a939aca1eb324ec5cc5785c9a20fd780289edc
+Source 586def45a36c8ea4fd3fefc1eeb5ac8d1a4475cb
 
 
 ========== adler2 2.0.1 ==========
@@ -117026,7 +117230,7 @@ THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND 
 ========== anstream 1.0.0 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/rust-cli/anstyle.git
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -117258,7 +117462,7 @@ SOFTWARE.
 ========== anstyle-parse 1.0.0 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/rust-cli/anstyle.git
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -117490,7 +117694,7 @@ SOFTWARE.
 ========== anstyle-query 1.1.5 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/rust-cli/anstyle.git
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -117722,7 +117926,7 @@ SOFTWARE.
 ========== anstyle 1.0.14 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/rust-cli/anstyle.git
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -119391,7 +119595,7 @@ Permission is granted to anyone to use this software for any purpose, including 
 ========== byteorder-lite 0.1.0 ==========
 SPDX: Unlicense OR MIT
 Repository: https://github.com/image-rs/byteorder-lite
-Authors: 
+Authors:
 
 --- LICENSE-MIT ---
 The MIT License (MIT)
@@ -120369,7 +120573,7 @@ DEALINGS IN THE SOFTWARE.
 ========== clap_builder 4.6.7 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/clap-rs/clap
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -120601,7 +120805,7 @@ SOFTWARE.
 ========== clap_complete 4.6.11 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/clap-rs/clap
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -120833,7 +121037,7 @@ SOFTWARE.
 ========== clap_derive 4.6.7 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/clap-rs/clap
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -121065,7 +121269,7 @@ SOFTWARE.
 ========== clap_lex 1.1.1 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/clap-rs/clap
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -121297,7 +121501,7 @@ SOFTWARE.
 ========== clap 4.6.7 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/clap-rs/clap
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -121529,7 +121733,7 @@ SOFTWARE.
 ========== color 0.3.3 ==========
 SPDX: Apache-2.0 OR MIT
 Repository: https://github.com/linebender/color
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -121735,7 +121939,7 @@ SOFTWARE.
 ========== colorchoice 1.0.5 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/rust-cli/anstyle.git
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -123891,7 +124095,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ========== equivalent 1.0.2 ==========
 SPDX: Apache-2.0 OR MIT
 Repository: https://github.com/indexmap-rs/equivalent
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                               Apache License
@@ -125752,7 +125956,7 @@ the following restrictions:
 ========== font-types 0.12.6 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/googlefonts/fontations
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
 Apache License
@@ -126093,7 +126297,7 @@ DEALINGS IN THE SOFTWARE.
 ========== glifo 0.4.0 ==========
 SPDX: Apache-2.0 OR MIT
 Repository: https://github.com/linebender/vello
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                               Apache License
@@ -126585,7 +126789,7 @@ SOFTWARE.
 ========== hashbrown 0.17.1 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/rust-lang/hashbrown
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                               Apache License
@@ -128389,7 +128593,7 @@ THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR I
 ========== heck 0.5.0 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/withoutboats/heck
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                               Apache License
@@ -129076,7 +129280,7 @@ DEALINGS IN THE SOFTWARE.
 ========== indexmap 2.14.2 ==========
 SPDX: Apache-2.0 OR MIT
 Repository: https://github.com/indexmap-rs/indexmap
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                               Apache License
@@ -129551,7 +129755,7 @@ DEALINGS IN THE SOFTWARE.
 ========== is_terminal_polyfill 1.70.2 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/polyfill-rs/is_terminal_polyfill
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -129993,7 +130197,7 @@ DEALINGS IN THE SOFTWARE.
 ========== kurbo 0.13.1 ==========
 SPDX: Apache-2.0 OR MIT
 Repository: https://github.com/linebender/kurbo
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
 
@@ -130231,7 +130435,7 @@ DEALINGS IN THE SOFTWARE.
 ========== libc 0.2.190 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/rust-lang/libc
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                               Apache License
@@ -130709,7 +130913,7 @@ Copyright notices are retained in src/* files where relevant.
 ========== linebender_resource_handle 0.1.1 ==========
 SPDX: Apache-2.0 OR MIT
 Repository: https://github.com/linebender/raw_resource_handle
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -131635,6 +131839,29 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
+
+--- LICENSE ---
+MIT License
+
+Copyright (c) 2026 Othmane BLIAL
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 
 ========== md-5 0.11.0 ==========
 SPDX: MIT OR Apache-2.0
@@ -133400,7 +133627,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 
-========== pdf-convert 4.0.0-preview.4 ==========
+========== pdf-convert 4.0.0-preview.5 ==========
 SPDX: MIT
 Repository: https://github.com/OthmaneBlial/pdf-editor-offline
 Authors: Othmane BLIAL
@@ -133428,7 +133655,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-========== pdf-core 4.0.0-preview.4 ==========
+========== pdf-core 4.0.0-preview.5 ==========
 SPDX: MIT
 Repository: https://github.com/OthmaneBlial/pdf-editor-offline
 Authors: Othmane BLIAL
@@ -133456,7 +133683,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-========== pdf-editor-offline-cli 4.0.0-preview.4 ==========
+========== pdf-editor-offline-cli 4.0.0-preview.5 ==========
 SPDX: MIT
 Repository: https://github.com/OthmaneBlial/pdf-editor-offline
 Authors: Othmane BLIAL
@@ -133484,7 +133711,35 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-========== pdf-render 4.0.0-preview.4 ==========
+========== pdf-fonts 4.0.0-preview.5 ==========
+SPDX: MIT AND OFL-1.1
+Repository: https://github.com/OthmaneBlial/pdf-editor-offline
+Authors: Othmane BLIAL
+
+--- LICENSE ---
+MIT License
+
+Copyright (c) 2026 Othmane BLIAL
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+========== pdf-render 4.0.0-preview.5 ==========
 SPDX: MIT
 Repository: not declared
 Authors: Othmane BLIAL
@@ -133512,10 +133767,10 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-========== pdf-worker 4.0.0-preview.4 ==========
+========== pdf-worker 4.0.0-preview.5 ==========
 SPDX: MIT
 Repository: not declared
-Authors: 
+Authors:
 
 --- LICENSE ---
 MIT License
@@ -133543,7 +133798,7 @@ SOFTWARE.
 ========== peniko 0.6.1 ==========
 SPDX: Apache-2.0 OR MIT
 Repository: https://github.com/linebender/peniko
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
 
@@ -134367,7 +134622,7 @@ DEALINGS IN THE SOFTWARE.
 ========== polycool 0.4.0 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/linebender/kurbo
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
 
@@ -136139,7 +136394,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 ========== read-fonts 0.41.0 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/googlefonts/fontations
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
 Apache License
@@ -136242,7 +136497,7 @@ DEALINGS IN THE SOFTWARE.
 ========== read-fonts 0.43.3 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/googlefonts/fontations
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
 Apache License
@@ -137455,7 +137710,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 
-========== serde_core 1.0.229 ==========
+========== serde_core 1.0.230 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/serde-rs/serde
 Authors: Erick Tryzelaar <erick.tryzelaar@gmail.com>, David Tolnay <dtolnay@gmail.com>
@@ -137665,7 +137920,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 
-========== serde_derive 1.0.229 ==========
+========== serde_derive 1.0.230 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/serde-rs/serde
 Authors: Erick Tryzelaar <erick.tryzelaar@gmail.com>, David Tolnay <dtolnay@gmail.com>
@@ -137875,10 +138130,10 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 
-========== serde_json 1.0.154 ==========
+========== serde_json 1.0.157 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/serde-rs/json
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                               Apache License
@@ -138085,7 +138340,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 
-========== serde 1.0.229 ==========
+========== serde 1.0.230 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/serde-rs/serde
 Authors: Erick Tryzelaar <erick.tryzelaar@gmail.com>, David Tolnay <dtolnay@gmail.com>
@@ -139012,7 +139267,7 @@ SOFTWARE.
 ========== skrifa 0.44.0 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/googlefonts/fontations
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
 Apache License
@@ -139115,7 +139370,7 @@ DEALINGS IN THE SOFTWARE.
 ========== skrifa 0.46.2 ==========
 SPDX: MIT OR Apache-2.0
 Repository: https://github.com/googlefonts/fontations
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
 Apache License
@@ -143402,7 +143657,7 @@ DEALINGS IN THE SOFTWARE.
 ========== vello_common 0.3.0 ==========
 SPDX: Apache-2.0 OR MIT
 Repository: https://github.com/linebender/vello
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -143614,7 +143869,7 @@ DEALINGS IN THE SOFTWARE.
 ========== vello_cpu 0.3.0 ==========
 SPDX: Apache-2.0 OR MIT
 Repository: https://github.com/linebender/vello
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -144400,7 +144655,7 @@ ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation a
 ========== zerocopy-derive 0.8.62 ==========
 SPDX: BSD-2-Clause OR Apache-2.0 OR MIT
 Repository: https://github.com/google/zerocopy
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -144666,7 +144921,7 @@ DEALINGS IN THE SOFTWARE.
 ========== zerocopy 0.8.62 ==========
 SPDX: BSD-2-Clause OR Apache-2.0 OR MIT
 Repository: https://github.com/google/zerocopy
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License
@@ -145040,7 +145295,7 @@ ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation a
 ========== zlib-rs 0.6.8 ==========
 SPDX: Zlib
 Repository: https://github.com/trifectatechfoundation/zlib-rs
-Authors: 
+Authors:
 
 --- LICENSE ---
 (C) 2024 Trifecta Tech Foundation 
@@ -145098,7 +145353,7 @@ DEALINGS IN THE SOFTWARE.
 ========== zune-core 0.5.3 ==========
 SPDX: MIT OR Apache-2.0 OR Zlib
 Repository: https://github.com/etemesi254/zune-image
-Authors: 
+Authors:
 
 --- LICENSE-APACHE ---
                                  Apache License

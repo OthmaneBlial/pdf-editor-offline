@@ -1,24 +1,32 @@
-# PDF Editor Offline — native preview
+# PDF Editor Offline, the command line program
+
+Edit, redact, merge, fill in, read and shrink PDF files on your own computer.
+[Watch the film of the app](https://othmaneblial.github.io/pdf-editor-offline/#film)
 
 ```sh
 npm install --global pdf-editor-offline
 pdf-editor-offline --help
 ```
 
-Version 4.0.0-preview.4 provides the native Rust CLI. This is a
-breaking preview with the capabilities shown by `--help`; it does not claim full
-feature parity with older releases. The package contains a small Node installer
-and launcher; all document processing runs in the native executable, offline.
+```sh
+pdf-editor-offline replace-text report.pdf --find 2025 --replace 2026 -o updated.pdf
+pdf-editor-offline redact-areas letter.pdf --find "Alex Morgan" --emails -o public.pdf
+pdf-editor-offline ocr scan.pdf --languages eng+fra -o searchable.pdf
+pdf-editor-offline compress photos.pdf --image-quality 75 --image-dpi 150 -o small.pdf
+```
+
+Version 4.0.0-preview.5 is a preview. Every command writes a new file and leaves the
+original as it is: look at the copy before you rely on it. The package contains a small Node
+installer and launcher; all document processing runs in the native executable, offline.
 Node 22 or newer is required. See the [project documentation](https://github.com/OthmaneBlial/pdf-editor-offline)
 for the supported native operations and current limits.
 
-This version adds text and indexed choice-form appearances with explicit covering
-fonts, targeted sanitization, page splitting, text/image/vector overlays, page
-numbers, guarded standard-font content editing and individual direct-image
-replacement. Existing objects can remain after ordinary edits; those edits are
-not secure redaction. Native desktop installers, OCR, cryptographic signing and
-general permanent redaction remain separate stages.
-[Verified native CLI release](https://github.com/OthmaneBlial/pdf-editor-offline/releases/tag/v4.0.0-preview.4).
+New in this version: change existing text, redact words and areas, read scans with an
+installed Tesseract, add and remove passwords, export pages, pictures and text, shrink
+photos, and merge real documents with their bookmarks, links and forms. Replaced and
+deleted text can stay recoverable in a file; use `redact-areas` to remove it for good.
+Certificate signing is not supported.
+[Verified native CLI release](https://github.com/OthmaneBlial/pdf-editor-offline/releases/tag/v4.0.0-preview.5).
 
 Supported binaries: macOS Apple Silicon/Intel, Windows x64, and static musl Linux
 x64/arm64. Installation downloads an uncompressed executable from the pinned
