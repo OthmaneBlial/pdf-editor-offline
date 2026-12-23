@@ -190,11 +190,13 @@ impl EditorApp {
                 continue;
             };
             self.selection_canvas(ui, page, &info, rectangle);
+            self.links_canvas(ui, page, &info, rectangle);
             self.notes_canvas(ui, page, &info, rectangle);
             self.overlay_canvas(ui, id, revision, &info, rectangle);
             self.vector_canvas(ui, id, revision, &info, rectangle);
             self.image_canvas(ui, id, revision, &info, rectangle);
             self.text_canvas(ui, page, &info, rectangle);
+            self.areas_canvas(ui, page, &info, rectangle);
         }
         ui.set_clip_rect(old_clip);
     }

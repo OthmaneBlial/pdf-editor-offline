@@ -177,3 +177,77 @@ fn text_is_saved_as_markdown_or_plain_text() {
         assert!(!cli(&arguments, None).status.success(), "never replaced");
     }
 }
+
+#[test]
+fn a_watermark_goes_on_the_chosen_pages() {
+    let place = tempfile::tempdir().unwrap();
+    let output = place.path().join("draft.pdf");
+    let input = fixture("bookmarks.pdf");
+    let mut arguments = vec!["watermark", text(&input), "-o", text(&output)];
+    arguments.extend(["--text", "DRAFT\\ncopy", "--pages", "2", "--angle", "-30"]);
+    let done = cli(&arguments, None);
+    assert!(done.status.success(), "{done:?}");
+    let saved = pdf_core::PdfDocument::open(&output, None).unwrap();
+    assert!(!saved.extract_text(&[1, 3]).unwrap().contains("DRAFT"));
+    assert!(saved.extract_text(&[2]).unwrap().contains("DRAFT"));
+    arguments.extend(["--opacity", "0"]);
+    assert!(!cli(&arguments, None).status.success());
+}
+
+#[test]
+fn a_flat_form_has_no_fields() {
+    let place = tempfile::tempdir().unwrap();
+    let output = place.path().join("flat.pdf");
+    let input = fixture("forms.pdf");
+    let arguments = ["flatten", text(&input), "-o", text(&output)];
+    let done = cli(&arguments, None);
+    assert!(done.status.success(), "{done:?}");
+    let saved = pdf_core::PdfDocument::open(&output, None).unwrap();
+    assert!(saved.list_form_fields().unwrap().is_empty());
+}
+
+#[test]
+fn redaction_by_area_and_by_words_leaves_nothing_behind() {
+    let place = tempfile::tempdir().unwrap();
+    let input = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/fixtures/pdfs/bookmarks.pdf"
+    );
+    let text = |path: &std::path::Path| {
+        let bytes = std::fs::read(path).unwrap();
+        pdf_render::page_layout(&bytes, 0).unwrap().text()
+    };
+    let word = text(input.as_ref())
+        .split_whitespace()
+        .find(|word| word.len() > 3)
+        .unwrap()
+        .to_owned();
+    let output = place.path().join("redacted.pdf");
+    let run = |arguments: &[&str]| {
+        std::process::Command::new(env!("CARGO_BIN_EXE_pdf-editor-offline"))
+            .args(["redact-areas", input, "-o"])
+            .arg(&output)
+            .args(arguments)
+            .output()
+            .unwrap()
+    };
+    for wrong in [
+        &["--find", "not in this file"][..],
+        &["--area", "1:10,10,10,10"],
+        &["--area", "99:10,10,20,20"],
+        &["--area", "10,10,20,20"],
+        &[],
+    ] {
+        assert!(!run(wrong).status.success(), "{wrong:?}");
+        assert!(!output.exists());
+    }
+    let done = run(&["--find", &word, "--area", "2:10,10,50,50", "--dpi", "100"]);
+    assert!(
+        done.status.success(),
+        "{}",
+        String::from_utf8_lossy(&done.stderr)
+    );
+    let report: serde_json::Value = serde_json::from_slice(&done.stdout).unwrap();
+    assert!(report["found"].as_u64().unwrap() > 0);
+    assert!(!text(&output).contains(&word));
+}

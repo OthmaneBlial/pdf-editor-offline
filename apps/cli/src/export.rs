@@ -26,6 +26,84 @@ pub(crate) struct ProtectArgs {
     dry_run: bool,
 }
 
+#[derive(clap::Args)]
+pub(crate) struct RedactArgs {
+    input: PathBuf,
+    /// A box as PAGE:LEFT,BOTTOM,RIGHT,TOP in points from the lower left corner. Repeatable.
+    #[arg(long = "area", value_parser = area)]
+    areas: Vec<pdf_convert::Area>,
+    /// Words to cover wherever they are written. Repeatable.
+    #[arg(long = "find")]
+    phrases: Vec<String>,
+    #[arg(long)]
+    match_case: bool,
+    /// Cover all email addresses.
+    #[arg(long)]
+    emails: bool,
+    /// Cover all numbers with 8 digits or more.
+    #[arg(long)]
+    numbers: bool,
+    /// Pages to search; all of them when omitted.
+    #[arg(long)]
+    pages: Option<String>,
+    /// Dots per inch of the new page pictures, from 72 to 300.
+    #[arg(long, default_value_t = 200)]
+    dpi: u16,
+    /// Do not keep the other words of these pages searchable.
+    #[arg(long)]
+    pictures_only: bool,
+    #[arg(short, long)]
+    output: PathBuf,
+    #[arg(long)]
+    dry_run: bool,
+}
+
+fn area(text: &str) -> std::result::Result<pdf_convert::Area, String> {
+    let wrong = || "write PAGE:LEFT,BOTTOM,RIGHT,TOP, such as 2:50,700,300,720".to_owned();
+    let (page, numbers) = text.split_once(':').ok_or_else(wrong)?;
+    let numbers = numbers
+        .split(',')
+        .map(|number| number.trim().parse::<f64>().map_err(|_| wrong()))
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    Ok(pdf_convert::Area {
+        page: page.trim().parse().map_err(|_| wrong())?,
+        rectangle: numbers.try_into().map_err(|_| wrong())?,
+    })
+}
+
+pub(crate) fn redact(args: &RedactArgs) -> Result<Value> {
+    let (bytes, document) = readable(&args.input, None)?;
+    let search = pdf_convert::AreaSearch {
+        phrases: args.phrases.clone(),
+        match_case: args.match_case,
+        emails: args.emails,
+        numbers: args.numbers,
+    };
+    let mut areas = args.areas.clone();
+    let drawn = areas.len();
+    if !search.phrases.is_empty() || search.emails || search.numbers {
+        for page in crate::selection::parse(args.pages.as_deref(), document.page_count())? {
+            areas.extend(pdf_convert::find_areas(&bytes, page, &search)?);
+        }
+        if areas.len() == drawn {
+            return Err(Error::Refused("nothing was found, so no file was made"));
+        }
+    }
+    let request = pdf_convert::AreaRedaction {
+        areas,
+        dpi: args.dpi,
+        searchable: !args.pictures_only,
+    };
+    let (copy, report) = pdf_convert::redact_areas(&document, &request)?;
+    if !args.dry_run {
+        copy.save_new(&args.output)?;
+    }
+    Ok(json!({
+        "operation": "redact_areas", "found": request.areas.len() - drawn, "report": report,
+        "output": args.output.to_string_lossy(), "dry_run": args.dry_run,
+    }))
+}
+
 #[derive(Clone, Copy, clap::ValueEnum)]
 pub(crate) enum Picture {
     Png,

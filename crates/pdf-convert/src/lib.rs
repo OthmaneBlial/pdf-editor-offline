@@ -5,8 +5,13 @@ mod export;
 mod jpeg;
 mod metadata;
 mod png_image;
+mod redact;
 
 pub use export::{PictureFormat, encode_picture};
+pub use redact::{
+    Area, AreaRedaction, AreaRedactionReport, AreaSearch, MAX_AREAS, bounds, find_areas,
+    redact_areas,
+};
 
 use lopdf::{Document, Object, Stream, dictionary};
 use pdf_core::{MAX_INPUT_BYTES, MAX_OBJECTS, MAX_PAGES, MAX_STREAM_BYTES, PdfDocument};

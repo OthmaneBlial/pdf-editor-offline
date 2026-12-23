@@ -32,6 +32,24 @@
 - Export pages as PNG or JPEG, the pictures inside a document as PNG, and its text as
   Markdown or plain text, for all or some pages. New CLI commands: `export-pages`,
   `extract-images` and `export-text`.
+- Redact any page: draw black boxes, or cover every place where some words, all email
+  addresses or all long numbers are written, also with spaced letters and words broken at
+  the end of a line. The page becomes a picture, nothing stays under the boxes, and the other
+  words can still be searched. The finished copy is opened and checked before you get it. New
+  CLI command: `redact-areas`.
+- Write headers and footers with your own words, page numbers and the page count, and put
+  a watermark such as DRAFT over or behind the pages. New CLI command: `watermark`, and
+  `number-pages --text`.
+- Read, add, rename, move and delete bookmarks, list every note and mark of the document,
+  and follow links by clicking them. Web addresses are copied, never opened. New CLI
+  commands: `list-bookmarks` and `set-bookmarks`.
+- Flatten a form, so the answers become ordinary page content, or flatten marks. New CLI
+  command: `flatten`.
+- Desktop packages: `.deb` and AppImage for Linux, `.msi` and `.zip` for Windows, `.dmg`
+  for macOS, with an application icon. On Linux and Windows the program is offered under
+  "Open with" for PDF files. The packages have no developer signature.
+- Delete, extract and reorder pages of documents with more than about 120 bookmarks in a
+  row. This was refused by mistake.
 - Show highlights of other programs without hiding the marked words.
 - Show file names and ages when unsaved work can be recovered.
 

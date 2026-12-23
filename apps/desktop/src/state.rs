@@ -92,6 +92,8 @@ pub struct Tab {
     pub text_error: Option<String>,
     layouts: BTreeMap<usize, Result<PageLayout, String>>,
     blocks: BTreeMap<usize, Result<pdf_core::PageText, String>>,
+    /// Revision it was read from; an older one stays until the new one arrives.
+    guide: Option<(u64, Result<pdf_core::Guide, String>)>,
     pub search: SearchState,
 }
 
@@ -114,6 +116,7 @@ impl Tab {
             text_error: None,
             layouts: BTreeMap::new(),
             blocks: BTreeMap::new(),
+            guide: None,
             search: SearchState::default(),
         }
     }
@@ -173,6 +176,23 @@ impl Tab {
 
     pub fn set_blocks(&mut self, page: usize, text: Result<pdf_core::PageText, String>) {
         keep_near(&mut self.blocks, page, text);
+    }
+
+    /// Bookmarks, links and comments, perhaps of the revision before.
+    pub fn guide(&self) -> Option<&Result<pdf_core::Guide, String>> {
+        self.guide.as_ref().map(|(_, guide)| guide)
+    }
+
+    /// The same, but only when it belongs to the document as it is now.
+    pub fn current_guide(&self) -> Option<&Result<pdf_core::Guide, String>> {
+        self.guide
+            .as_ref()
+            .filter(|(revision, _)| *revision == self.status.revision)
+            .map(|(_, guide)| guide)
+    }
+
+    pub fn set_guide(&mut self, revision: u64, guide: Result<pdf_core::Guide, String>) {
+        self.guide = Some((revision, guide));
     }
 
     pub fn accepts(&self, key: RenderKey) -> bool {

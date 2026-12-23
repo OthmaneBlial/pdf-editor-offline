@@ -66,6 +66,8 @@ impl Entry {
             Action::Forms => i::PEN_LINE,
             Action::Search => i::SEARCH,
             Action::PageText => i::FILE_TEXT,
+            Action::Bookmarks => i::LIST_TREE,
+            Action::Comments => i::MESSAGE_SQUARE_TEXT,
             Action::TextOverlay => i::TYPE,
             Action::VectorOverlay => i::PENCIL,
             Action::Notes => i::MESSAGE_SQUARE_TEXT,
@@ -73,6 +75,8 @@ impl Entry {
             Action::Mark(NoteKind::StrikeOut) => i::STRIKETHROUGH,
             Action::Mark(_) => i::HIGHLIGHTER,
             Action::NumberPages => i::HASH,
+            Action::Watermark => i::TYPE,
+            Action::Flatten(_) => i::LAYERS,
             Action::Rotate(-90) => i::ROTATE_CCW,
             Action::Rotate(_) => i::ROTATE_CW,
             Action::Crop => i::CROP,
@@ -86,7 +90,7 @@ impl Entry {
             Action::VisualSignature | Action::TypedSignature | Action::ImageSignature => {
                 i::SIGNATURE
             }
-            Action::RedactText | Action::RedactImages => i::ERASER,
+            Action::Redact | Action::RedactText | Action::RedactImages => i::ERASER,
             Action::Sanitize => i::SHIELD,
             Action::Export => i::DOWNLOAD,
             Action::Protect | Action::Unprotect => i::LOCK,
@@ -120,12 +124,17 @@ impl Entry {
             Action::ImageOverlay => "add picture photo logo stamp",
             Action::Forms => "fields checkbox answer acroform",
             Action::Search => "find look for word",
+            Action::Bookmarks => "outline contents chapters toc",
+            Action::Comments => "notes annotations review highlights list",
             Action::PageText => "copy select read extract",
             Action::TextOverlay => "write type insert box",
             Action::VectorOverlay => "shape rectangle circle ellipse line pen freehand arrow",
             Action::Notes => "comment sticky annotation remark",
             Action::Mark(_) => "mark marker highlighter annotation line through cross",
-            Action::NumberPages => "numbering footer header count",
+            Action::NumberPages => "numbering bates count",
+            Action::Flatten(true) => "fields lock permanent print answers",
+            Action::Flatten(false) => "annotations highlights permanent print burn",
+            Action::Watermark => "stamp draft confidential approved copy background",
             Action::Rotate(_) => "turn orientation",
             Action::Crop => "trim margins cut",
             Action::InsertBlank => "add empty new",
@@ -136,6 +145,7 @@ impl Entry {
             Action::VisualSignature | Action::TypedSignature | Action::ImageSignature => {
                 "sign autograph initials name image"
             }
+            Action::Redact => "black out hide censor private anonymize names email phone",
             Action::RedactText | Action::RedactImages => "remove black out hide censor private",
             Action::Sanitize => "metadata privacy clean sanitize attachments scripts",
             Action::Export => "convert picture image png jpg jpeg text txt markdown photos",
@@ -207,6 +217,8 @@ pub(super) const COMMANDS: &[Entry] = &[
     entry(Menu::Edit, "Edit existing text…", Action::ContentText).group(),
     entry(Menu::Edit, "Replace an image…", Action::ReplaceImage),
     entry(Menu::Edit, "Fill in the form…", Action::Forms),
+    entry(Menu::Edit, "Flatten the form", Action::Flatten(true))
+        .help("The answers become ordinary page content, so nobody can change them as fields."),
     entry(Menu::Edit, "Search text", Action::Search).group(),
     entry(Menu::Edit, "Text of this page", Action::PageText),
     entry(Menu::Insert, "Add text…", Action::TextOverlay),
@@ -229,7 +241,16 @@ pub(super) const COMMANDS: &[Entry] = &[
         "Strike out words",
         Action::Mark(NoteKind::StrikeOut),
     ),
-    entry(Menu::Insert, "Number pages…", Action::NumberPages),
+    entry(Menu::Insert, "Flatten marks", Action::Flatten(false))
+        .help("Highlights, drawings and stamps become page content. Notes and links stay."),
+    entry(
+        Menu::Insert,
+        "Header, footer and page numbers…",
+        Action::NumberPages,
+    )
+    .group(),
+    entry(Menu::Insert, "Watermark…", Action::Watermark)
+        .help("Large, translucent words such as DRAFT on the pages you choose."),
     entry(Menu::Pages, "Arrange pages", Action::Arrange)
         .help("All pages side by side: drag, turn, copy, delete, or insert another PDF."),
     entry(Menu::Pages, "Rotate page left", Action::Rotate(-90)).group(),
@@ -257,12 +278,18 @@ pub(super) const COMMANDS: &[Entry] = &[
         Action::Unprotect,
     )
     .help("For a protected document you opened: makes an ordinary copy that can be edited."),
-    entry(Menu::Protect, "Redact text…", Action::RedactText)
+    entry(Menu::Protect, "Redact…", Action::Redact)
         .group()
-        .help("Removes the text for good, in a separate copy."),
+        .help("Black boxes over areas or found words. What is under them is removed for good, in a separate copy."),
+    entry(Menu::Protect, "Redact simple text pages…", Action::RedactText)
+        .help("Removes text from simple pages and keeps them as text, in a separate copy."),
     entry(Menu::Protect, "Redact images…", Action::RedactImages)
         .help("Removes whole images for good, in a separate copy."),
     entry(Menu::Protect, "Remove hidden data…", Action::Sanitize),
+    entry(Menu::View, "Bookmarks", Action::Bookmarks)
+        .help("The table of contents: go to a chapter, add, rename or move bookmarks."),
+    entry(Menu::View, "List all notes and marks", Action::Comments)
+        .help("Every note and mark of the document in one list."),
     entry(
         Menu::View,
         "Continuous pages",
@@ -300,6 +327,8 @@ impl EditorApp {
             Action::ContentText
             | Action::TextOverlay
             | Action::NumberPages
+            | Action::Watermark
+            | Action::Flatten(_)
             | Action::VectorOverlay
             | Action::ImageOverlay
             | Action::VisualSignature
@@ -307,6 +336,7 @@ impl EditorApp {
             | Action::ImageSignature
             | Action::ReplaceImage => settled && editable,
             Action::Sanitize
+            | Action::Redact
             | Action::RedactText
             | Action::RedactImages
             | Action::Split
@@ -332,6 +362,8 @@ impl EditorApp {
             | Action::Scroll(_)
             | Action::Search
             | Action::PageText
+            | Action::Bookmarks
+            | Action::Comments
             | Action::Arrange => open,
             Action::NextTab => self.tabs.len() > 1,
             Action::View(_)
@@ -431,7 +463,7 @@ mod tests {
             ("combine", Action::Merge),
             ("page delete", Action::DeletePages),
             ("comment", Action::Notes),
-            ("black out text", Action::RedactText),
+            ("black out", Action::Redact),
             ("photo to pdf", Action::Images),
         ] {
             assert_eq!(

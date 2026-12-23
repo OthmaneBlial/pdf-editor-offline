@@ -386,7 +386,8 @@ pub(crate) fn reachable_objects(document: &Document) -> Result<BTreeSet<ObjectId
                 if let Some(object) = document.objects.get(id)
                     && reachable.insert(*id)
                 {
-                    pending.push((object, depth + 1));
+                    // Only nesting inside one object counts: bookmarks are long chains.
+                    pending.push((object, 1));
                 }
             }
             Object::Dictionary(dictionary) => {

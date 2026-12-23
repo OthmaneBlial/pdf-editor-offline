@@ -64,3 +64,10 @@ unchanged. Reply/timing logs are `preview4-release-reply.json` and
 `preview4-release-timing.log` in the same proof directory. This is one synthetic
 local operation measurement, not a cross-platform benchmark or explanation of
 the earlier debug timeouts. Those failures and their diagnostic gap remain.
+
+## Words around the number
+
+`--text` (the "Text" field in the desktop app) sets what is written. `{page}` stands for
+the number and `{pages}` for the number of the last chosen page. Without `{page}` the same
+words go on every chosen page. The font must cover all letters, and text wider than the
+page is wrapped within the band or refused.

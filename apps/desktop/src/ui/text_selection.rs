@@ -93,10 +93,28 @@ impl EditorApp {
         self.chosen().is_some()
     }
 
-    fn selected_words(&self) -> Option<String> {
+    pub(super) fn selected_words(&self) -> Option<String> {
         let selection = self.chosen()?;
         let layout = self.selected()?.layout(selection.page)?.as_ref().ok()?;
         Some(layout.words(selection.range()))
+    }
+
+    /// Boxes around the selected words.
+    pub(super) fn selected_areas(&self) -> Vec<pdf_convert::Area> {
+        let Some(selection) = self.chosen() else {
+            return Vec::new();
+        };
+        let Some(Ok(layout)) = self.selected().and_then(|tab| tab.layout(selection.page)) else {
+            return Vec::new();
+        };
+        layout
+            .quads(selection.range())
+            .iter()
+            .map(|quad| pdf_convert::Area {
+                page: selection.page as u32 + 1,
+                rectangle: pdf_convert::bounds(quad),
+            })
+            .collect()
     }
 
     /// Mark the selected words, or switch the marker on or off without a selection.

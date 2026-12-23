@@ -61,7 +61,7 @@ impl Places {
     }
 
     /// The page a link, bookmark or action leads to in this file.
-    fn target(&self, document: &Document, owner: &Dictionary) -> Option<ObjectId> {
+    pub(super) fn target(&self, document: &Document, owner: &Dictionary) -> Option<ObjectId> {
         if let Ok(place) = owner.get(b"Dest") {
             return self.page(document, place);
         }

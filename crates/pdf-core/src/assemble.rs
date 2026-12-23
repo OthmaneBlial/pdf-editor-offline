@@ -2,8 +2,13 @@
 //! bookmarks, links, named places, forms, tags, layers and page labels.
 
 mod forms;
+pub(crate) use forms::picture;
+mod guide;
+pub use guide::{Bookmark, Guide, MAX_BOOKMARK_TITLE_BYTES, MAX_BOOKMARKS, PageLink, Remark};
 mod join;
 pub(crate) mod labels;
+mod pictured;
+pub use pictured::{PageFrame, PagePicture, PagePixels, PicturedReport};
 mod places;
 mod tags;
 
@@ -20,7 +25,7 @@ const MAX_DEPTH: usize = 128;
 const MAX_ENTRIES: usize = 500_000;
 
 /// Follow a reference; a missing object counts as null, as the standard says.
-fn resolve<'a>(document: &'a Document, value: &'a Object) -> &'a Object {
+pub(crate) fn resolve<'a>(document: &'a Document, value: &'a Object) -> &'a Object {
     static NULL: Object = Object::Null;
     match value {
         Object::Reference(_) => document
@@ -203,7 +208,7 @@ impl PdfDocument {
     }
 
     /// Drop objects nothing refers to any more.
-    fn drop_unused(&mut self) -> Result<()> {
+    pub(crate) fn drop_unused(&mut self) -> Result<()> {
         let reachable = crate::inspect::reachable_objects(&self.document)?;
         self.document.objects.retain(|id, _| reachable.contains(id));
         self.document.max_id = reachable.last().map_or(0, |id| id.0);
@@ -292,7 +297,7 @@ impl PdfDocument {
 }
 
 /// Annotation entries of a page; a damaged list counts as empty.
-fn annotations(document: &Document, page: ObjectId) -> Vec<Object> {
+pub(crate) fn annotations(document: &Document, page: ObjectId) -> Vec<Object> {
     document
         .get_dictionary(page)
         .ok()

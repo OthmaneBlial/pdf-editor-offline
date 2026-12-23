@@ -10,7 +10,7 @@ const KEPT: [&[u8; 4]; 8] = [
 ];
 
 /// A smaller font with the given glyphs, or nothing when the font is unusual.
-pub(super) fn subset(font: &FontRef, used: impl IntoIterator<Item = u16>) -> Option<Vec<u8>> {
+pub(crate) fn subset(font: &FontRef, used: impl IntoIterator<Item = u16>) -> Option<Vec<u8>> {
     let loca = font.loca(None).ok()?;
     let glyf = font.glyf().ok()?;
     let data = font.table_data(Tag::new(b"glyf"))?;
@@ -54,7 +54,11 @@ pub(super) fn subset(font: &FontRef, used: impl IntoIterator<Item = u16>) -> Opt
     let head = &mut tables.iter_mut().find(|(name, _)| *name == b"head")?.1;
     head.get_mut(8..12)?.fill(0);
     head.get_mut(50..52)?.copy_from_slice(&[0, 1]);
+    sfnt(&tables)
+}
 
+/// A font file from its tables, sorted by name.
+pub(crate) fn sfnt(tables: &[(&[u8; 4], Vec<u8>)]) -> Option<Vec<u8>> {
     let number = u16::try_from(tables.len()).ok()?;
     let power = 15 - number.leading_zeros() as u16;
     let mut output = vec![0, 1, 0, 0];
@@ -62,7 +66,7 @@ pub(super) fn subset(font: &FontRef, used: impl IntoIterator<Item = u16>) -> Opt
         output.extend_from_slice(&value.to_be_bytes());
     }
     let mut position = 12 + tables.len() * 16;
-    for (name, table) in &tables {
+    for (name, table) in tables {
         output.extend_from_slice(*name);
         output.extend_from_slice(&checksum(table).to_be_bytes());
         output.extend_from_slice(&u32::try_from(position).ok()?.to_be_bytes());
@@ -70,7 +74,7 @@ pub(super) fn subset(font: &FontRef, used: impl IntoIterator<Item = u16>) -> Opt
         position += table.len().next_multiple_of(4);
     }
     let mut head_at = None;
-    for (name, table) in &tables {
+    for (name, table) in tables {
         if *name == b"head" {
             head_at = Some(output.len());
         }

@@ -360,6 +360,10 @@ pub(super) fn with_test_executor<T>(
     action()
 }
 
+/// Pages searched or drawn by one worker.
+const FIND_PAGES: u32 = 40;
+const REDACT_PAGES: usize = 8;
+
 pub(super) fn execute(
     operation: Operation,
     bytes: &[u8],
@@ -464,6 +468,7 @@ pub(super) fn read_snapshot(
         ReadOperation::Forms => Operation::Forms,
         ReadOperation::ImageInstances { page } => Operation::ImageInstances { page },
         ReadOperation::Metadata => Operation::Metadata,
+        ReadOperation::Guide => Operation::Guide,
         ReadOperation::Text { page } => Operation::Text { page },
         ReadOperation::Layout { page } => Operation::Layout { page },
         ReadOperation::Render {
@@ -1097,6 +1102,123 @@ impl WorkingDocument {
         ))
     }
 
+    /// Boxes around everything a search finds, page by page.
+    pub fn find_areas(
+        &self,
+        revision: u64,
+        search: &pdf_convert::AreaSearch,
+    ) -> Result<Vec<pdf_convert::Area>, String> {
+        if revision != self.current.revision {
+            return Err("The document changed. Try again.".into());
+        }
+        let mut found = Vec::new();
+        let count = self.current.info.page_count as u32;
+        for first in (1..=count).step_by(FIND_PAGES as usize) {
+            let last = count.min(first + FIND_PAGES - 1);
+            let operation = Operation::FindAreas {
+                first,
+                last,
+                search: search.clone(),
+            };
+            let (DocumentResult::Areas { areas }, _) = execute(operation, &self.current.bytes)?
+            else {
+                return Err("Unexpected search reply".into());
+            };
+            if areas.iter().any(|area| {
+                !(first..=last).contains(&area.page)
+                    || area.rectangle.iter().any(|value| !value.is_finite())
+            }) {
+                return Err("Invalid search reply".into());
+            }
+            found.extend(areas);
+            if found.len() > pdf_convert::MAX_AREAS {
+                return Err("More than 5,000 matches. Use longer words.".into());
+            }
+        }
+        Ok(found)
+    }
+
+    /// A new unsaved document without the content of the areas. A few pages are drawn at a
+    /// time, so that long documents stay within the limits of one worker.
+    pub fn redact_areas(
+        &self,
+        revision: u64,
+        request: &pdf_convert::AreaRedaction,
+    ) -> Result<(Self, pdf_convert::AreaRedactionReport), String> {
+        if revision != self.current.revision {
+            return Err("The document changed. Try again.".into());
+        }
+        if self.session_only() || self.current.info.signature_fields != 0 {
+            return Err("Signed and protected documents are read-only".into());
+        }
+        let mut pages = request
+            .areas
+            .iter()
+            .map(|area| area.page)
+            .collect::<Vec<_>>();
+        pages.sort_unstable();
+        pages.dedup();
+        if pages.is_empty() {
+            return Err("Draw a box first".into());
+        }
+        let mut current = (self.current.bytes.clone(), self.current.info.clone());
+        let mut total: Option<pdf_convert::AreaRedactionReport> = None;
+        for pages in pages.chunks(REDACT_PAGES) {
+            let mut part = request.clone();
+            part.areas.retain(|area| pages.contains(&area.page));
+            let count = part.areas.len();
+            let (result, reply) = execute(Operation::RedactAreas { request: part }, &current.0)?;
+            let DocumentResult::AreasRedacted { info, report } = result else {
+                return Err("Unexpected redaction reply".into());
+            };
+            validate_info(&info)?;
+            if reply.kind != PayloadKind::Pdf
+                || reply.payload.is_empty()
+                || reply.payload.len() > HISTORY_BYTES
+                || info.pages != self.current.info.pages
+                || info.encrypted
+                || report.pages != pages
+                || report.areas != count
+                || !report.cleanup.full_rewrite
+            {
+                return Err("Invalid redacted copy; your document is unchanged".into());
+            }
+            current = (SharedBytes::from(reply.payload), info);
+            total = Some(match total.take() {
+                None => report,
+                Some(mut total) => {
+                    total.areas += report.areas;
+                    total.pages.extend(report.pages);
+                    total.letters_removed += report.letters_removed;
+                    total.words_kept += report.words_kept;
+                    total.fields_removed += report.fields_removed;
+                    total.marks_removed += report.marks_removed;
+                    total.links_removed += report.links_removed;
+                    total.bookmarks_to_check += report.bookmarks_to_check;
+                    total
+                }
+            });
+        }
+        let report = total.ok_or("Draw a box first")?;
+        Ok((
+            Self {
+                current: Snapshot {
+                    bytes: current.0,
+                    info: current.1,
+                    revision: 0,
+                },
+                undo: Vec::new(),
+                redo: Vec::new(),
+                saved_revision: None,
+                next_revision: 1,
+                path: None,
+                password: None,
+                replaced: None,
+            },
+            report,
+        ))
+    }
+
     pub fn redact(
         &self,
         revision: u64,
@@ -1645,9 +1767,15 @@ impl WorkingDocument {
             }
             Edit::PageNumbers {
                 key,
-                numbering,
                 page,
-                font_file,
+                ref font_file,
+                ..
+            }
+            | Edit::Watermark {
+                key,
+                page,
+                ref font_file,
+                ..
             } => {
                 if key.revision != self.current.revision {
                     return Err("Numbering draft is stale. Reopen the dialog.".into());
@@ -1658,7 +1786,7 @@ impl WorkingDocument {
                 if page == 0 || page as usize > self.current.info.page_count {
                     return Err("Numbering selection page is invalid".into());
                 }
-                let font = crate::fonts::read(&font_file, 16 * 1024 * 1024)?;
+                let font = crate::fonts::read(font_file, 16 * 1024 * 1024)?;
                 let combined = self
                     .current
                     .bytes
@@ -1675,10 +1803,19 @@ impl WorkingDocument {
                 expected_fill = Some((self.current.info.page_count, page as usize - 1));
                 expected_overlay = true;
                 text_payload = Some(payload);
-                Mutation::PageNumbers {
-                    numbering,
-                    page,
-                    font_bytes_len: font.len() as u32,
+                let font_bytes_len = font.len() as u32;
+                match edit {
+                    Edit::PageNumbers { numbering, .. } => Mutation::PageNumbers {
+                        numbering,
+                        page,
+                        font_bytes_len,
+                    },
+                    Edit::Watermark { watermark, .. } => Mutation::Watermark {
+                        watermark,
+                        page,
+                        font_bytes_len,
+                    },
+                    _ => return Err("This edit needs a font".into()),
                 }
             }
             Edit::TextOverlay {
@@ -1909,6 +2046,21 @@ impl WorkingDocument {
                 }
                 validate_selection(&pages, self.current.info.page_count)?;
                 Mutation::RotatePages { pages, degrees }
+            }
+            Edit::Bookmarks {
+                revision,
+                bookmarks,
+            } => {
+                if revision != self.current.revision {
+                    return Err("The document changed. Try again.".into());
+                }
+                Mutation::Bookmarks { bookmarks }
+            }
+            Edit::Flatten { revision, what } => {
+                if revision != self.current.revision {
+                    return Err("The document changed. Try again.".into());
+                }
+                Mutation::Flatten { what }
             }
             Edit::Arrange {
                 revision,

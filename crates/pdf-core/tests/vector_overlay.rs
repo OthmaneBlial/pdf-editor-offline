@@ -266,7 +266,7 @@ fn invalid_geometry_paint_paths_and_source_fail_atomically() {
         assert!(p.add_vector_overlay(&req).is_err());
         assert_eq!(p.verified_bytes().unwrap(), before);
     }
-    for content in [b"Q\n".as_slice(), b"BT BT\n", b"EMC\n"] {
+    for content in [b"Q\n".as_slice(), b"BT BT\n"] {
         let mut p = PdfDocument::from_bytes(&source(content), None).unwrap();
         let before = p.verified_bytes().unwrap();
         assert!(p.add_vector_overlay(&requests()[0]).is_err());

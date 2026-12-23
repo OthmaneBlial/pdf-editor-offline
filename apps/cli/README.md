@@ -485,3 +485,48 @@ WinAnsi encoding. Without it, the original string token stays byte exact. Fresh
 inventory supports subsequent value/property/face edits. JSON, `--dry-run`, source
 hash and verified no-clobber saving apply. Embedded chosen fonts remain a separate
 unfinished tier. See [font-face scope and evidence](../../docs/EXISTING_TEXT_FONT_RUST.md).
+
+## Headers, footers and watermarks
+
+```sh
+pdf-editor-offline number-pages report.pdf --position header --text "Report, page {page} of {pages}" -o numbered.pdf
+pdf-editor-offline watermark report.pdf --text DRAFT --opacity 0.2 -o draft.pdf
+```
+
+Both use all pages and a bundled font unless `--pages` or `--font-file` says otherwise.
+A watermark fills most of the page; `--font-size`, `--angle`, `--color` and `--behind`
+change that. The words become page content and are easy to remove with other tools: a
+watermark is not a protection.
+
+## Bookmarks, links and comments
+
+```sh
+pdf-editor-offline list-bookmarks book.pdf > bookmarks.json
+pdf-editor-offline set-bookmarks book.pdf --from bookmarks.json -o new-book.pdf
+```
+
+`set-bookmarks` replaces the whole list. Each entry has a `title`, a `level` (0 at the
+top) and a `page`. Keep `source` to keep the exact target and style of an old bookmark.
+
+## Flatten
+
+```sh
+pdf-editor-offline flatten form.pdf --forms-only -o answers.pdf
+```
+
+Form answers, highlights, drawings and stamps become page content. Notes and links stay.
+A field whose answer has no picture is refused; fill it in with this program first. This
+is not redaction.
+
+## Redact areas and words
+
+```sh
+pdf-editor-offline redact-areas letter.pdf --find "Jane Doe" --emails --numbers -o public.pdf
+pdf-editor-offline redact-areas letter.pdf --area 1:50,700,300,720 -o public.pdf
+```
+
+Works on every page that can be drawn. A page with a box becomes one picture (`--dpi`, 200
+by default); its other words stay searchable unless `--pictures-only` is given. Document
+properties, attachments, scripts and links to web addresses are removed from the whole copy.
+Words inside scanned pictures are not found: give their area. Look at the copy before you
+share it.

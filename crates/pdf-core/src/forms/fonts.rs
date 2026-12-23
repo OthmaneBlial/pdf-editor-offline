@@ -1,8 +1,6 @@
 //! Explicit TrueType/CID CFF1 embedding and bounded OpenType shaping.
 #[path = "cff.rs"]
 mod cff;
-#[path = "subset.rs"]
-mod subset;
 use crate::{Error, Result};
 use harfrust::{BufferClusterLevel, Direction, ShapeOptions, ShaperData, UnicodeBuffer};
 use lopdf::{Document, Object, ObjectId, Stream, dictionary};
@@ -608,7 +606,9 @@ impl<'a> FontPlan<'a> {
         let scale = 1000.0 / self.em;
         let number = |value: f32| Object::Real((f64::from(value) * scale) as f32);
         let smaller = (self.subset && self.cff.is_none() && existing.is_none())
-            .then(|| subset::subset(&self.face, self.mappings.keys().map(|(gid, _)| *gid)))
+            .then(|| {
+                crate::forms::subset::subset(&self.face, self.mappings.keys().map(|(gid, _)| *gid))
+            })
             .flatten();
         // A partial font carries a tag made from its contents.
         let name = match &smaller {

@@ -610,6 +610,29 @@ mod tests {
         )
     }
     #[test]
+    fn the_form_can_be_flattened_and_undone() {
+        use super::super::robot::Robot;
+        let mut robot = Robot::open("../../tests/fixtures/pdfs/forms.pdf");
+        let context = robot.context.clone();
+        robot
+            .app
+            .perform(super::super::Action::Flatten(true), &context);
+        robot.wait("the flat form", |app| {
+            !app.busy && app.selected().is_some_and(|tab| tab.status.revision == 1)
+        });
+        robot
+            .app
+            .perform(super::super::Action::Flatten(true), &context);
+        robot.wait("the refusal", |app| {
+            !app.busy && app.message.contains("nothing to flatten")
+        });
+        robot.app.perform(super::super::Action::Undo, &context);
+        robot.wait("undo", |app| {
+            !app.busy && app.selected().is_some_and(|tab| !tab.status.can_undo)
+        });
+    }
+
+    #[test]
     fn actual_multiline_widget_keeps_paste_enter_and_stale_copy_without_dispatch() {
         let mut app = app();
         let dialog = app.forms_dialog.as_mut().expect("dialog");

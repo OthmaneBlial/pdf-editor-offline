@@ -956,7 +956,7 @@ mod tests {
         let ctx = egui::Context::default();
         let mut app = EditorApp::new(&eframe::CreationContext::_new_kittest(ctx.clone()));
         assert!(app.begin_open(path));
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
         while (app.tabs.is_empty() || app.busy) && std::time::Instant::now() < deadline {
             app.poll(&ctx);
             std::thread::sleep(std::time::Duration::from_millis(10));

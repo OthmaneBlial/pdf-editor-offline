@@ -64,6 +64,7 @@ fn request() -> PageNumbering {
         size: 12.0,
         color: [1.0, 0.0, 0.0],
         alignment: TextAlignment::Center,
+        text: "{page}".into(),
     }
 }
 #[test]

@@ -62,6 +62,7 @@ impl EditorApp {
             || self.export_dialog.is_some()
             || self.protect_dialog.is_some()
             || self.redaction_dialog.is_some()
+            || self.areas_dialog.is_some()
             || self.merge_dialog.is_some()
             || self.split_dialog.is_some()
     }
@@ -355,6 +356,12 @@ impl EditorApp {
         ui.spacing_mut().item_spacing.y = 4.0;
         for (glyph, name, mode) in [
             (icons::FILES, "Pages", SidebarMode::Pages),
+            (icons::LIST_TREE, "Bookmarks", SidebarMode::Bookmarks),
+            (
+                icons::MESSAGE_SQUARE_TEXT,
+                "Comments",
+                SidebarMode::Comments,
+            ),
             (icons::SEARCH, "Search", SidebarMode::Search),
             (icons::FILE_TEXT, "Page text", SidebarMode::Text),
         ] {

@@ -74,6 +74,12 @@ pub enum Edit {
         page: u32,
         font_file: PathBuf,
     },
+    Watermark {
+        key: FormsReadKey,
+        watermark: pdf_core::Watermark,
+        page: u32,
+        font_file: PathBuf,
+    },
     TextOverlay {
         key: FormsReadKey,
         overlay: pdf_core::TextOverlay,
@@ -111,6 +117,16 @@ pub enum Edit {
         revision: u64,
         pages: Vec<u32>,
         degrees: i64,
+    },
+    /// The complete new list of bookmarks.
+    Bookmarks {
+        revision: u64,
+        bookmarks: Vec<pdf_core::Bookmark>,
+    },
+    /// Fields or marks become page content.
+    Flatten {
+        revision: u64,
+        what: pdf_core::Flatten,
     },
     /// All pages in their new order.
     Arrange {
@@ -175,6 +191,17 @@ pub enum Command {
         id: u64,
         new_id: u64,
         revision: u64,
+    },
+    FindAreas {
+        id: u64,
+        revision: u64,
+        search: pdf_convert::AreaSearch,
+    },
+    RedactAreas {
+        id: u64,
+        new_id: u64,
+        revision: u64,
+        request: pdf_convert::AreaRedaction,
     },
     RedactText {
         id: u64,
@@ -257,6 +284,8 @@ impl Command {
             | Self::Split { id, .. }
             | Self::Sanitize { id, .. }
             | Self::RedactText { id, .. }
+            | Self::FindAreas { id, .. }
+            | Self::RedactAreas { id, .. }
             | Self::Merge { id, .. }
             | Self::ExtractPages { id, .. }
             | Self::Export { id, .. }
@@ -288,6 +317,8 @@ pub enum TaskKey {
     Thumbnail(ThumbnailKey),
     Text(TextKey),
     Layout(TextKey),
+    /// Bookmarks, links and comments; the page of the key is not used.
+    Guide(TextKey),
     Metadata(MetadataReadKey),
     Forms(FormsReadKey),
     Search(SearchKey),
@@ -361,6 +392,16 @@ pub enum Event {
         status: DocumentStatus,
         report: pdf_core::TextRedactionReport,
     },
+    AreasFound {
+        id: u64,
+        areas: Vec<pdf_convert::Area>,
+    },
+    AreasRedacted {
+        id: u64,
+        path: PathBuf,
+        status: DocumentStatus,
+        report: pdf_convert::AreaRedactionReport,
+    },
     ImagesRedacted {
         key: FormsReadKey,
         id: u64,
@@ -424,6 +465,10 @@ pub enum Event {
         image: RenderedPage,
     },
     Text(PageText),
+    Guide {
+        key: TextKey,
+        guide: pdf_core::Guide,
+    },
     Layout {
         key: TextKey,
         layout: pdf_worker::document::LayoutReport,
@@ -508,6 +553,7 @@ impl Worker {
                         edit:
                             Edit::TextOverlay { key, .. }
                             | Edit::PageNumbers { key, .. }
+                            | Edit::Watermark { key, .. }
                             | Edit::VectorOverlay { key, .. }
                             | Edit::ImageOverlay { key, .. }
                             | Edit::ReplaceImage { key, .. },
@@ -876,6 +922,36 @@ fn process_with_journal(
             report,
         });
     }
+    if let Command::RedactAreas {
+        id,
+        new_id,
+        revision,
+        request,
+    } = command
+    {
+        if documents.len() >= MAX_TABS || documents.contains_key(&new_id) {
+            return Err("Close a PDF first; at most 16 tabs can be open.".into());
+        }
+        let source = documents.get(&id).ok_or("Source document is unavailable")?;
+        let (copy, report) = source.redact_areas(revision, &request)?;
+        check_snapshot_budget(documents, &copy)?;
+        let mut label = source
+            .path
+            .as_deref()
+            .and_then(std::path::Path::file_stem)
+            .unwrap_or(std::ffi::OsStr::new("Document"))
+            .to_os_string();
+        label.push(" — redacted copy.pdf");
+        let status = copy.status()?;
+        persist(journal.as_deref_mut(), &copy.as_ref(&new_id.to_string()))?;
+        documents.insert(new_id, copy);
+        return Ok(Event::AreasRedacted {
+            id: new_id,
+            path: PathBuf::from(label),
+            status,
+            report,
+        });
+    }
     if let Command::RedactText {
         id,
         new_id,
@@ -1184,6 +1260,7 @@ fn process_with_journal(
             | Edit::FillText { key, .. }
             | Edit::TextOverlay { key, .. }
             | Edit::PageNumbers { key, .. }
+            | Edit::Watermark { key, .. }
             | Edit::VectorOverlay { key, .. }
             | Edit::ImageOverlay { key, .. }
             | Edit::ReplaceImage { key, .. } = &edit
@@ -1316,6 +1393,14 @@ fn process_with_journal(
                 selected_page: None,
             })
         }
+        Command::FindAreas {
+            id,
+            revision,
+            search,
+        } => Ok(Event::AreasFound {
+            id,
+            areas: document.find_areas(revision, &search)?,
+        }),
         Command::Load { .. }
         | Command::Unlock { .. }
         | Command::Images { .. }
@@ -1323,6 +1408,7 @@ fn process_with_journal(
         | Command::Unprotect { .. }
         | Command::Sanitize { .. }
         | Command::RedactText { .. }
+        | Command::RedactAreas { .. }
         | Command::RedactImages { .. }
         | Command::Split { .. }
         | Command::Merge { .. }

@@ -106,7 +106,7 @@ fn keep(
 }
 
 /// The look of a form box as a plain stamp.
-pub(super) fn picture(document: &Document, widget: &Dictionary) -> Option<Dictionary> {
+pub(crate) fn picture(document: &Document, widget: &Dictionary) -> Option<Dictionary> {
     let looks = entry(document, widget, b"AP").as_dict().ok()?;
     let mut normal = looks.get(b"N").ok()?;
     if let Ok(states) = entry(document, looks, b"N").as_dict() {

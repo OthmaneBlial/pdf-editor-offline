@@ -71,7 +71,6 @@ fn named_indirect_property_and_nested_form_use_semantic_context() {
 #[test]
 fn invalid_properties_and_marked_nesting_fail_instead_of_losing_glyph_text() {
     for content in [
-        "EMC",
         "/Tx BMC",
         "/Tx BMC 1 EMC",
         "/Span /Missing BDC EMC",

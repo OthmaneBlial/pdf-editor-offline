@@ -10,6 +10,7 @@ repository.workspace = true
 
 [dependencies]
 pdf-core = { path = "../pdf-core" }
+pdf-render = { path = "../pdf-render" }
 lopdf.workspace = true
 serde.workspace = true
 image = { version = "=0.25.10", default-features = false, features = ["jpeg"] }
@@ -21,7 +22,6 @@ zune-core = "=0.5.3"
 moxcms = { version = "=0.8.1", default-features = false }
 
 [dev-dependencies]
-pdf-render = { path = "../pdf-render" }
 tempfile.workspace = true
 serde_json.workspace = true
 

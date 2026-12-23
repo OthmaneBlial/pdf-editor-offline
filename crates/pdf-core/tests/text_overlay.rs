@@ -212,13 +212,17 @@ fn font_geometry_state_and_budget_refusals_are_atomic() {
         assert!(pdf.add_text_overlay(&bad, PLEX).is_err());
         assert_eq!(pdf.to_bytes().unwrap(), original);
     }
-    for content in [b"Q\n".as_slice(), b"ET\n", b"BT BT\n", b"EMC\n"] {
+    for content in [b"Q\n".as_slice(), b"ET\n", b"BT BT\n"] {
         let bytes = source(content);
         let mut pdf = PdfDocument::from_bytes(&bytes, None).unwrap();
         let before = pdf.to_bytes().unwrap();
         assert!(pdf.add_text_overlay(&overlay("Text"), PLEX).is_err());
         assert_eq!(pdf.to_bytes().unwrap(), before);
     }
+    // Real files end marked content that never began; readers ignore that.
+    let mut pdf = PdfDocument::from_bytes(&source(b"EMC\n"), None).unwrap();
+    pdf.add_text_overlay(&overlay("Text"), PLEX).unwrap();
+    assert!(pdf.extract_text(&[1]).unwrap().contains("Text"));
     let mut signed = PdfDocument::from_bytes(
         include_bytes!("../../../tests/fixtures/pdfs/signed.pdf"),
         None,

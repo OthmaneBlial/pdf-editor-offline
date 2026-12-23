@@ -37,6 +37,7 @@ fn exercise() {
         size: 12.0,
         color: [0.0; 3],
         alignment: pdf_core::TextAlignment::Center,
+        text: "{page}".into(),
     };
     let edit = |key, numbering| Edit::PageNumbers {
         key,

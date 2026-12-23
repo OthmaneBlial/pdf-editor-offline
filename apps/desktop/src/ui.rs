@@ -2,6 +2,7 @@ use crate::state::Tab;
 use crate::worker::{Command, Edit, Event, Job, TaskKey, Worker};
 use eframe::egui;
 
+mod areas;
 mod canvas;
 mod commands;
 mod dialogs;
@@ -9,6 +10,7 @@ mod export;
 mod flow;
 mod forms;
 mod grid;
+mod guide;
 mod home;
 mod image_overlay;
 mod merge;
@@ -63,6 +65,9 @@ enum Action {
     Forms,
     TextOverlay,
     NumberPages,
+    Watermark,
+    /// Form fields, or else marks, become page content.
+    Flatten(bool),
     VectorOverlay,
     ImageOverlay,
     ContentText,
@@ -88,6 +93,8 @@ enum Action {
     Close,
     Search,
     PageText,
+    Bookmarks,
+    Comments,
     Palette,
     ToggleSidebar,
     ToggleInspector,
@@ -102,6 +109,7 @@ enum Action {
     Export,
     Protect,
     Unprotect,
+    Redact,
     RedactText,
     RedactImages,
     Split,
@@ -110,6 +118,8 @@ enum Action {
 
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
 enum SidebarMode {
+    Bookmarks,
+    Comments,
     #[default]
     Pages,
     Search,
@@ -130,6 +140,7 @@ pub struct EditorApp {
     show_inspector: bool,
     show_page_text: bool,
     sidebar_mode: SidebarMode,
+    guide: guide::State,
     palette_open: bool,
     palette_choice: usize,
     palette_query: String,
@@ -171,6 +182,7 @@ pub struct EditorApp {
     export_dialog: Option<export::Dialog>,
     protect_dialog: Option<protect::Dialog>,
     redaction_dialog: Option<redaction::Dialog>,
+    areas_dialog: Option<areas::Dialog>,
     split_dialog: Option<split::Dialog>,
     merge_dialog: Option<merge::Dialog>,
     pending_open: Option<password::Opening>,
@@ -207,6 +219,7 @@ impl EditorApp {
             show_inspector: settings.inspector,
             show_page_text: false,
             sidebar_mode: SidebarMode::Pages,
+            guide: Default::default(),
             palette_open: false,
             palette_choice: 0,
             palette_query: String::new(),
@@ -247,6 +260,7 @@ impl EditorApp {
             export_dialog: None,
             protect_dialog: None,
             redaction_dialog: None,
+            areas_dialog: None,
             split_dialog: None,
             merge_dialog: None,
             pending_open: None,
@@ -367,6 +381,13 @@ impl EditorApp {
                     status,
                     report,
                 } => self.accept_redacted(id, path, status, report, context),
+                Event::AreasFound { id, areas } => self.accept_found(id, areas, context),
+                Event::AreasRedacted {
+                    id,
+                    path,
+                    status,
+                    report,
+                } => self.accept_areas(id, path, status, report, context),
                 Event::ImagesRedacted {
                     key,
                     id,
@@ -610,6 +631,15 @@ impl EditorApp {
                         self.pages.set_backdrop(key, backdrop);
                     }
                 }
+                Event::Guide { key, guide } => {
+                    if let Some(tab) = self
+                        .tabs
+                        .iter_mut()
+                        .find(|tab| tab.id == key.tab && tab.status.revision == key.revision)
+                    {
+                        tab.set_guide(key.revision, Ok(guide));
+                    }
+                }
                 Event::Layout { key, layout } => {
                     if let Some(tab) = self
                         .tabs
@@ -681,6 +711,9 @@ impl EditorApp {
                         .is_some_and(|d| d.source == id)
                     {
                         self.redaction_dialog = None;
+                    }
+                    if self.areas_dialog.as_ref().is_some_and(|d| d.tab == id) {
+                        self.areas_dialog = None;
                     }
                     if self
                         .vector_dialog
@@ -810,7 +843,8 @@ impl EditorApp {
                     }
                     if task.is_none()
                         && (self.export_refused(id, &message)
-                            || self.protection_refused(id, &message))
+                            || self.protection_refused(id, &message)
+                            || self.areas_refused(id, &message))
                     {
                         continue;
                     }
@@ -904,6 +938,16 @@ impl EditorApp {
                             .any(|tab| tab.id == key.tab && tab.accepts(key))
                         {
                             self.pages.insert(key, None, Some(message));
+                        }
+                        continue;
+                    }
+                    if let Some(TaskKey::Guide(key)) = task {
+                        if let Some(tab) = self
+                            .tabs
+                            .iter_mut()
+                            .find(|tab| tab.id == key.tab && tab.status.revision == key.revision)
+                        {
+                            tab.set_guide(key.revision, Err(message));
                         }
                         continue;
                     }
@@ -1042,6 +1086,12 @@ impl EditorApp {
                     }));
                 }
             }
+        }
+        if tab.current_guide().is_none() {
+            jobs.push(Job::Guide(crate::state::TextKey {
+                page: 0,
+                ..tab.text_key()
+            }));
         }
         if tab.search.running
             && let Some(key) = tab.search.key
@@ -1188,6 +1238,7 @@ impl EditorApp {
         self.export_dialog = None;
         self.protect_dialog = None;
         self.redaction_dialog = None;
+        self.areas_dialog = None;
         self.merge_dialog = None;
         self.split_dialog = None;
         self.overlay_dialog = None;
@@ -1203,6 +1254,10 @@ impl EditorApp {
                 .redaction_dialog
                 .as_ref()
                 .is_some_and(|d| d.source == id && d.has_changes())
+            || self
+                .areas_dialog
+                .as_ref()
+                .is_some_and(|d| d.tab == id && d.has_changes())
             || self
                 .vector_dialog
                 .as_ref()
@@ -1255,6 +1310,10 @@ impl EditorApp {
                     .redaction_dialog
                     .as_ref()
                     .is_some_and(redaction::Dialog::has_changes)
+                || self
+                    .areas_dialog
+                    .as_ref()
+                    .is_some_and(areas::Dialog::has_changes)
                 || self
                     .vector_dialog
                     .as_ref()
@@ -1412,6 +1471,19 @@ impl EditorApp {
             Action::Mark(kind) => self.mark(kind),
             Action::Forms => self.open_forms(),
             Action::NumberPages => self.open_numbering(),
+            Action::Watermark => self.open_watermark(),
+            Action::Flatten(forms) => {
+                if let Some(tab) = self.selected().filter(|tab| tab.editable()) {
+                    let edit = Edit::Flatten {
+                        revision: tab.status.revision,
+                        what: pdf_core::Flatten {
+                            forms,
+                            marks: !forms,
+                        },
+                    };
+                    self.send(Command::Edit { id: tab.id, edit }, "Flattening…");
+                }
+            }
             Action::TextOverlay => self.open_text_overlay(),
             Action::VectorOverlay => self.open_vector(),
             Action::ImageOverlay => self.open_image_overlay(),
@@ -1446,6 +1518,14 @@ impl EditorApp {
                 self.show_sidebar = true;
                 self.sidebar_mode = SidebarMode::Search;
                 self.search_focus = true;
+            }
+            Action::Bookmarks | Action::Comments => {
+                self.show_sidebar = true;
+                self.sidebar_mode = if matches!(action, Action::Bookmarks) {
+                    SidebarMode::Bookmarks
+                } else {
+                    SidebarMode::Comments
+                };
             }
             Action::PageText => {
                 self.show_sidebar = true;
@@ -1482,6 +1562,7 @@ impl EditorApp {
             Action::Export => self.open_export(),
             Action::Protect => self.open_protection(),
             Action::Unprotect => self.remove_password(),
+            Action::Redact => self.open_areas(),
             Action::RedactText => self.open_redaction(),
             Action::RedactImages => self.open_image_redaction(),
             Action::Split => self.open_split(),
@@ -1545,6 +1626,7 @@ impl eframe::App for EditorApp {
         self.sanitization_dialog(&context);
         self.export_dialog_ui(&context);
         self.protection_dialog_ui(&context);
+        self.areas_dialog_ui(&context);
         self.redaction_dialog_ui(&context);
         self.split_dialog_ui(&context);
         self.notes_dialog_ui(&context);

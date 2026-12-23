@@ -27,11 +27,17 @@ mod strings;
 mod structure;
 mod text;
 mod viewing;
+mod words;
 
+pub use assemble::{
+    Bookmark, Guide, MAX_BOOKMARK_TITLE_BYTES, MAX_BOOKMARKS, PageFrame, PageLink, PagePicture,
+    PagePixels, PicturedReport, Remark,
+};
 pub use content_edit::*;
 pub use error::{Error, Result};
 pub use export_text::TextFormat;
 pub use forms::*;
+pub use forms::{Flatten, FlattenReport};
 pub use input::{read_input_bytes, read_pdf_bytes};
 pub use inspect::*;
 use lopdf::{Document, LoadOptions, Object, ObjectId};
@@ -46,6 +52,7 @@ use serde::{Deserialize, Serialize};
 pub use split::*;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
+pub use words::{MAX_PAGE_WORDS, MAX_WORD_BYTES, PageWord, WordLayer};
 
 pub const MAX_INPUT_BYTES: usize = 128 * 1024 * 1024;
 pub const MAX_STREAM_BYTES: usize = 32 * 1024 * 1024;

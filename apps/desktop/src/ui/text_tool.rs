@@ -263,6 +263,8 @@ impl EditorApp {
                 | Action::Palette
                 | Action::Search
                 | Action::PageText
+                | Action::Bookmarks
+                | Action::Comments
         ) {
             return true;
         }

@@ -139,6 +139,22 @@ impl Robot {
         }
     }
 
+    /// The document of the open tab as it is written to a file.
+    pub fn saved(&mut self) -> Vec<u8> {
+        let place = tempfile::tempdir().unwrap();
+        let path = place.path().join("saved.pdf");
+        let id = self.app.selected().unwrap().id;
+        assert!(self.app.send(
+            crate::worker::Command::Save {
+                id,
+                path: path.clone()
+            },
+            "Saving"
+        ));
+        self.wait("saving", |app| !app.busy);
+        std::fs::read(path).unwrap()
+    }
+
     pub fn write(&mut self, text: &str) {
         self.step(vec![Event::Text(text.into())]);
     }

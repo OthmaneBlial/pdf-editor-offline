@@ -40,6 +40,8 @@ pub enum ReadOperation {
         page: usize,
     },
     Metadata,
+    /// Bookmarks, links and comments of the whole document.
+    Guide,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -84,7 +86,17 @@ pub enum Operation {
         page: usize,
     },
     Metadata,
+    Guide,
     Sanitize,
+    /// Boxes around everything a search finds on these pages.
+    FindAreas {
+        first: u32,
+        last: u32,
+        search: pdf_convert::AreaSearch,
+    },
+    RedactAreas {
+        request: pdf_convert::AreaRedaction,
+    },
     RedactText {
         request: pdf_core::TextRedactionRequest,
     },
@@ -192,6 +204,19 @@ pub enum Mutation {
     },
     PageNumbers {
         numbering: pdf_core::PageNumbering,
+        page: u32,
+        font_bytes_len: u32,
+    },
+    /// The complete new list.
+    Bookmarks {
+        bookmarks: Vec<pdf_core::Bookmark>,
+    },
+    /// Fields or marks become page content.
+    Flatten {
+        what: pdf_core::Flatten,
+    },
+    Watermark {
+        watermark: pdf_core::Watermark,
         page: u32,
         font_bytes_len: u32,
     },
@@ -349,6 +374,13 @@ pub enum DocumentResult {
         info: DocumentInfo,
         report: pdf_core::TextRedactionReport,
     },
+    Areas {
+        areas: Vec<pdf_convert::Area>,
+    },
+    AreasRedacted {
+        info: DocumentInfo,
+        report: pdf_convert::AreaRedactionReport,
+    },
     RedactionVerified {},
     ImagesRedacted {
         info: DocumentInfo,
@@ -380,6 +412,9 @@ pub enum DocumentResult {
     },
     Metadata {
         metadata: DocumentMetadata,
+    },
+    Guide {
+        guide: pdf_core::Guide,
     },
     Document {
         info: DocumentInfo,
@@ -723,6 +758,39 @@ fn execute(request: Request) -> Result<Reply, String> {
             .map_err(|error| error.to_string())?;
         return document_reply(copy, Some(0));
     }
+    if let Operation::FindAreas {
+        first,
+        last,
+        search,
+    } = operation
+    {
+        if first == 0 || first > last || last as usize > pdf_core::MAX_PAGES {
+            return Err("The search needs a range of pages".into());
+        }
+        let mut areas = Vec::new();
+        for page in first..=last {
+            areas.extend(
+                pdf_convert::find_areas(&request.payload, page, &search)
+                    .map_err(|error| format!("Page {page}: {error}"))?,
+            );
+            if areas.len() > pdf_convert::MAX_AREAS {
+                return Err("More than 5,000 matches. Use longer words.".into());
+            }
+        }
+        return reply(DocumentResult::Areas { areas }, PayloadKind::None, vec![]);
+    }
+    if let Operation::RedactAreas { request: wanted } = operation {
+        let (copy, report) = PdfDocument::from_bytes(&request.payload, None)
+            .and_then(|document| pdf_convert::redact_areas(&document, &wanted))
+            .map_err(|error| error.to_string())?;
+        let info = copy.info().map_err(|error| error.to_string())?;
+        let bytes = copy.verified_bytes().map_err(|error| error.to_string())?;
+        return reply(
+            DocumentResult::AreasRedacted { info, report },
+            PayloadKind::Pdf,
+            bytes,
+        );
+    }
     if let Operation::Export { request: wanted } = operation {
         return export(&request.payload, &wanted);
     }
@@ -765,9 +833,14 @@ fn execute(request: Request) -> Result<Reply, String> {
     if let Operation::Edit {
         mutation:
             Mutation::PageNumbers {
-                numbering,
                 page,
                 font_bytes_len,
+                ..
+            }
+            | Mutation::Watermark {
+                page,
+                font_bytes_len,
+                ..
             },
     } = &operation
     {
@@ -786,9 +859,16 @@ fn execute(request: Request) -> Result<Reply, String> {
         document
             .validate_selection(&[*page])
             .map_err(|e| e.to_string())?;
-        document
-            .add_page_numbers(numbering, font)
-            .map_err(|e| e.to_string())?;
+        match &operation {
+            Operation::Edit {
+                mutation: Mutation::PageNumbers { numbering, .. },
+            } => document.add_page_numbers(numbering, font),
+            Operation::Edit {
+                mutation: Mutation::Watermark { watermark, .. },
+            } => document.add_watermark(watermark, font),
+            _ => return Err("This edit needs a font".into()),
+        }
+        .map_err(|e| e.to_string())?;
         return document_reply(document, Some(*page as usize - 1));
     }
     if let Operation::Edit {
@@ -1053,6 +1133,7 @@ fn execute(request: Request) -> Result<Reply, String> {
         Operation::Metadata => {
             read_reply(&document, ReadOperation::Metadata, Some(&request.payload))
         }
+        Operation::Guide => read_reply(&document, ReadOperation::Guide, Some(&request.payload)),
         Operation::Edit { mutation } => {
             let selected_page = apply(&mut document, mutation)?;
             document_reply(document, selected_page)
@@ -1128,7 +1209,11 @@ fn execute(request: Request) -> Result<Reply, String> {
                 .map_err(|error| error.to_string())?;
             document_reply(extracted, Some(0))
         }
-        Operation::Protect { .. } | Operation::Unprotect { .. } | Operation::Export { .. } => {
+        Operation::FindAreas { .. }
+        | Operation::RedactAreas { .. }
+        | Operation::Protect { .. }
+        | Operation::Unprotect { .. }
+        | Operation::Export { .. } => {
             unreachable!("copies and exports handled before PDF parsing")
         }
         Operation::Images { .. } => unreachable!("images handled before PDF parsing"),
@@ -1385,6 +1470,13 @@ fn read_reply(
                 vec![],
             )
         }
+        ReadOperation::Guide => reply(
+            DocumentResult::Guide {
+                guide: document.guide().map_err(|error| error.to_string())?,
+            },
+            PayloadKind::None,
+            vec![],
+        ),
         ReadOperation::Metadata => reply(
             DocumentResult::Metadata {
                 metadata: document.metadata().map_err(|error| error.to_string())?,
@@ -1527,6 +1619,7 @@ fn apply(document: &mut PdfDocument, mutation: Mutation) -> Result<Option<usize>
         | Mutation::TextOverlay { .. }
         | Mutation::ContentTextEmbeddedFont { .. }
         | Mutation::PageNumbers { .. }
+        | Mutation::Watermark { .. }
         | Mutation::ImageOverlay { .. }
         | Mutation::InsertPages { .. }
         | Mutation::ReplaceImage { .. } => {
@@ -1573,6 +1666,16 @@ fn apply(document: &mut PdfDocument, mutation: Mutation) -> Result<Option<usize>
             document
                 .rotate(&[page], degrees)
                 .map_err(|error| error.to_string())?;
+            None
+        }
+        Mutation::Bookmarks { bookmarks } => {
+            document
+                .set_bookmarks(&bookmarks)
+                .map_err(|error| error.to_string())?;
+            None
+        }
+        Mutation::Flatten { what } => {
+            document.flatten(what).map_err(|error| error.to_string())?;
             None
         }
         Mutation::RotatePages { pages, degrees } => {

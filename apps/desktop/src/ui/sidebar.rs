@@ -8,6 +8,8 @@ impl EditorApp {
         let count = self.selected().map_or(0, |tab| tab.status.info.page_count);
         let (title, detail) = match self.sidebar_mode {
             SidebarMode::Pages => ("Pages", format!("{count}")),
+            SidebarMode::Bookmarks => ("Bookmarks", String::new()),
+            SidebarMode::Comments => ("Comments", String::new()),
             SidebarMode::Search => ("Search", String::new()),
             SidebarMode::Text => (
                 "Page text",
@@ -24,6 +26,8 @@ impl EditorApp {
         ui.add_space(6.0);
         match self.sidebar_mode {
             SidebarMode::Pages => self.page_list(ui),
+            SidebarMode::Bookmarks => self.bookmarks_panel(ui),
+            SidebarMode::Comments => self.comments_panel(ui),
             SidebarMode::Search => self.search_panel(ui),
             SidebarMode::Text => {
                 if let Some(tab) = self.selected() {

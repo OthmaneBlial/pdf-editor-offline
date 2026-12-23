@@ -239,6 +239,8 @@ impl EditorApp {
             | Action::LastPage
             | Action::Search
             | Action::PageText
+            | Action::Bookmarks
+            | Action::Comments
             | Action::Notes
             | Action::Forms
             | Action::TextOverlay

@@ -237,8 +237,8 @@ enum Command {
     /// Add upright page numbers as new text overlays, atomically in document order.
     NumberPages {
         input: PathBuf,
-        #[arg(long, help = "Unique page range, e.g. 1-5,8")]
-        pages: String,
+        #[arg(long, help = "Unique page range, e.g. 1-5,8; all pages when omitted")]
+        pages: Option<String>,
         #[arg(long, default_value_t = 1)]
         start: u64,
         #[arg(long, default_value = "footer", value_parser = ["header", "footer"])]
@@ -247,14 +247,78 @@ enum Command {
         margin: f64,
         #[arg(long, default_value_t = 24.0)]
         height: f64,
+        /// TrueType or OpenType font; a bundled one when omitted.
         #[arg(long)]
-        font_file: PathBuf,
+        font_file: Option<PathBuf>,
         #[arg(long, default_value_t = 12.0)]
         font_size: f64,
         #[arg(long, num_args = 3, default_values = ["0", "0", "0"], value_names = ["R", "G", "B"])]
         color: Vec<f64>,
         #[arg(long, default_value = "center", value_parser = ["left", "center", "right"])]
         align: String,
+        /// What to write; {page} is the number and {pages} the last one.
+        #[arg(long, default_value = "{page}")]
+        text: String,
+        #[arg(short, long)]
+        output: PathBuf,
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// List bookmarks, links and comments of the whole document.
+    ListBookmarks { input: PathBuf },
+    /// Replace all bookmarks with those of a JSON file, as list-bookmarks writes them.
+    SetBookmarks {
+        input: PathBuf,
+        /// A list of {"title", "level", "page"}. Keep "source" to keep the exact target.
+        #[arg(long)]
+        from: PathBuf,
+        #[arg(short, long)]
+        output: PathBuf,
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Remove areas of pages for good. Their pages become pictures with black boxes.
+    RedactAreas(export::RedactArgs),
+    /// Turn form answers and marks into ordinary page content. Notes and links stay.
+    Flatten {
+        input: PathBuf,
+        /// Only the form fields.
+        #[arg(long, conflicts_with = "marks_only")]
+        forms_only: bool,
+        /// Only highlights, drawings, stamps and other marks.
+        #[arg(long)]
+        marks_only: bool,
+        #[arg(short, long)]
+        output: PathBuf,
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Write the same large, translucent words across pages.
+    Watermark {
+        input: PathBuf,
+        /// Up to 10 lines.
+        #[arg(long)]
+        text: String,
+        /// Pages to mark; all of them when omitted.
+        #[arg(long)]
+        pages: Option<String>,
+        /// Counterclockwise degrees.
+        #[arg(long, default_value_t = 45.0, allow_negative_numbers = true)]
+        angle: f64,
+        /// From 0.01 to 1.
+        #[arg(long, default_value_t = 0.2)]
+        opacity: f64,
+        /// Letter size in points. The text fills most of the page without one.
+        #[arg(long)]
+        font_size: Option<f64>,
+        #[arg(long, num_args = 3, default_values = ["0.5", "0.5", "0.5"], value_names = ["R", "G", "B"])]
+        color: Vec<f64>,
+        /// Under the page content instead of over it.
+        #[arg(long)]
+        behind: bool,
+        /// TrueType or OpenType font; a bundled one when omitted.
+        #[arg(long)]
+        font_file: Option<PathBuf>,
         #[arg(short, long)]
         output: PathBuf,
         #[arg(long)]
@@ -963,14 +1027,18 @@ fn run(cli: &Cli, password: Option<&str>) -> pdf_core::Result<Value> {
             font_size,
             color,
             align,
+            text,
             output,
             dry_run,
         } => {
-            let font = pdf_core::read_input_bytes(font_file, 16 * 1024 * 1024)?;
+            let font = chosen_font(font_file.as_deref(), false)?;
             let bytes = pdf_core::read_input_bytes(input, pdf_core::MAX_INPUT_BYTES - font.len())?;
             let mut document = PdfDocument::from_bytes(&bytes, password)?;
-            let mut selected =
-                pdf_core::selection::parse_unique(pages, document.info()?.page_count)?;
+            let count = document.page_count();
+            let mut selected = match pages {
+                Some(pages) => pdf_core::selection::parse_unique(pages, count)?,
+                None => (1..=count as u32).collect(),
+            };
             selected.sort_unstable();
             let numbering = pdf_core::PageNumbering {
                 pages: selected,
@@ -992,6 +1060,7 @@ fn run(cli: &Cli, password: Option<&str>) -> pdf_core::Result<Value> {
                     "center" => pdf_core::TextAlignment::Center,
                     _ => pdf_core::TextAlignment::Right,
                 },
+                text: text.clone(),
             };
             document.add_page_numbers(&numbering, &font)?;
             if !dry_run {
@@ -999,6 +1068,89 @@ fn run(cli: &Cli, password: Option<&str>) -> pdf_core::Result<Value> {
             }
             Ok(
                 json!({"operation":"number-pages","numbering":numbering,"output":json_path(output),"dry_run":dry_run,"info":document.info()?,"existing_text_edited":false,"secure_erasure":false,"font_fallback":false}),
+            )
+        }
+        Command::ListBookmarks { input } => {
+            let guide = open(input)?.guide()?;
+            Ok(
+                json!({"operation": "list-bookmarks", "bookmarks": guide.bookmarks, "links": guide.links, "comments": guide.remarks, "left_out": guide.left_out}),
+            )
+        }
+        Command::SetBookmarks {
+            input,
+            from,
+            output,
+            dry_run,
+        } => {
+            let mut document = open(input)?;
+            let list = pdf_core::read_input_bytes(from, 8 * 1024 * 1024)?;
+            let list: serde_json::Value = serde_json::from_slice(&list)
+                .map_err(|_| Error::Invalid("the bookmark file is not JSON"))?;
+            let list = list.get("bookmarks").cloned().unwrap_or(list);
+            let bookmarks: Vec<pdf_core::Bookmark> = serde_json::from_value(list)
+                .map_err(|_| Error::Invalid("bookmarks need a title, a level and a page"))?;
+            document.set_bookmarks(&bookmarks)?;
+            if !dry_run {
+                document.save_new(output)?;
+            }
+            Ok(
+                json!({"operation": "set-bookmarks", "bookmarks": bookmarks.len(), "output": json_path(output), "dry_run": dry_run}),
+            )
+        }
+        Command::RedactAreas(args) => export::redact(args),
+        Command::Flatten {
+            input,
+            forms_only,
+            marks_only,
+            output,
+            dry_run,
+        } => {
+            let mut document = open(input)?;
+            let report = document.flatten(pdf_core::Flatten {
+                forms: !marks_only,
+                marks: !forms_only,
+            })?;
+            if !dry_run {
+                document.save_new(output)?;
+            }
+            Ok(
+                json!({"operation": "flatten", "fields": report.fields, "marks": report.marks, "output": json_path(output), "dry_run": dry_run}),
+            )
+        }
+        Command::Watermark {
+            input,
+            text,
+            pages,
+            angle,
+            opacity,
+            font_size,
+            color,
+            behind,
+            font_file,
+            output,
+            dry_run,
+        } => {
+            let font = chosen_font(font_file.as_deref(), true)?;
+            let mut document = open(input)?;
+            let watermark = pdf_core::Watermark {
+                pages: selection::parse(pages.as_deref(), document.page_count())?,
+                // A shell passes a typed \\n as two characters.
+                text: text.replace("\\n", "\n"),
+                angle: *angle,
+                opacity: *opacity,
+                size: *font_size,
+                color: color
+                    .as_slice()
+                    .try_into()
+                    .map_err(|_| Error::Invalid("the color needs three components"))?,
+                behind: *behind,
+            };
+            document.add_watermark(&watermark, &font)?;
+            if !dry_run {
+                document.save_new(output)?;
+            }
+            Ok(
+                json!({"operation": "watermark", "pages": watermark.pages, "output": json_path(output), "dry_run": dry_run}),
             )
         }
         Command::AddTextOverlay {
@@ -1500,7 +1652,7 @@ fn run(cli: &Cli, password: Option<&str>) -> pdf_core::Result<Value> {
         }
         Command::Capabilities => Ok(
             json!({ "runtime": "rust-native", "version": env!("CARGO_PKG_VERSION"), "migration_preview": true,
-            "commands": ["list-text", "edit-text", "replace-text", "redact-images", "set-content-text-font", "redact-text", "verify-redaction", "number-pages", "list-image-instances", "replace-image", "add-image-overlay", "add-vector-overlay", "set-content-text-properties", "split", "add-text-overlay", "inspect-content-text", "replace-content-text", "info", "sanitize", "list-forms", "list-choices", "fill-button", "fill-text", "fill-choice", "metadata", "set-metadata", "remove-metadata", "inspect-security", "list-notes", "add-note", "edit-note", "remove-note", "extract-text", "render-page", "images-to-pdf", "rotate", "compress", "merge", "reverse", "reorder", "crop", "insert-blank", "insert-pages", "protect", "unprotect", "export-pages", "extract-images", "export-text", "extract-pages", "duplicate-pages", "delete-pages", "search", "compare", "capabilities", "completions"],
+            "commands": ["list-text", "edit-text", "replace-text", "redact-images", "set-content-text-font", "redact-text", "verify-redaction", "number-pages", "watermark", "flatten", "list-bookmarks", "set-bookmarks", "list-image-instances", "replace-image", "add-image-overlay", "add-vector-overlay", "set-content-text-properties", "split", "add-text-overlay", "inspect-content-text", "replace-content-text", "info", "sanitize", "list-forms", "list-choices", "fill-button", "fill-text", "fill-choice", "metadata", "set-metadata", "remove-metadata", "inspect-security", "list-notes", "add-note", "edit-note", "remove-note", "extract-text", "render-page", "images-to-pdf", "rotate", "compress", "merge", "reverse", "reorder", "crop", "insert-blank", "insert-pages", "protect", "unprotect", "export-pages", "extract-images", "export-text", "extract-pages", "duplicate-pages", "delete-pages", "search", "compare", "capabilities", "completions"],
             "image_redaction":"whole_selected_source_bound_rgb_gray8_plain_flate_smask_assets_full_rewrite_gc_all_shared_uses_required_not_partial_pixel_or_general_privacy_verification",
             "text_redaction":"exact_ascii_standard_font_profile_full_rewrite_strict_actual_byte_verification_not_arbitrary_pdf_redaction",
             "vector_overlays":"new_rectangle_ellipse_line_bounded_polyline_and_multi_stroke_visual_signatures_with_stroke_fill_paint_alpha_not_redaction_or_cryptographic_signing",
@@ -1700,6 +1852,20 @@ fn document_error_message(error: &Error) -> String {
         message.push_str(&format!("Failed output: {failed_output:?}\nKeep all files and choose a fresh output directory for retry. Source unchanged.\n"));
     }
     message
+}
+
+/// A font file, or the bundled sans font.
+fn chosen_font(file: Option<&std::path::Path>, bold: bool) -> Result<Vec<u8>, Error> {
+    match file {
+        Some(file) => pdf_core::read_input_bytes(file, 16 * 1024 * 1024),
+        None => Ok(pdf_fonts::Face {
+            family: pdf_fonts::Family::Sans,
+            bold,
+            italic: false,
+        }
+        .bytes()
+        .to_vec()),
+    }
 }
 
 fn json_path(path: &std::path::Path) -> Value {

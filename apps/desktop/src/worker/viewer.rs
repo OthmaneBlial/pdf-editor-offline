@@ -31,6 +31,7 @@ pub enum Job {
     Text(TextKey),
     Layout(TextKey),
     Blocks(TextKey),
+    Guide(TextKey),
     Search {
         key: SearchKey,
         page: usize,
@@ -44,7 +45,7 @@ impl Job {
         match self {
             Self::Render(key) => key.tab,
             Self::Thumbnail(key) => key.tab,
-            Self::Text(key) | Self::Layout(key) | Self::Blocks(key) => key.tab,
+            Self::Text(key) | Self::Layout(key) | Self::Blocks(key) | Self::Guide(key) => key.tab,
             Self::Search { key, .. } => key.tab,
         }
     }
@@ -55,6 +56,7 @@ impl Job {
             Self::Text(key) => TaskKey::Text(*key),
             Self::Layout(key) => TaskKey::Layout(*key),
             Self::Blocks(key) => TaskKey::Blocks(*key),
+            Self::Guide(key) => TaskKey::Guide(*key),
             Self::Search { key, .. } => TaskKey::Search(*key),
         }
     }
@@ -271,6 +273,32 @@ pub(super) fn view(source: &Source, job: &Job) -> Result<Event, String> {
             }
             layout.validate()?;
             Ok(Event::Layout { key: *key, layout })
+        }
+        Job::Guide(key) => {
+            stale(key.revision)?;
+            let (result, reply) = read(source, ReadOperation::Guide)?;
+            let DocumentResult::Guide { guide } = result else {
+                return Err("Unexpected bookmarks response".into());
+            };
+            if reply.kind != PayloadKind::None || !reply.payload.is_empty() {
+                return Err("Invalid bookmarks payload".into());
+            }
+            let count = source.info.page_count as u32;
+            let inside = |page: u32| page > 0 && page <= count;
+            let sound = guide
+                .bookmarks
+                .iter()
+                .all(|item| item.page.is_none_or(inside) && item.level < 128)
+                && guide.remarks.iter().all(|remark| inside(remark.page))
+                && guide.links.iter().all(|link| {
+                    inside(link.page)
+                        && link.target.is_none_or(inside)
+                        && link.rectangle.iter().all(|value| value.is_finite())
+                });
+            if !sound {
+                return Err("Invalid bookmarks".into());
+            }
+            Ok(Event::Guide { key: *key, guide })
         }
         Job::Blocks(key) => {
             stale(key.revision)?;
