@@ -534,9 +534,9 @@ mod numbering_tests;
 #[cfg(test)]
 mod overlay_tests;
 #[cfg(test)]
-pub(crate) mod page_text_tests;
+mod page_text_tests;
 #[cfg(test)]
-mod password_tests;
+pub(crate) mod password_tests;
 pub mod picture;
 mod recovery;
 #[cfg(test)]
@@ -960,7 +960,7 @@ fn process_with_journal(
     if let Command::Load { id, path } = command {
         opening_available(documents, id)?;
         let document = match WorkingDocument::probe(&path)? {
-            document::OpenResult::Open(document) => document,
+            document::OpenResult::Open(document) => *document,
             document::OpenResult::PasswordRequired(fingerprint) => {
                 return Ok(Event::PasswordRequired {
                     id,
@@ -985,7 +985,7 @@ fn process_with_journal(
     {
         opening_available(documents, id)?;
         let document = match WorkingDocument::unlock(&path, fingerprint, password)? {
-            document::OpenResult::Open(document) => document,
+            document::OpenResult::Open(document) => *document,
             document::OpenResult::PasswordRequired(fingerprint) => {
                 return Ok(Event::PasswordRequired {
                     id,
@@ -1500,8 +1500,8 @@ mod tests {
         assert_eq!(id, 2);
         assert!(status.dirty && !status.can_undo);
         assert_eq!(status.info.page_count, 2);
-        assert_eq!(status.info.pages[0].media_box, [0.0, 0.0, 3.0, 2.0]);
-        assert_eq!(status.info.pages[1].media_box, [0.0, 0.0, 2.0, 3.0]);
+        assert_eq!(status.info.pages[0].media_box, [0.0, 0.0, 3.0, 3.0]);
+        assert_eq!(status.info.pages[1].media_box, [0.0, 0.0, 3.0, 3.0]);
         assert_eq!(
             std::fs::read_dir(directory.path())
                 .expect("directory")
@@ -1620,7 +1620,7 @@ mod tests {
         )
         .err()
         .expect("format refusal");
-        assert!(error.contains("PNG/JPEG"));
+        assert!(error.contains("PNG and JPEG"));
         assert_eq!(documents[&1].current.bytes, original);
         for id in 2..=MAX_TABS as u64 {
             process(

@@ -557,6 +557,6 @@ mod tests {
                 let _ = commands(&seed[start..]);
             }
         }
-        assert!(commands(&vec![b'['; 100]).is_err());
+        assert!(commands(&[b'['; 100]).is_err());
     }
 }

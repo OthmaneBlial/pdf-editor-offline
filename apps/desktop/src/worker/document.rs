@@ -56,7 +56,7 @@ pub(super) struct WorkingDocument {
 }
 
 pub(super) enum OpenResult {
-    Open(WorkingDocument),
+    Open(Box<WorkingDocument>),
     PasswordRequired([u8; 32]),
 }
 
@@ -510,7 +510,7 @@ impl WorkingDocument {
     #[cfg(test)]
     pub fn load(path: &Path) -> Result<Self, String> {
         match Self::probe(path)? {
-            OpenResult::Open(document) => Ok(document),
+            OpenResult::Open(document) => Ok(*document),
             OpenResult::PasswordRequired(_) => {
                 Err("PDF requires an explicit read-only password opening".into())
             }
@@ -535,7 +535,7 @@ impl WorkingDocument {
         if info.encrypted {
             return Err("Encrypted opening must require explicit session-only consent".into());
         }
-        Ok(OpenResult::Open(Self {
+        Ok(OpenResult::Open(Box::new(Self {
             current: Snapshot {
                 bytes: SharedBytes::from(bytes),
                 info,
@@ -548,7 +548,7 @@ impl WorkingDocument {
             path: Some(std::path::absolute(path).map_err(|error| error.to_string())?),
             password: None,
             replaced: None,
-        }))
+        })))
     }
 
     pub fn unlock(
@@ -577,7 +577,7 @@ impl WorkingDocument {
         if !info.encrypted {
             return Err("Password opening must preserve encrypted read-only status".into());
         }
-        Ok(OpenResult::Open(Self {
+        Ok(OpenResult::Open(Box::new(Self {
             current: Snapshot {
                 bytes: SharedBytes::from(bytes),
                 info,
@@ -590,7 +590,7 @@ impl WorkingDocument {
             path: Some(std::path::absolute(path).map_err(|error| error.to_string())?),
             password: Some(password),
             replaced: None,
-        }))
+        })))
     }
 
     pub fn session_only(&self) -> bool {

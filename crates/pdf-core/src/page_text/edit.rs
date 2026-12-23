@@ -63,6 +63,9 @@ pub(super) struct Item {
 pub(super) type Typeset = (f64, f64, Option<Item>);
 
 /// Rewritten commands of a page.
+/// Bytes that take the place of a range of a content stream.
+type Splice = (Range<usize>, Vec<u8>);
+
 #[derive(Default)]
 struct Plan {
     /// New text beside a glyph.
@@ -596,7 +599,7 @@ impl Editor<'_> {
         for (index, glyph) in content.glyphs.iter().enumerate() {
             by_show[glyph.show].push(index);
         }
-        let mut splices: BTreeMap<usize, Vec<(Range<usize>, Vec<u8>)>> = BTreeMap::new();
+        let mut splices: BTreeMap<usize, Vec<Splice>> = BTreeMap::new();
         let mut additions: BTreeMap<usize, Additions> = BTreeMap::new();
         let mut expected = Vec::new();
         let mut marks = BTreeSet::new();
@@ -862,7 +865,7 @@ impl Editor<'_> {
         &mut self,
         document: &mut Document,
         page: ObjectId,
-        mut splices: BTreeMap<usize, Vec<(Range<usize>, Vec<u8>)>>,
+        mut splices: BTreeMap<usize, Vec<Splice>>,
         mut additions: BTreeMap<usize, Additions>,
     ) -> Result<()> {
         let mut built_in = BTreeMap::new();

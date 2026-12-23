@@ -361,6 +361,9 @@ impl EditorApp {
             Action::Save
                 | Action::Undo
                 | Action::Redo
+                | Action::Rotate(_)
+                | Action::Move(_)
+                | Action::Reverse
                 | Action::ContentText
                 | Action::NextTab
                 | Action::Close

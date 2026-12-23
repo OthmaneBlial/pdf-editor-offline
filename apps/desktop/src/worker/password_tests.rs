@@ -206,7 +206,7 @@ fn encrypted_opening_rejects_stale_source_ids_and_capacity_without_replacing_tab
     else {
         panic!("unlocked");
     };
-    docs.insert(1, document);
+    docs.insert(1, *document);
     assert!(
         process(
             &mut docs,
@@ -226,7 +226,7 @@ fn encrypted_opening_rejects_stale_source_ids_and_capacity_without_replacing_tab
         else {
             panic!("unlocked");
         };
-        docs.insert(id, document);
+        docs.insert(id, *document);
     }
     assert!(
         process(

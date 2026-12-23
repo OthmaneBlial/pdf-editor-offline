@@ -220,8 +220,9 @@ impl Search {
         while at < letters.len() {
             let end = self.matches(&letters, at).filter(|end| {
                 !self.whole_words
-                    || !(word(at.checked_sub(1)) && word(Some(at)))
-                        && !(word(end.checked_sub(1)) && word(Some(*end)))
+                    || [at, *end]
+                        .iter()
+                        .all(|edge| !(word(edge.checked_sub(1)) && word(Some(*edge))))
             });
             if let Some(end) = end {
                 places.push(offset(at)..offset(end));
@@ -264,6 +265,7 @@ impl Search {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used)]
     use super::*;
 
     fn places(text: &str, find: &str, match_case: bool, whole_words: bool) -> Vec<String> {
@@ -273,7 +275,7 @@ mod tests {
             whole_words,
             ..Default::default()
         };
-        let search = Search::new(&request).expect("valid search");
+        let search = Search::new(&request).unwrap();
         let places = search.places(text);
         places.into_iter().map(|place| text[place].into()).collect()
     }

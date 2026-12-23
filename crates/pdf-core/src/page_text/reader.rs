@@ -100,6 +100,9 @@ pub(crate) struct Glyph {
     pub above: [f64; 2],
 }
 
+/// A content stream and its commands, shared by every use on the page.
+type Parsed = (Rc<Vec<u8>>, Rc<Vec<Command>>);
+
 #[derive(Default)]
 pub(crate) struct PageContent {
     pub layers: Vec<Layer>,
@@ -136,7 +139,7 @@ struct Reader<'a> {
     pending: Vec<Pending>,
     known_fonts: HashMap<(usize, Vec<u8>), Option<usize>>,
     font_objects: BTreeMap<ObjectId, usize>,
-    streams: HashMap<ObjectId, (Rc<Vec<u8>>, Rc<Vec<Command>>)>,
+    streams: HashMap<ObjectId, Parsed>,
     bytes: usize,
     switched_off: HashSet<ObjectId>,
 }

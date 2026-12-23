@@ -300,7 +300,7 @@ fn shape(lines: Vec<usize>, extents: &[Extent]) -> Block {
             .all(|line| near(line.start + line.end, first.start + first.end, 0.4));
         if left && right && all.len() > 2 {
             Alignment::Justify
-        } else if left && near(first.start, last.start, 0.3) || !center && left {
+        } else if left && (!center || near(first.start, last.start, 0.3)) {
             Alignment::Left
         } else if center {
             Alignment::Center

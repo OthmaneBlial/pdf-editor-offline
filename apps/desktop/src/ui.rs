@@ -406,9 +406,12 @@ impl EditorApp {
                     }
                     self.tabs.push(tab);
                     self.active = Some(id);
-                    self.message = if self.tabs.last().is_some_and(|tab|tab.status.dirty) {
-                        "Images converted locally. Save As creates a verified PDF. Page size uses one point per source pixel."
-                    } else { "PDF opened locally." }.into();
+                    self.message = if self.tabs.last().is_some_and(|tab| tab.status.dirty) {
+                        "The images are pages of a new PDF now. Save it to keep it."
+                    } else {
+                        "PDF opened locally."
+                    }
+                    .into();
                 }
                 Event::Updated {
                     id,
@@ -1564,7 +1567,8 @@ mod tests {
         assert_eq!(generated.status.info.page_count, 1);
         assert_eq!(
             app.page_preview(generated).expect("real preview").size(),
-            [2, 3]
+            [3, 3],
+            "pages are never smaller than PDF readers accept"
         );
         assert_eq!(app.active, Some(generated.id));
         assert_eq!(
@@ -1612,7 +1616,7 @@ mod tests {
         assert_eq!(app.tabs.len(), 1);
         assert_eq!(app.active, Some(9));
         assert!(app.tabs[0].status.dirty);
-        assert!(app.message.contains("PNG/JPEG"));
+        assert!(app.message.contains("PNG and JPEG"));
         for id in 10..25 {
             app.tabs.push(Tab::new(id, "other.pdf".into(), status()));
         }
