@@ -22,6 +22,11 @@ impl RasterPlan {
     }
 }
 
+/// Visible page size in points at zoom 1, after rotation; US Letter when unusable.
+pub fn view_size(page: &PageInfo) -> [f32; 2] {
+    plan(page, 1.0, 1.0).map_or([612.0, 792.0], |plan| plan.logical_size)
+}
+
 pub fn plan(page: &PageInfo, zoom: f32, device_ratio: f32) -> Result<RasterPlan, &'static str> {
     if !zoom.is_finite() || zoom <= 0.0 || !device_ratio.is_finite() || device_ratio <= 0.0 {
         return Err("Zoom and display scale must be finite and positive.");

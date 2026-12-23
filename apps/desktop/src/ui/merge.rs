@@ -14,7 +14,7 @@ pub(super) struct Dialog {
     pub error: Option<String>,
 }
 
-const RESTRICTIONS: &str = "Guarded merge supports simple catalogs with matching inert metadata. Forms, bookmarks, attachments, layers, tags, advanced links/actions, signed or encrypted inputs and metadata conflicts may be refused. The open PDF comes first; additional files follow the order below. Inputs together must fit 128 MiB. Originals remain unchanged. This is not sanitization or secure erasure.";
+const RESTRICTIONS: &str = "The result opens in a new tab and the files stay unchanged. Links, bookmarks, form fields and layers come along. Document properties are those of the first file. Attachments and accessibility tags of the other files are left out. Signed and encrypted files are refused. All files together must stay under 128 MiB.";
 impl EditorApp {
     pub(super) fn open_merge(&mut self) {
         if self.busy || !self.pending_saves.is_empty() || self.tabs.len() >= crate::worker::MAX_TABS
@@ -31,6 +31,17 @@ impl EditorApp {
             expected_id: None,
             error: None,
         });
+    }
+    pub(super) fn add_merge_files(&mut self, paths: Vec<PathBuf>) {
+        let Some(dialog) = self.merge_dialog.as_mut() else {
+            return;
+        };
+        if dialog.paths.len().saturating_add(paths.len()) >= pdf_core::MAX_PAGES {
+            dialog.error = Some("Choose at most 19,999 files to add.".into());
+        } else {
+            dialog.paths.extend(paths);
+            dialog.error = None;
+        }
     }
     fn merge_current(&self) -> bool {
         self.merge_dialog.as_ref().is_some_and(|dialog| {
@@ -67,7 +78,7 @@ impl EditorApp {
                 revision: dialog.revision,
                 paths: dialog.paths.clone(),
             },
-            "Merging into a separate verified document…",
+            "Merging the files…",
         ) {
             self.next_id += 1;
             if let Some(dialog) = self.merge_dialog.as_mut() {
@@ -103,9 +114,9 @@ impl EditorApp {
             self.active = Some(id);
             self.next_id = self.next_id.max(id + 1);
             self.merge_dialog = None;
-            self.message="Merged copy created in a separate unsaved tab. Save As creates a new file; originals are unchanged.".into();
+            self.message = "The merged document is in a new tab. Save it to keep it.".into();
         } else {
-            self.message = "Unexpected merge result ignored; existing documents retained.".into();
+            self.message = "The files could not be merged. Your documents are unchanged.".into();
             if let Some(dialog) = self
                 .merge_dialog
                 .as_mut()
@@ -127,60 +138,60 @@ impl EditorApp {
         let Some(dialog) = self.merge_dialog.as_mut() else {
             return;
         };
-        egui::Window::new("Merge PDFs into a new document")
-            .collapsible(false)
-            .resizable(false)
-            .default_width(500.0)
-            .max_width((context.content_rect().width() - 32.0).max(280.0))
-            .max_height((context.content_rect().height() - 60.0).max(200.0))
-            .vscroll(true)
-            .show(context, |ui| {
-                ui.label(RESTRICTIONS);
+        crate::style::tool_panel(context, "Merge PDFs").show(context, |ui| {
+            let danger = ui.visuals().error_fg_color;
+            let enabled = dialog.expected_id.is_none();
+            crate::style::body(ui, |ui| {
                 if !current {
-                    ui.colored_label(
-                        egui::Color32::YELLOW,
-                        "The source changed. Cancel and review the current document.",
-                    );
+                    ui.colored_label(danger, "The document changed. Cancel and start again.");
                 }
-                let enabled = dialog.expected_id.is_none();
-                if ui
-                    .add_enabled(enabled && current, egui::Button::new("Add PDF files…"))
-                    .clicked()
-                {
-                    pick = true;
-                }
+                ui.label("The open document comes first, then these files in order.");
                 let mut movement = None;
                 let mut remove = None;
+                let last = dialog.paths.len().saturating_sub(1);
                 for (index, path) in dialog.paths.iter().enumerate() {
-                    ui.horizontal(|ui| {
-                        ui.label(format!(
-                            "{}. {}",
-                            index + 1,
-                            path.file_name()
+                    ui.push_id(index, |ui| {
+                        ui.horizontal(|ui| {
+                            let name = path
+                                .file_name()
                                 .unwrap_or(path.as_os_str())
-                                .to_string_lossy()
-                        ));
-                        if ui
-                            .add_enabled(enabled && index > 0, egui::Button::new("↑"))
-                            .clicked()
-                        {
-                            movement = Some((index, index - 1));
-                        }
-                        if ui
-                            .add_enabled(
-                                enabled && index + 1 < dialog.paths.len(),
-                                egui::Button::new("↓"),
+                                .to_string_lossy();
+                            let width = (ui.available_width() - 108.0).max(60.0);
+                            ui.allocate_ui_with_layout(
+                                egui::vec2(width, 28.0),
+                                egui::Layout::left_to_right(egui::Align::Center),
+                                |ui| {
+                                    ui.set_min_width(width);
+                                    ui.add(
+                                        egui::Label::new(format!("{}. {name}", index + 2))
+                                            .truncate(),
+                                    );
+                                },
+                            );
+                            use crate::{icons, style::icon_button};
+                            if icon_button(
+                                ui,
+                                icons::CHEVRON_UP,
+                                "Move up",
+                                enabled && index > 0,
+                                false,
                             )
                             .clicked()
-                        {
-                            movement = Some((index, index + 1));
-                        }
-                        if ui
-                            .add_enabled(enabled, egui::Button::new("Remove"))
-                            .clicked()
-                        {
-                            remove = Some(index);
-                        }
+                            {
+                                movement = Some((index, index - 1));
+                            }
+                            let down = enabled && index < last;
+                            if icon_button(ui, icons::CHEVRON_DOWN, "Move down", down, false)
+                                .clicked()
+                            {
+                                movement = Some((index, index + 1));
+                            }
+                            if icon_button(ui, icons::X, "Remove from the list", enabled, false)
+                                .clicked()
+                            {
+                                remove = Some(index);
+                            }
+                        });
                     });
                 }
                 if let Some((a, b)) = movement {
@@ -189,43 +200,36 @@ impl EditorApp {
                 if let Some(index) = remove {
                     dialog.paths.remove(index);
                 }
+                pick = ui
+                    .add_enabled(enabled && current, egui::Button::new("Add PDF files…"))
+                    .clicked();
+                crate::style::limits(ui, RESTRICTIONS);
                 if let Some(error) = &dialog.error {
-                    ui.colored_label(egui::Color32::LIGHT_RED, error);
+                    ui.colored_label(danger, error);
                 }
-                ui.horizontal(|ui| {
-                    if ui
-                        .add_enabled(
-                            enabled
-                                && current
-                                && !self.busy
-                                && self.pending_saves.is_empty()
-                                && !dialog.paths.is_empty(),
-                            egui::Button::new("Create merged copy"),
-                        )
-                        .clicked()
-                    {
-                        apply = true;
-                    }
-                    if ui
-                        .add_enabled(enabled, egui::Button::new("Cancel"))
-                        .clicked()
-                    {
-                        close = true;
-                    }
-                });
             });
+            ui.horizontal(|ui| {
+                apply = ui
+                    .add_enabled(
+                        enabled
+                            && current
+                            && !self.busy
+                            && self.pending_saves.is_empty()
+                            && !dialog.paths.is_empty(),
+                        crate::style::primary("Merge files", ui.visuals().dark_mode),
+                    )
+                    .clicked();
+                close = ui
+                    .add_enabled(enabled, egui::Button::new("Cancel"))
+                    .clicked();
+            });
+        });
         if pick
             && let Some(paths) = rfd::FileDialog::new()
                 .add_filter("PDF", &["pdf"])
                 .pick_files()
-            && let Some(dialog) = self.merge_dialog.as_mut()
         {
-            if dialog.paths.len().saturating_add(paths.len()) >= pdf_core::MAX_PAGES {
-                dialog.error = Some("Select at most 19,999 additional PDF files".into());
-            } else {
-                dialog.paths.extend(paths);
-                dialog.error = None;
-            }
+            self.add_merge_files(paths);
         }
         if apply {
             self.apply_merge();
@@ -342,18 +346,19 @@ mod tests {
         app.open_merge();
         app.merge_dialog.as_mut().unwrap().paths = vec!["first.pdf".into(), "second.pdf".into()];
         let context = egui::Context::default();
-        click(&mut app, &context, "↓");
+        crate::fonts::configure(&context);
+        click(&mut app, &context, &crate::icons::CHEVRON_DOWN.to_string());
         assert_eq!(
             app.merge_dialog.as_ref().unwrap().paths,
             vec![PathBuf::from("second.pdf"), PathBuf::from("first.pdf")]
         );
-        click(&mut app, &context, "Remove");
+        click(&mut app, &context, &crate::icons::X.to_string());
         assert_eq!(
             app.merge_dialog.as_ref().unwrap().paths,
             vec![PathBuf::from("first.pdf")]
         );
         app.tabs[0].status.revision += 1;
-        click(&mut app, &context, "Create merged copy");
+        click(&mut app, &context, "Merge files");
         assert!(!app.busy);
         assert_eq!(app.next_id, 2);
         assert!(app.merge_dialog.as_ref().unwrap().expected_id.is_none());

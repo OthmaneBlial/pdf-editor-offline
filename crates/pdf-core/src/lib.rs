@@ -1,44 +1,67 @@
 //! Offline PDF processing. Page numbers in this public API are one-based.
 //! Saving creates a verified new copy and never replaces an existing file.
 
+mod assemble;
 mod content_edit;
 pub(crate) mod content_spans;
 mod error;
+mod export_text;
 mod forms;
 mod input;
 mod inspect;
+mod markup;
 mod merge;
 mod metadata;
 mod note_updates;
 mod notes;
+mod page_text;
 mod pages;
+mod protect;
 mod redaction;
+mod repair;
 mod sanitize;
 mod save;
 pub mod selection;
 mod split;
+mod stored_pictures;
 mod strings;
 mod structure;
 mod text;
 mod viewing;
+mod words;
 
+pub use assemble::{
+    Bookmark, Guide, MAX_BOOKMARK_TITLE_BYTES, MAX_BOOKMARKS, PageFrame, PageLink, PagePicture,
+    PagePixels, PicturedReport, Remark,
+};
 pub use content_edit::*;
 pub use error::{Error, Result};
+pub use export_text::TextFormat;
 pub use forms::*;
+pub use forms::{Flatten, FlattenReport};
 pub use input::{read_input_bytes, read_pdf_bytes};
 pub use inspect::*;
 use lopdf::{Document, LoadOptions, Object, ObjectId};
+pub use markup::*;
 pub use metadata::*;
 pub use notes::*;
+pub use page_text::*;
+pub use protect::{MAX_PROTECTION_PASSWORD_BYTES, Protection};
 pub use redaction::*;
 pub use sanitize::*;
 use serde::{Deserialize, Serialize};
 pub use split::*;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
+pub use stored_pictures::StoredPicture;
+pub use words::{MAX_PAGE_WORDS, MAX_WORD_BYTES, PageWord, WordLayer};
 
 pub const MAX_INPUT_BYTES: usize = 128 * 1024 * 1024;
 pub const MAX_STREAM_BYTES: usize = 32 * 1024 * 1024;
+/// Longest side of an image added to a document.
+pub const MAX_IMAGE_DIMENSION: u32 = 16_384;
+/// Pixels of an image added to a document.
+pub const MAX_IMAGE_PIXELS: usize = 64 * 1024 * 1024;
 pub const MAX_PAGES: usize = 20_000;
 pub const MAX_OBJECTS: usize = 1_000_000;
 
@@ -65,6 +88,9 @@ pub struct DocumentInfo {
     pub encrypted: bool,
     pub signature_fields: usize,
     pub pages: Vec<PageInfo>,
+    /// The file was damaged and its objects had to be found one by one.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub repaired: bool,
 }
 
 #[derive(Clone)]
@@ -72,6 +98,7 @@ pub struct PdfDocument {
     document: Document,
     pages: Vec<ObjectId>,
     encrypted_input: bool,
+    repaired: bool,
 }
 
 impl PdfDocument {
@@ -87,18 +114,64 @@ impl PdfDocument {
         if !bytes.starts_with(b"%PDF-") {
             return Err(Error::Invalid("missing PDF header"));
         }
-        let document = Document::load_mem_with_options(
-            bytes,
-            LoadOptions {
-                password: password.map(str::to_owned),
-                strict: true,
-                max_decompressed_size: Some(MAX_STREAM_BYTES),
-                ..Default::default()
-            },
-        )?;
+        let first = Self::load(bytes, password);
+        let damaged = match &first {
+            Err(Error::Pdf(error)) => !matches!(
+                error,
+                // A limit is a decision, not damage.
+                lopdf::Error::InvalidPassword
+                    | lopdf::Error::Decryption(_)
+                    | lopdf::Error::Decompress(_)
+                    | lopdf::Error::ReferenceLimit
+                    | lopdf::Error::RecursionLimit
+            ),
+            Err(Error::Invalid(_)) => true,
+            _ => false,
+        };
+        if !damaged {
+            return first;
+        }
+        // Keep the first reason when the second try does not help either.
+        Self::repair(bytes, password).or(first)
+    }
+
+    /// Read an intact file. Checks of saved bytes use this, so that they never accept
+    /// output that would need a repair.
+    fn load(bytes: &[u8], password: Option<&str>) -> Result<Self> {
+        let document = Self::parse(bytes, password, true)?;
         let encrypted_input =
             document.trailer.has(b"Encrypt") || document.encryption_state.is_some();
         Self::from_document(document, encrypted_input)
+    }
+
+    fn parse(bytes: &[u8], password: Option<&str>, strict: bool) -> Result<Document> {
+        Ok(Document::load_mem_with_options(
+            bytes,
+            LoadOptions {
+                password: password.map(str::to_owned),
+                strict,
+                max_decompressed_size: Some(MAX_STREAM_BYTES),
+                ..Default::default()
+            },
+        )?)
+    }
+
+    fn repair(bytes: &[u8], password: Option<&str>) -> Result<Self> {
+        let mut document = match Self::parse(bytes, password, true) {
+            Ok(document) => document,
+            Err(error) => match repair::with_new_table(bytes)? {
+                // Objects that cannot be read are left out, as other readers do.
+                Some(repaired) => Self::parse(&repaired, password, false)?,
+                None => return Err(error),
+            },
+        };
+        if document.trailer.has(b"Encrypt") || document.encryption_state.is_some() {
+            return Err(Error::Invalid("a protected file cannot be repaired"));
+        }
+        repair::drop_missing(&mut document);
+        let mut result = Self::from_document(document, false)?;
+        result.repaired = true;
+        Ok(result)
     }
 
     fn from_document(document: Document, encrypted_input: bool) -> Result<Self> {
@@ -108,6 +181,7 @@ impl PdfDocument {
             document,
             pages,
             encrypted_input,
+            repaired: false,
         };
         result.info()?;
         Ok(result)
@@ -124,12 +198,7 @@ impl PdfDocument {
             .enumerate()
             .map(|(index, id)| {
                 let media_box = structure::page_box(&self.document, *id, b"MediaBox")?;
-                let crop_box =
-                    if structure::inherited_raw(&self.document, *id, b"CropBox")?.is_some() {
-                        structure::page_box(&self.document, *id, b"CropBox")?
-                    } else {
-                        media_box
-                    };
+                let crop_box = structure::crop_box(&self.document, *id)?;
                 let rotation = structure::inherited(&self.document, *id, b"Rotate")?
                     .map(Object::as_i64)
                     .transpose()?
@@ -152,6 +221,7 @@ impl PdfDocument {
             encrypted: self.encrypted_input,
             signature_fields: structure::signature_fields(&self.document)?,
             pages,
+            repaired: self.repaired,
         })
     }
 
@@ -238,7 +308,7 @@ impl PdfDocument {
     pub fn verified_bytes(&self) -> Result<Vec<u8>> {
         self.ensure_editable()?;
         let bytes = save::serialize_bounded(&self.document, MAX_INPUT_BYTES)?;
-        let reopened = Self::from_bytes(&bytes, None)?;
+        let reopened = Self::load(&bytes, None)?;
         if reopened.info()?.pages != self.info()?.pages || reopened.pages != self.pages {
             return Err(Error::Verification(
                 "page structure changed during serialization",
@@ -256,38 +326,47 @@ impl PdfDocument {
         if output.symlink_metadata().is_ok() {
             return Err(Error::OutputExists(output.to_owned()));
         }
-        let parent = output
-            .parent()
-            .filter(|path| !path.as_os_str().is_empty())
-            .unwrap_or(Path::new("."));
         let bytes = self.verified_bytes()?;
-        let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
-        temporary.as_file_mut().write_all(&bytes)?;
-        temporary.as_file().sync_all()?;
-        temporary.as_file_mut().seek(SeekFrom::Start(0))?;
-        let mut buffer = [0u8; 64 * 1024];
-        for expected in bytes.chunks(buffer.len()) {
-            temporary
-                .as_file_mut()
-                .read_exact(&mut buffer[..expected.len()])?;
-            if &buffer[..expected.len()] != expected {
-                return Err(Error::Verification(
-                    "written output differs from verified bytes",
-                ));
-            }
-        }
-        if temporary.as_file_mut().read(&mut buffer[..1])? != 0 {
-            return Err(Error::Verification("written output exceeds verified bytes"));
-        }
-        temporary.persist_noclobber(output).map_err(|error| {
-            if error.error.kind() == std::io::ErrorKind::AlreadyExists {
-                Error::OutputExists(output.to_owned())
-            } else {
-                Error::Io(error.error)
-            }
-        })?;
-        Ok(())
+        write_new_bytes(output, &bytes)
     }
+}
+
+/// Write a new file: complete, read back and flushed before it gets its name. An
+/// existing file is never touched.
+pub fn write_new_bytes(output: &Path, bytes: &[u8]) -> Result<()> {
+    if output.symlink_metadata().is_ok() {
+        return Err(Error::OutputExists(output.to_owned()));
+    }
+    let parent = output
+        .parent()
+        .filter(|path| !path.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
+    temporary.as_file_mut().write_all(bytes)?;
+    temporary.as_file().sync_all()?;
+    temporary.as_file_mut().seek(SeekFrom::Start(0))?;
+    let mut buffer = [0u8; 64 * 1024];
+    for expected in bytes.chunks(buffer.len()) {
+        temporary
+            .as_file_mut()
+            .read_exact(&mut buffer[..expected.len()])?;
+        if &buffer[..expected.len()] != expected {
+            return Err(Error::Verification(
+                "written output differs from verified bytes",
+            ));
+        }
+    }
+    if temporary.as_file_mut().read(&mut buffer[..1])? != 0 {
+        return Err(Error::Verification("written output exceeds verified bytes"));
+    }
+    temporary.persist_noclobber(output).map_err(|error| {
+        if error.error.kind() == std::io::ErrorKind::AlreadyExists {
+            Error::OutputExists(output.to_owned())
+        } else {
+            Error::Io(error.error)
+        }
+    })?;
+    Ok(())
 }
 
 fn validate_object_budget(document: &Document) -> Result<()> {

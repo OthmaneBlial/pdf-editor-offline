@@ -150,12 +150,14 @@ fn uax_wrapping_keeps_combining_graphemes_cjk_and_nonbreaking_spans() {
         let doc = Document::load_mem(&pdf.verified_bytes().unwrap()).unwrap();
         assert!(lines(&doc).len() > 1, "{value}");
     }
-    for value in [
-        "Alpha\u{a0}Beta",
-        "Alpha\u{2060}Beta",
-        "Alpha\u{ad}Beta",
-        "Supercalifragilisticexpialidocious",
-    ] {
+    for value in ["Alpha\u{a0}Beta", "Alpha\u{2060}Beta", "Alpha\u{ad}Beta"] {
+        // Written smaller rather than broken inside the word.
+        let mut pdf = PdfDocument::from_bytes(&fixture(45.0, 180.0, 12.0, 0), None).unwrap();
+        fill(&mut pdf, value, PLEX).unwrap();
+        assert_value(&pdf, value);
+    }
+    {
+        let value = "Supercalifragilisticexpialidocious";
         let mut pdf = PdfDocument::from_bytes(&fixture(45.0, 180.0, 12.0, 0), None).unwrap();
         let before = pdf.to_bytes().unwrap();
         assert!(fill(&mut pdf, value, PLEX).is_err());

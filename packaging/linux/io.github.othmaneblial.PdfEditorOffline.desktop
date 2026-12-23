@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=PDF Editor Offline
+GenericName=PDF Editor
+GenericName[fr]=Éditeur PDF
+Comment=Read, edit, fill in, sign and protect PDF documents without going online
+Comment[fr]=Lire, modifier, remplir, signer et protéger des PDF sans connexion
+Exec=pdf-editor-offline-native %F
+Icon=io.github.othmaneblial.PdfEditorOffline
+Terminal=false
+Categories=Office;Viewer;
+Keywords=PDF;edit;annotate;merge;split;sign;redact;form;
+MimeType=application/pdf;
+StartupNotify=true
+StartupWMClass=io.github.othmaneblial.PdfEditorOffline

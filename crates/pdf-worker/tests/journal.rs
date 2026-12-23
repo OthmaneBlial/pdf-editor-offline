@@ -15,6 +15,7 @@ fn snapshot(revision: u64, bytes: &[u8]) -> Snapshot {
             object_count: 4,
             encrypted: false,
             signature_fields: 0,
+            repaired: false,
             pages: vec![PageInfo {
                 number: 1,
                 media_box: [0.0, 0.0, 200.0, 300.0],

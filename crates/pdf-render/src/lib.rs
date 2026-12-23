@@ -2,7 +2,17 @@
 
 #![forbid(unsafe_code)]
 
+mod glyphs;
+mod layout;
+mod pictures;
+mod selection;
 mod standard_metrics;
+pub use glyphs::{MAX_SHOWN_GLYPHS, ShownGlyph, shown_glyphs};
+pub use layout::{LayoutGlyph, MAX_LAYOUT_GLYPHS, PageLayout, page_layout, page_texts};
+pub use pictures::{
+    MAX_PICTURE_BYTES, MAX_PICTURES, Picture, Pictures, ShownSizes, page_pictures, shown_sizes,
+};
+pub use selection::MAX_MATCHES;
 pub use standard_metrics::standard_ascii_width;
 
 use hayro::hayro_syntax::{LoadPdfError, Pdf};
@@ -38,6 +48,7 @@ pub enum RenderError {
     InvalidViewZoom,
     PageOutOfRange { requested: usize, page_count: usize },
     OutputTooLarge,
+    TooManyLetters,
     RendererFailed,
 }
 
@@ -63,6 +74,7 @@ impl fmt::Display for RenderError {
             Self::OutputTooLarge => {
                 f.write_str("Render exceeds the output dimension or pixel limit")
             }
+            Self::TooManyLetters => f.write_str("The page has more letters than can be placed"),
             Self::RendererFailed => f.write_str("PDF renderer could not complete this page"),
         }
     }

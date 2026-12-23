@@ -1,6 +1,8 @@
 use crate::search::{PageText, SearchState};
-use eframe::egui::TextureHandle;
+use eframe::egui;
 use pdf_core::DocumentInfo;
+use pdf_render::PageLayout;
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -24,7 +26,7 @@ pub struct TextKey {
     pub page: usize,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct RenderKey {
     pub tab: u64,
     pub revision: u64,
@@ -43,6 +45,32 @@ pub struct DocumentStatus {
     pub can_redo: bool,
 }
 
+/// How zoom follows the window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Fit {
+    #[default]
+    Fixed,
+    Width,
+    Page,
+}
+
+/// A place in the document to show at a chosen spot of the viewport.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Anchor {
+    pub page: usize,
+    /// Position inside the page, from zero to one on each axis.
+    pub fraction: egui::Vec2,
+    /// Distance from the viewport's top-left corner.
+    pub at: egui::Vec2,
+}
+
+pub const MIN_SCALE: f32 = 0.25;
+pub const MAX_SCALE: f32 = 4.0;
+/// Space left above a page reached by navigation.
+pub const PAGE_TOP: f32 = 12.0;
+/// Page text positions kept for this many recently viewed pages.
+const MAX_LAYOUTS: usize = 64;
+
 pub struct Tab {
     pub id: u64,
     pub path: PathBuf,
@@ -50,12 +78,22 @@ pub struct Tab {
     pub page: usize,
     pub scale: f32,
     pub device_ratio: f32,
-    pub texture: Option<TextureHandle>,
-    pub needs_render: bool,
+    pub fit: Fit,
+    /// Where the next frame should scroll, set by navigation.
+    pub anchor: Option<Anchor>,
+    /// Viewport point that stays still while zooming; the center when absent.
+    pub zoom_focus: Option<egui::Vec2>,
+    /// Set by each zoom step, so sharp previews wait for the gesture to end.
+    pub zoomed: bool,
+    /// Viewport heights to scroll on the next frame.
+    pub scroll: f32,
     pub error: Option<String>,
     pub text: Option<PageText>,
     pub text_error: Option<String>,
-    pub needs_text: bool,
+    layouts: BTreeMap<usize, Result<PageLayout, String>>,
+    blocks: BTreeMap<usize, Result<pdf_core::PageText, String>>,
+    /// Revision it was read from; an older one stays until the new one arrives.
+    guide: Option<(u64, Result<pdf_core::Guide, String>)>,
     pub search: SearchState,
 }
 
@@ -68,12 +106,17 @@ impl Tab {
             page: 0,
             scale: 1.0,
             device_ratio: 1.0,
-            texture: None,
-            needs_render: true,
+            fit: Fit::Fixed,
+            anchor: None,
+            zoom_focus: None,
+            zoomed: false,
+            scroll: 0.0,
             error: None,
             text: None,
             text_error: None,
-            needs_text: true,
+            layouts: BTreeMap::new(),
+            blocks: BTreeMap::new(),
+            guide: None,
             search: SearchState::default(),
         }
     }
@@ -85,22 +128,27 @@ impl Tab {
         )
     }
 
-    pub fn raster_plan(&self) -> Result<crate::raster::RasterPlan, &'static str> {
+    pub fn page_plan(&self, page: usize) -> Result<crate::raster::RasterPlan, &'static str> {
         let page = self
             .status
             .info
             .pages
-            .get(self.page)
+            .get(page)
             .ok_or("Current page is outside the document.")?;
         crate::raster::plan(page, self.scale, self.device_ratio)
     }
 
-    pub fn key(&self) -> Result<RenderKey, &'static str> {
-        let plan = self.raster_plan()?;
+    #[cfg(test)]
+    pub fn raster_plan(&self) -> Result<crate::raster::RasterPlan, &'static str> {
+        self.page_plan(self.page)
+    }
+
+    pub fn page_key(&self, page: usize) -> Result<RenderKey, &'static str> {
+        let plan = self.page_plan(page)?;
         Ok(RenderKey {
             tab: self.id,
             revision: self.status.revision,
-            page: self.page,
+            page,
             scale_bits: plan.scale.to_bits(),
             zoom_bits: self.scale.to_bits(),
             device_ratio_bits: self.device_ratio.to_bits(),
@@ -108,8 +156,47 @@ impl Tab {
         })
     }
 
+    #[cfg(test)]
+    pub fn key(&self) -> Result<RenderKey, &'static str> {
+        self.page_key(self.page)
+    }
+
+    pub fn layout(&self, page: usize) -> Option<&Result<PageLayout, String>> {
+        self.layouts.get(&page)
+    }
+
+    pub fn set_layout(&mut self, page: usize, layout: Result<PageLayout, String>) {
+        keep_near(&mut self.layouts, page, layout);
+    }
+
+    /// Editable text of a page, once it was read.
+    pub fn blocks(&self, page: usize) -> Option<&Result<pdf_core::PageText, String>> {
+        self.blocks.get(&page)
+    }
+
+    pub fn set_blocks(&mut self, page: usize, text: Result<pdf_core::PageText, String>) {
+        keep_near(&mut self.blocks, page, text);
+    }
+
+    /// Bookmarks, links and comments, perhaps of the revision before.
+    pub fn guide(&self) -> Option<&Result<pdf_core::Guide, String>> {
+        self.guide.as_ref().map(|(_, guide)| guide)
+    }
+
+    /// The same, but only when it belongs to the document as it is now.
+    pub fn current_guide(&self) -> Option<&Result<pdf_core::Guide, String>> {
+        self.guide
+            .as_ref()
+            .filter(|(revision, _)| *revision == self.status.revision)
+            .map(|(_, guide)| guide)
+    }
+
+    pub fn set_guide(&mut self, revision: u64, guide: Result<pdf_core::Guide, String>) {
+        self.guide = Some((revision, guide));
+    }
+
     pub fn accepts(&self, key: RenderKey) -> bool {
-        self.key().is_ok_and(|current| current == key)
+        self.page_key(key.page).is_ok_and(|current| current == key)
     }
 
     pub fn text_key(&self) -> TextKey {
@@ -126,37 +213,53 @@ impl Tab {
 
     pub fn update(&mut self, status: DocumentStatus) {
         if self.status.revision != status.revision {
-            self.texture = None;
-            self.needs_render = true;
+            self.layouts.clear();
+            self.blocks.clear();
             self.text = None;
             self.text_error = None;
-            self.needs_text = true;
             self.search.invalidate_document();
             self.page = self.page.min(status.info.page_count.saturating_sub(1));
         }
         self.status = status;
     }
 
+    /// Go to a page and scroll its top into view.
     pub fn set_page(&mut self, page: usize) {
-        if page < self.status.info.page_count && page != self.page {
-            self.page = page;
-            self.texture = None;
-            self.needs_render = true;
-            self.text = None;
-            self.text_error = None;
-            self.needs_text = true;
+        if page < self.status.info.page_count {
+            self.note_page(page);
+            self.anchor = Some(Anchor {
+                page,
+                fraction: egui::Vec2::ZERO,
+                at: egui::vec2(f32::NAN, PAGE_TOP),
+            });
         }
     }
 
+    /// Record the page being read without moving the view.
+    pub fn note_page(&mut self, page: usize) {
+        if page < self.status.info.page_count && page != self.page {
+            self.page = page;
+            self.text = None;
+            self.text_error = None;
+        }
+    }
+
+    /// Choose a zoom; it stays until a fit mode is chosen again.
     pub fn set_scale(&mut self, scale: f32) {
+        if scale.is_finite() {
+            self.fit = Fit::Fixed;
+            self.apply_scale(scale);
+        }
+    }
+
+    pub fn apply_scale(&mut self, scale: f32) {
         if !scale.is_finite() {
             return;
         }
-        let scale = scale.clamp(0.25, 4.0);
+        let scale = scale.clamp(MIN_SCALE, MAX_SCALE);
         if self.scale != scale {
             self.scale = scale;
-            self.texture = None;
-            self.needs_render = true;
+            self.zoomed = true;
             self.error = None;
         }
     }
@@ -164,11 +267,20 @@ impl Tab {
     pub fn set_device_ratio(&mut self, ratio: f32) {
         if ratio.to_bits() != self.device_ratio.to_bits() {
             self.device_ratio = ratio;
-            self.texture = None;
-            self.needs_render = true;
             self.error = None;
         }
     }
+}
+
+/// Store what was read about a page, dropping the pages farthest from it.
+fn keep_near<T>(pages: &mut BTreeMap<usize, T>, page: usize, value: T) {
+    while pages.len() >= MAX_LAYOUTS {
+        let Some(far) = pages.keys().copied().max_by_key(|old| old.abs_diff(page)) else {
+            break;
+        };
+        pages.remove(&far);
+    }
+    pages.insert(page, value);
 }
 
 #[cfg(test)]
@@ -186,6 +298,7 @@ mod tests {
                     object_count: 5,
                     encrypted: false,
                     signature_fields: 0,
+                    repaired: false,
                     pages: (1..=3)
                         .map(|number| pdf_core::PageInfo {
                             number,
@@ -245,8 +358,12 @@ mod tests {
         let mut tab = tab();
         let key = tab.key().expect("render key");
         assert!(tab.accepts(key));
+        let beyond = RenderKey { page: 9, ..key };
+        assert!(!tab.accepts(beyond));
         tab.set_page(1);
-        assert!(!tab.accepts(key));
+        assert_ne!(tab.key().expect("other page"), key);
+        // Neighbouring pages stay visible while scrolling, so their previews remain valid.
+        assert!(tab.accepts(key));
         let key = tab.key().expect("render key");
         tab.set_scale(2.0);
         assert!(!tab.accepts(key));
@@ -282,7 +399,6 @@ mod tests {
         assert_eq!(f32::from_bits(retina.device_ratio_bits), 2.0);
         assert!(!tab.accepts(old));
         assert!(tab.accepts(retina));
-        assert!(tab.needs_render);
         tab.set_device_ratio(f32::NAN);
         assert!(tab.key().is_err());
         assert!(!tab.accepts(retina));

@@ -345,18 +345,22 @@ fn legacy_pdfdoc_utf8_and_utf16_notes_decode_and_structural_operations_preserve_
         reopened.list_notes(&[2]).unwrap(),
         document.list_notes(&[2]).unwrap()
     );
-    assert!(matches!(
-        document.extract_pages(&[2]),
-        Err(Error::Refused(_))
-    ));
-    assert!(matches!(
-        document.delete_pages(&[1]),
-        Err(Error::Refused(_))
-    ));
-    assert!(matches!(
-        load(fixture()).append(&document),
-        Err(Error::Refused(_))
-    ));
+    let contents = |document: &PdfDocument, page| {
+        let notes = document.list_notes(&[page]).unwrap();
+        notes
+            .into_iter()
+            .map(|note| note.contents)
+            .collect::<Vec<_>>()
+    };
+    let expected = contents(&document, 2);
+    let extracted = document.extract_pages(&[2]).unwrap();
+    assert_eq!(contents(&extracted, 1), expected);
+    let mut joined = load(fixture());
+    let before = joined.page_count() as u32;
+    joined.append(&document).unwrap();
+    assert_eq!(contents(&joined, before + 2), expected);
+    document.delete_pages(&[1]).unwrap();
+    assert_eq!(contents(&document, 1), expected);
 }
 
 #[test]

@@ -29,11 +29,14 @@ pub(super) struct Style {
 pub(super) struct WidgetPlan {
     pub field: ObjectId,
     pub widget: ObjectId,
-    stream: ObjectId,
+    /// Entries of the appearance besides its content.
+    pub base: Dictionary,
+    /// Drawn from scratch, without the artwork of an older appearance.
+    pub fresh: bool,
     pub content: Content<Vec<Operation>>,
     pub text_start: usize,
     pub text_end: usize,
-    resources: Dictionary,
+    pub resources: Dictionary,
     pub width: f64,
     pub height: f64,
     pub padding: f64,
@@ -41,10 +44,11 @@ pub(super) struct WidgetPlan {
     pub style: Style,
     pub line: Line,
     pub value: String,
-    multiline: Option<multiline::Layout>,
+    /// Text that is not one plain line: several lines, or letters in boxes.
+    pub placed: Option<multiline::Layout>,
 }
 
-fn number(object: &Object) -> Result<f64> {
+pub(super) fn number(object: &Object) -> Result<f64> {
     let value = match object {
         Object::Integer(n) => *n as f64,
         Object::Real(n) => f64::from(*n),
@@ -101,6 +105,37 @@ fn style(bytes: &[u8]) -> Result<Style> {
         size: size.ok_or(Error::Invalid("default appearance has no font selection"))?,
         color,
     })
+}
+
+/// The size and color of a default appearance; whatever else it holds is left out.
+pub(super) fn lenient_style(bytes: &[u8]) -> Style {
+    if let Ok(style) = style(bytes) {
+        return style;
+    }
+    let mut style = Style {
+        size: 0.0,
+        color: Operation::new("g", vec![0.into()]),
+    };
+    let content = bytes.get(..4096).unwrap_or(bytes);
+    for operation in Content::decode(content).map_or(vec![], |content| content.operations) {
+        let usable = operation
+            .operands
+            .iter()
+            .flat_map(number)
+            .filter(|value| (0.0..=1.0).contains(value))
+            .count();
+        match (operation.operator.as_str(), operation.operands.len()) {
+            ("Tf", 2) => {
+                let size = number(&operation.operands[1]).unwrap_or(0.0);
+                style.size = size.abs().min(1024.0);
+            }
+            ("g", 1) | ("rg", 3) | ("k", 4) if usable == operation.operands.len() => {
+                style.color = operation;
+            }
+            _ => {}
+        }
+    }
+    style
 }
 
 /// Bound copied inline dictionaries before cloning shared resources. Indirect
@@ -483,27 +518,28 @@ fn replacement_boundaries(
     Ok(())
 }
 
+/// Text fields, and lists that also accept an answer of their own.
+pub(super) fn takes_text(field: &FormField) -> bool {
+    const FREE_ENTRY: u32 = 1 << 17 | 1 << 18;
+    field.kind == FormFieldKind::Text
+        || field.kind == FormFieldKind::Choice && field.flags & FREE_ENTRY == FREE_ENTRY
+}
+
 pub(super) fn text_eligibility(
     pdf: &PdfDocument,
     field: &FormField,
     budget: &mut Budget,
 ) -> Result<()> {
-    if field.kind != FormFieldKind::Text || field.widgets.is_empty() || field.name.is_empty() {
+    if !takes_text(field) || field.widgets.is_empty() || field.name.is_empty() {
         return Err(Error::Refused(
             "an unambiguous visible text field is required",
         ));
     }
-    if field.flags & (1 | 1 << 13 | 1 << 20 | 1 << 24 | 1 << 25) != 0 {
+    let secret = field.kind == FormFieldKind::Text && field.flags & (1 << 13 | 1 << 20) != 0;
+    if field.flags & 1 != 0 || secret {
         return Err(Error::Refused(
-            "read-only, password, file-select, comb and rich text fields need separate implementations",
+            "read-only, password and file fields cannot be filled in",
         ));
-    }
-    for key in [b"AA".as_slice(), b"A", b"RV", b"DS"] {
-        if inherited(&pdf.document, field.object_id, key, budget)?.is_some() {
-            return Err(Error::Refused(
-                "text field actions or rich text are unsupported",
-            ));
-        }
     }
     if let Some(max) = inherited(&pdf.document, field.object_id, b"MaxLen", budget)?
         && max.as_i64()? < 0
@@ -527,7 +563,23 @@ pub(super) fn text_eligibility(
     Ok(())
 }
 
+/// Keep the artwork of the field when only its text needs replacing, or draw the field anew.
 pub(super) fn widget_plan(
+    pdf: &PdfDocument,
+    widget: ObjectId,
+    field: ObjectId,
+    value: &str,
+    line: Line,
+    budget: &mut Budget,
+) -> Result<WidgetPlan> {
+    match existing_plan(pdf, widget, field, value, line.clone(), budget) {
+        Err(error @ Error::Limit(_)) => Err(error),
+        Err(_) => super::fresh::plan(pdf, widget, field, value, line, budget),
+        plan => plan,
+    }
+}
+
+fn existing_plan(
     pdf: &PdfDocument,
     widget: ObjectId,
     field: ObjectId,
@@ -537,24 +589,6 @@ pub(super) fn widget_plan(
 ) -> Result<WidgetPlan> {
     let document = &pdf.document;
     let dict = document.get_dictionary(widget)?;
-    if dict.has(b"A") || dict.has(b"AA") || dict.has(b"StructParent") {
-        return Err(Error::Refused(
-            "text widget actions or tagged structure are unsupported",
-        ));
-    }
-    let flags = dict
-        .get(b"F")
-        .ok()
-        .map(|v| {
-            budget
-                .resolve(document, v)
-                .and_then(|(_, v)| Ok(v.as_i64()?))
-        })
-        .transpose()?
-        .unwrap_or(0);
-    if flags & (128 | 512) != 0 {
-        return Err(Error::Refused("text widget is locked"));
-    }
     let rect = numeric::<4>(document, dict.get(b"Rect")?, budget)?;
     let width = f64::from(rect[2] - rect[0]);
     let height = f64::from(rect[3] - rect[1]);
@@ -565,7 +599,7 @@ pub(super) fn widget_plan(
     let normal = ap.get(b"N")?;
     super::appearance(document, normal, budget)?;
     let (id, object) = budget.resolve(document, normal)?;
-    let stream = id.ok_or(Error::Refused("text appearance must be indirect"))?;
+    id.ok_or(Error::Refused("text appearance must be indirect"))?;
     let appearance = object.as_stream()?;
     for (key, value) in appearance.dict.iter() {
         budget.report(key.len())?;
@@ -703,7 +737,8 @@ pub(super) fn widget_plan(
     Ok(WidgetPlan {
         field,
         widget,
-        stream,
+        base: appearance.dict.clone(),
+        fresh: false,
         content,
         text_start,
         text_end,
@@ -715,14 +750,14 @@ pub(super) fn widget_plan(
         style,
         line,
         value: value.to_owned(),
-        multiline: None,
+        placed: None,
     })
 }
 
-fn operation(name: &str, values: impl IntoIterator<Item = Object>) -> Operation {
+pub(super) fn operation(name: &str, values: impl IntoIterator<Item = Object>) -> Operation {
     Operation::new(name, values.into_iter().collect())
 }
-fn real(value: f64) -> Object {
+pub(super) fn real(value: f64) -> Object {
     Object::Real(value as f32)
 }
 pub(super) struct LineLayout<'a> {
@@ -733,8 +768,11 @@ pub(super) struct LineLayout<'a> {
     /// Local x, y, width and height of this line's clipping rectangle.
     pub rectangle: [f64; 4],
 }
+/// Long answers are written smaller, down to this size in points.
+const SMALLEST: f64 = 4.0;
+
 pub(super) fn generated(plan: &WidgetPlan, font_name: &[u8]) -> Result<Vec<Operation>> {
-    if let Some(multiline) = &plan.multiline {
+    if let Some(placed) = &plan.placed {
         return text_operations(
             LineLayout {
                 line: &plan.line,
@@ -749,26 +787,63 @@ pub(super) fn generated(plan: &WidgetPlan, font_name: &[u8]) -> Result<Vec<Opera
                 ],
             },
             font_name,
-            multiline.size,
-            &multiline.glyphs,
+            placed.size,
+            &placed.glyphs,
             plan.padding,
             plan.height - plan.padding,
         );
     }
-    generated_line(
+    let rectangle = [
+        plan.padding,
+        plan.padding,
+        plan.width - 2.0 * plan.padding,
+        plan.height - 2.0 * plan.padding,
+    ];
+    let bounds = plan.line.bounds;
+    let (width, height) = (bounds[2] - bounds[0], bounds[3] - bounds[1]);
+    let wanted = if plan.style.size > 0.0 {
+        plan.style.size
+    } else {
+        // Room for letters above and below the line, whether the text has them or not, so
+        // that fields side by side get the same size.
+        rectangle[3] / 1.15
+    };
+    let fit = |space: f64, text: f64| if text > 0.0 { space / text } else { wanted };
+    let size = wanted
+        .min(fit(rectangle[2], width))
+        .min(fit(rectangle[3], height));
+    if !size.is_finite() || size < wanted.min(SMALLEST) {
+        return Err(Error::Refused(
+            "text does not fit the widget without overflow",
+        ));
+    }
+    let spare = rectangle[2] - width * size;
+    let x = rectangle[0] - bounds[0] * size
+        + match plan.q {
+            1 => spare / 2.0,
+            2 => spare,
+            _ => 0.0,
+        };
+    let (low, high) = (
+        rectangle[1] - bounds[1] * size,
+        rectangle[1] + rectangle[3] - bounds[3] * size,
+    );
+    let y = (rectangle[1] + (rectangle[3] - size) / 2.0 + size * 0.25)
+        .min(high)
+        .max(low);
+    text_operations(
         LineLayout {
             line: &plan.line,
             value: &plan.value,
             style: &plan.style,
             q: plan.q,
-            rectangle: [
-                plan.padding,
-                plan.padding,
-                plan.width - 2.0 * plan.padding,
-                plan.height - 2.0 * plan.padding,
-            ],
+            rectangle,
         },
         font_name,
+        size,
+        &plan.line.glyphs,
+        x,
+        y,
     )
 }
 pub(super) fn generated_line(layout: LineLayout<'_>, font_name: &[u8]) -> Result<Vec<Operation>> {
@@ -921,17 +996,9 @@ impl PdfDocument {
         }
         let fields = super::discover(self)?;
         let mut budget = Budget::new();
-        let catalog = budget
-            .resolve(&self.document, self.document.trailer.get(b"Root")?)?
-            .1
-            .as_dict()?;
-        let form = budget
-            .resolve(&self.document, catalog.get(b"AcroForm")?)?
-            .1
-            .as_dict()?;
-        if super::form_readonly(self, &self.document, form, catalog, &mut budget)?.is_some() {
+        if super::form_readonly(self)?.is_some() {
             return Err(Error::Refused(
-                "form calculations, actions or viewer-generated appearances are unsupported",
+                "encrypted and signed documents are read-only",
             ));
         }
         let mut font = FontPlan::new(font_bytes)?;
@@ -949,10 +1016,7 @@ impl PdfDocument {
             let field = matches
                 .next()
                 .ok_or(Error::Refused("text field name not found"))?;
-            if matches.next().is_some()
-                || field.kind != FormFieldKind::Text
-                || field.widgets.is_empty()
-            {
+            if matches.next().is_some() || !takes_text(field) || field.widgets.is_empty() {
                 return Err(Error::Refused(
                     "an unambiguous visible text field is required",
                 ));
@@ -970,7 +1034,8 @@ impl PdfDocument {
                 }
             }
             for widget in &field.widgets {
-                let is_multiline = field.flags & (1 << 12) != 0;
+                let is_multiline =
+                    field.kind == FormFieldKind::Text && field.flags & (1 << 12) != 0;
                 let line = font.shape(if is_multiline { "" } else { &change.value })?;
                 let mut plan = widget_plan(
                     self,
@@ -981,16 +1046,20 @@ impl PdfDocument {
                     &mut budget,
                 )?;
                 if is_multiline {
-                    plan.multiline = Some(multiline::layout(
+                    plan.placed = Some(multiline::layout(
                         &mut font,
                         &change.value,
                         &plan,
                         &mut multiline_work,
                     )?);
+                } else if let Some(cells) =
+                    super::fresh::cells(self, field.object_id, field.flags, &mut budget)?
+                {
+                    plan.placed = Some(super::fresh::comb(&mut font, &change.value, &plan, cells)?);
                 }
                 glyph_count = glyph_count
                     .checked_add(
-                        plan.multiline
+                        plan.placed
                             .as_ref()
                             .map_or(plan.line.glyphs.len(), |layout| layout.glyphs.len()),
                     )
@@ -1000,13 +1069,17 @@ impl PdfDocument {
                 }
                 plans.push(plan);
             }
-            updates.push((field.object_id, change.value.clone()));
+            updates.push((field.object_id, change.value.clone(), field.kind.clone()));
         }
         let patches = updates
             .into_iter()
-            .map(|(id, value)| FieldPatch {
-                id,
-                values: vec![("V", Some(unicode_string(&value)))],
+            .map(|(id, value, kind)| {
+                // Formatted text and chosen entries would contradict the new answer.
+                let mut values = vec![("V", Some(unicode_string(&value))), ("RV", None)];
+                if kind == FormFieldKind::Choice {
+                    values.push(("I", None));
+                }
+                FieldPatch { id, values }
             })
             .collect();
         publish_plans(self, font, plans, patches, &mut budget, generated)
@@ -1019,6 +1092,22 @@ pub(super) struct FieldPatch {
 }
 
 /// Plan, encode and validate the entire candidate before publishing any mutation.
+/// Whether every answer has a picture once these plans are published.
+fn all_drawn(pdf: &PdfDocument, plans: &[WidgetPlan]) -> Result<bool> {
+    let planned: BTreeSet<ObjectId> = plans.iter().map(|plan| plan.widget).collect();
+    Ok(super::discover(pdf)?.iter().all(|field| {
+        matches!(field.value, super::FormValue::Empty)
+            || matches!(&field.value, super::FormValue::Text(value) if value.is_empty())
+            || field.widgets.iter().all(|widget| {
+                planned.contains(&widget.object_id)
+                    || pdf
+                        .document
+                        .get_dictionary(widget.object_id)
+                        .is_ok_and(|widget| widget.has(b"AP"))
+            })
+    }))
+}
+
 pub(super) fn publish_plans(
     pdf: &mut PdfDocument,
     font: FontPlan<'_>,
@@ -1146,6 +1235,13 @@ pub(super) fn publish_plans(
     resources.set("Font", fonts);
     let mut updated_form = form.clone();
     updated_form.set("DR", resources);
+    // Another copy of the answers, which would now be out of date.
+    updated_form.remove(b"XFA");
+    // Readers asked to draw all fields again would not use the pictures made here. That
+    // request has to stay only while another answer has no picture.
+    if all_drawn(pdf, &plans)? {
+        updated_form.remove(b"NeedAppearances");
+    }
     let (form_id, _) = budget.resolve(&pdf.document, catalog.get(b"AcroForm")?)?;
     if let Some(form_id) = form_id {
         *candidate.document.get_dictionary_mut(form_id)? = updated_form;
@@ -1163,26 +1259,25 @@ pub(super) fn publish_plans(
         let mut resources = plan.resources;
         let mut fonts = resources
             .get_deref(b"Font", &pdf.document)
-            .and_then(Object::as_dict)?
-            .clone();
+            .and_then(Object::as_dict)
+            .cloned()
+            .unwrap_or_default();
         fonts.set(font_name.clone(), font_id);
         resources.set("Font", fonts);
-        let mut dict = pdf
-            .document
-            .get_object(plan.stream)?
-            .as_stream()?
-            .dict
-            .clone();
+        let mut dict = plan.base;
         dict.remove(b"Filter");
         dict.remove(b"DecodeParms");
         dict.set("Resources", resources);
         let stream = candidate.document.add_object(Stream::new(dict, content));
         let old = pdf.document.get_dictionary(plan.widget)?;
-        let mut ap = budget
-            .resolve(&pdf.document, old.get(b"AP")?)?
-            .1
-            .as_dict()?
-            .clone();
+        let mut ap = Dictionary::new();
+        if !plan.fresh {
+            ap = budget
+                .resolve(&pdf.document, old.get(b"AP")?)?
+                .1
+                .as_dict()?
+                .clone();
+        }
         ap.set("N", stream);
         candidate
             .document
@@ -1200,10 +1295,10 @@ pub(super) fn publish_plans(
         }
     }
     for (id, da) in default_appearances {
-        candidate
-            .document
-            .get_dictionary_mut(id)?
-            .set("DA", Object::String(da, lopdf::StringFormat::Literal));
+        let field = candidate.document.get_dictionary_mut(id)?;
+        field.set("DA", Object::String(da, lopdf::StringFormat::Literal));
+        // Some programs give each field resources of its own, which would hide the font.
+        field.remove(b"DR");
     }
     let rebuilt = PdfDocument::from_document(candidate.document, candidate.encrypted_input)?;
     if rebuilt.pages != pdf.pages {

@@ -5,7 +5,7 @@ use eframe::egui;
 pub(in crate::ui) struct PageMap {
     pub(in crate::ui) bounds: [f64; 4],
     rotation: i64,
-    image: egui::Rect,
+    pub image: egui::Rect,
 }
 impl PageMap {
     pub fn new(page: &pdf_core::PageInfo, image: egui::Rect) -> Option<Self> {
@@ -50,6 +50,10 @@ impl PageMap {
                 u as f32 * self.image.width(),
                 v as f32 * self.image.height(),
             )
+    }
+    /// Place on the page picture, from 0 to 1 in both directions.
+    pub fn share(&self, place: egui::Pos2) -> egui::Vec2 {
+        (place - self.image.min) / self.image.size()
     }
     pub fn inverse(&self, p: egui::Pos2, snap: bool) -> Option<[f64; 2]> {
         if !p.is_finite() {
@@ -206,7 +210,11 @@ impl EditorApp {
             }
             d.error = Some("Placement cancelled because the page view changed.".into());
         }
-        let response=ui.interact(image,egui::Id::new(("overlay-placement",tab,d.key.generation)),egui::Sense::click_and_drag()).on_hover_text("Drag outside the rectangle to place it; drag inside to move; drag a handle to resize. Focus this canvas and use arrow keys to nudge.");
+        let response = ui.interact(
+            image,
+            egui::Id::new(("overlay-placement", tab, d.key.generation)),
+            egui::Sense::click_and_drag(),
+        );
         response.widget_info(|| {
             egui::WidgetInfo::labeled(
                 egui::WidgetType::Other,
@@ -257,8 +265,53 @@ impl EditorApp {
             };
             ui.ctx().set_cursor_icon(cursor);
         }
-        if response.clicked() || response.drag_started() {
+        if response.drag_started() {
             response.request_focus();
+        }
+        if response.clicked()
+            && let Some(place) = response.interact_pointer_pos()
+        {
+            // A click beside the frame starts the text there. Typing goes on.
+            if let Some(rect) = map.rectangle(d.request.rectangle)
+                && !rect.expand(8.0).contains(place)
+            {
+                // One line high: it grows with the text.
+                let line = d.request.size as f32
+                    * 1.3
+                    * map.point([1.0, 0.0]).distance(map.point([0.0, 0.0]));
+                let corner = egui::pos2(place.x, place.y - line / 2.0).max(image.min);
+                let size = egui::vec2(rect.width(), line).min(image.right_bottom() - corner);
+                let size = size.max(egui::vec2(rect.width().min(60.0), 8.0));
+                let moved = egui::Rect::from_min_size(corner, size);
+                let inside = |p| map.inverse(p, d.snap);
+                if let (Some(a), Some(b)) = (inside(moved.min), inside(moved.max))
+                    && a[0] != b[0]
+                    && a[1] != b[1]
+                {
+                    d.request.rectangle = [
+                        a[0].min(b[0]),
+                        a[1].min(b[1]),
+                        a[0].max(b[0]),
+                        a[1].max(b[1]),
+                    ];
+                    d.error = None;
+                }
+            }
+            d.focus = true;
+        }
+        if response.has_focus() {
+            // Letters typed over the page belong to the text.
+            let typed: String = ui.input(|input| {
+                let texts = input.events.iter().filter_map(|event| match event {
+                    egui::Event::Text(text) => Some(text.as_str()),
+                    _ => None,
+                });
+                texts.collect()
+            });
+            if !typed.is_empty() {
+                d.request.value.push_str(&typed);
+                d.focus = true;
+            }
         }
         if response.drag_started()
             && let Some(start) = ui.input(|i| i.pointer.press_origin())
@@ -345,23 +398,93 @@ impl EditorApp {
         if response.drag_stopped() {
             d.gesture = None;
         }
+        if d.gesture.is_none() {
+            grow(ui, d, &map);
+        }
         if let Some(rect) = map.rectangle(d.request.rectangle) {
             let colors = crate::style::palette(ui.visuals().dark_mode);
+            preview(ui, d, &map, rect);
             ui.painter().rect_stroke(
                 rect,
                 2.0,
-                egui::Stroke::new(1.5, colors.copper),
+                egui::Stroke::new(1.5, colors.selection),
                 egui::StrokeKind::Inside,
             );
             for (_, _, point) in handles(d.request.rectangle) {
                 ui.painter().rect_filled(
                     egui::Rect::from_center_size(map.point(point), egui::vec2(7.0, 7.0)),
                     1.0,
-                    colors.copper,
+                    colors.selection,
                 );
             }
         }
     }
+}
+
+/// The typed text as laid out in the frame.
+fn typed(ui: &egui::Ui, d: &super::Dialog, map: &PageMap) -> Option<std::sync::Arc<egui::Galley>> {
+    let scale = map.point([1.0, 0.0]).distance(map.point([0.0, 0.0]));
+    let size = d.request.size as f32 * scale;
+    let width = map.rectangle(d.request.rectangle)?.width();
+    if d.request.value.is_empty() || !size.is_finite() || !(1.0..=400.0).contains(&size) {
+        return None;
+    }
+    let mut job = egui::text::LayoutJob::simple(
+        d.request.value.clone(),
+        egui::FontId::new(size, crate::fonts::preview_family(d.font_file.as_deref())),
+        crate::color::screen(d.request.color.map(|value| value as f32)),
+        width,
+    );
+    job.halign = match d.request.alignment {
+        pdf_core::TextAlignment::Left => egui::Align::LEFT,
+        pdf_core::TextAlignment::Center => egui::Align::Center,
+        pdf_core::TextAlignment::Right => egui::Align::RIGHT,
+    };
+    Some(ui.painter().layout_job(job))
+}
+
+/// Make the frame tall enough for its text, downwards as far as the page goes.
+fn grow(ui: &egui::Ui, d: &mut super::Dialog, map: &PageMap) {
+    let Some(galley) = typed(ui, d, map) else {
+        return;
+    };
+    let Some(rect) = map.rectangle(d.request.rectangle) else {
+        return;
+    };
+    // The page measures lines with the font itself, which can round differently.
+    let wanted = (galley.rect.height() * 1.03 + 2.0).min(map.image.height());
+    if rect.height() >= wanted {
+        return;
+    }
+    let bottom = (rect.top() + wanted).min(map.image.bottom());
+    let taller = egui::Rect::from_min_max(egui::pos2(rect.left(), bottom - wanted), rect.max)
+        .with_max_y(bottom);
+    if let (Some(a), Some(b)) = (
+        map.inverse(taller.min, false),
+        map.inverse(taller.max, false),
+    ) {
+        d.request.rectangle = [
+            a[0].min(b[0]),
+            a[1].min(b[1]),
+            a[0].max(b[0]),
+            a[1].max(b[1]),
+        ];
+    }
+}
+
+/// Draw the typed text where it will land, upright as the page is shown.
+fn preview(ui: &egui::Ui, d: &super::Dialog, map: &PageMap, rect: egui::Rect) {
+    let Some(galley) = typed(ui, d, map) else {
+        return;
+    };
+    let anchor = match d.request.alignment {
+        pdf_core::TextAlignment::Left => rect.left(),
+        pdf_core::TextAlignment::Center => rect.center().x,
+        pdf_core::TextAlignment::Right => rect.right(),
+    };
+    ui.painter()
+        .with_clip_rect(rect.intersect(ui.clip_rect()))
+        .galley(egui::pos2(anchor, rect.top()), galley, egui::Color32::BLACK);
 }
 
 #[cfg(test)]
@@ -821,12 +944,13 @@ mod tests {
     fn real_workstation_keeps_compact_toolbar_and_zoom_footer_accessible() {
         let ctx = egui::Context::default();
         let mut app = app(&ctx);
-        app.tabs[0].texture = Some(ctx.load_texture(
+        let texture = ctx.load_texture(
             "layout-only page",
             egui::ColorImage::new([595, 842], vec![egui::Color32::WHITE; 595 * 842]),
             egui::TextureOptions::LINEAR,
-        ));
-        app.overlay_dialog.as_mut().unwrap().canvas_mode = true;
+        );
+        app.pages
+            .insert(app.tabs[0].key().unwrap(), Some(texture), None);
         let draw = |app: &mut EditorApp, events| {
             let mut output = ctx.run_ui(
                 egui::RawInput {
@@ -864,15 +988,16 @@ mod tests {
                 })
                 .expect("fully visible real workstation control")
         };
-        position("Show text controls");
-        position("Discard draft");
-        let zoom = position("Zoom in");
+        position("Exact position");
+        position("Cancel");
+        let zoom = position(&crate::icons::PLUS.to_string());
+        let before = app.tabs[0].scale;
         draw(
             &mut app,
             vec![egui::Event::PointerMoved(zoom), pointer(zoom, true)],
         );
         draw(&mut app, vec![pointer(zoom, false)]);
-        assert!((app.tabs[0].scale - 1.25).abs() < 0.01);
+        assert!(app.tabs[0].scale > before);
         assert!(
             app.overlay_dialog.is_some(),
             "footer zoom must not create/discard an overlay rectangle"

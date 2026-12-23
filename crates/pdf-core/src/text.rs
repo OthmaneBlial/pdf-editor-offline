@@ -253,10 +253,8 @@ impl<'a> ApText<'a> {
                     if !operation.operands.is_empty() {
                         return Err(Error::Invalid("invalid marked-content end operands"));
                     }
-                    let replacement = marked
-                        .pop()
-                        .ok_or(Error::Invalid("unbalanced marked-content end"))?;
-                    if let Some(replacement) = replacement {
+                    // An end without a start has no effect, as in other readers.
+                    if let Some(Some(replacement)) = marked.pop() {
                         replacements -= 1;
                         if !inherited_marked.suppressed && replacements == 0 {
                             append(output, &replacement)?;

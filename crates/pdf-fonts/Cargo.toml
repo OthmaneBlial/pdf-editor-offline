@@ -1,0 +1,15 @@
+[package]
+name = "pdf-fonts"
+description = "Built-in document fonts, usable without a network or system fonts"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license = "MIT AND OFL-1.1"
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+serde.workspace = true
+
+[lints]
+workspace = true

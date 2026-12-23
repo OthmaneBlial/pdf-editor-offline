@@ -1,0 +1,89 @@
+name: Native desktop packages
+
+on:
+  workflow_dispatch:
+  push:
+    tags: [v4.0.0-preview.*]
+  pull_request:
+    paths:
+      - 'packaging/**'
+      - '.github/workflows/native-desktop.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_INCREMENTAL: '0'
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        # The oldest Linux runner, so the packages work on more systems.
+        os: [ubuntu-22.04, ubuntu-22.04-arm, macos-15, macos-15-intel, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install locked toolchain
+        shell: bash
+        run: |
+          rustup toolchain install 1.95.0 --profile minimal
+          rustup default 1.95.0
+      - name: Install Linux native libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libgl1-mesa-dev squashfs-tools desktop-file-utils xvfb xdotool imagemagick libgl1-mesa-dri
+      - name: Build
+        shell: bash
+        run: cargo build --release --locked -p pdf-editor-offline-native -p pdf-editor-offline-cli
+      - name: Make the packages
+        shell: bash
+        run: |
+          python="$(command -v python3 || command -v python)"
+          "$python" packaging/package.py packages
+      - name: Install and open the Linux packages
+        if: runner.os == 'Linux'
+        run: |
+          desktop-file-validate packaging/linux/*.desktop
+          sudo apt-get install --yes ./packages/*.deb
+          pdf-editor-offline info tests/fixtures/pdfs/bookmarks.pdf
+          bash packaging/linux/smoke.sh pdf-editor-offline-native tests/fixtures/pdfs/bookmarks.pdf smoke-deb.png
+          APPIMAGE_EXTRACT_AND_RUN=1 bash packaging/linux/smoke.sh "$PWD"/packages/*.AppImage tests/fixtures/pdfs/bookmarks.pdf smoke-appimage.png
+      - name: Open the macOS package
+        if: runner.os == 'macOS'
+        run: |
+          hdiutil attach -mountpoint "$RUNNER_TEMP/volume" packages/*.dmg
+          app="$RUNNER_TEMP/volume/PDF Editor Offline.app/Contents/MacOS"
+          "$app/pdf-editor-offline" info tests/fixtures/pdfs/bookmarks.pdf
+          "$app/pdf-editor-offline-native" tests/fixtures/pdfs/bookmarks.pdf & program=$!
+          sleep 10
+          kill "$program"
+          hdiutil detach "$RUNNER_TEMP/volume" || true
+      - name: Install and remove the Windows package
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $msi = (Get-ChildItem packages/*.msi).FullName
+          $folder = "$env:LOCALAPPDATA\Programs\PDF Editor Offline"
+          $install = Start-Process msiexec -ArgumentList "/i `"$msi`" /qn" -Wait -PassThru
+          if ($install.ExitCode -ne 0) { throw "installer: $($install.ExitCode)" }
+          & "$folder\pdf-editor-offline.exe" info tests/fixtures/pdfs/bookmarks.pdf
+          if ($LASTEXITCODE -ne 0) { throw "command line: $LASTEXITCODE" }
+          $remove = Start-Process msiexec -ArgumentList "/x `"$msi`" /qn" -Wait -PassThru
+          if ($remove.ExitCode -ne 0) { throw "removal: $($remove.ExitCode)" }
+          if (Test-Path "$folder\pdf-editor-offline.exe") { throw "files were left behind" }
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: desktop-${{ matrix.os }}
+          path: |
+            packages/*
+            smoke-*.png
+          if-no-files-found: error

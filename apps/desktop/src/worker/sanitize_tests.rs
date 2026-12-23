@@ -1,5 +1,7 @@
 #![allow(clippy::unwrap_used)]
 use super::*;
+use pdf_worker::PayloadKind;
+use pdf_worker::document::DocumentResult;
 const SOURCE: &[u8] = include_bytes!("../../../../tests/fixtures/pdfs/attachment.pdf");
 fn load_source(temp: &std::path::Path) -> (HashMap<u64, WorkingDocument>, Journal, PathBuf) {
     let path = temp.join("source.pdf");
@@ -157,7 +159,7 @@ fn full_tab_budget_refuses_before_creating_another_snapshot() {
             id,
             WorkingDocument {
                 current: document::Snapshot {
-                    bytes: vec![],
+                    bytes: Default::default(),
                     info: info.clone(),
                     revision: 0,
                 },
@@ -166,6 +168,8 @@ fn full_tab_budget_refuses_before_creating_another_snapshot() {
                 saved_revision: None,
                 next_revision: 1,
                 path: None,
+                replaced: None,
+                shrunk: None,
                 password: None,
             },
         );

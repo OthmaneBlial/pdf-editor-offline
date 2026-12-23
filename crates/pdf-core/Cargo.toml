@@ -13,6 +13,7 @@ lopdf.workspace = true
 encoding_rs = "=0.8.42"
 serde.workspace = true
 sha2 = "=0.11.0"
+getrandom = "=0.4.3"
 thiserror.workspace = true
 tempfile.workspace = true
 skrifa = "=0.44.0"
@@ -22,6 +23,7 @@ unicode-script = "=0.5.8"
 unicode-segmentation = "=1.13.3"
 unicode-linebreak = "=0.1.5"
 pdf-render = { path = "../pdf-render" }
+pdf-fonts = { path = "../pdf-fonts" }
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1", features = ["fs"] }

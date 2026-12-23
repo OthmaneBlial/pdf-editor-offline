@@ -283,7 +283,7 @@ fn real_form_read_fill_save_and_durable_undo_preserve_original_and_other_fields(
             Some(&mut journal),
         )
         .unwrap();
-        assert_eq!(documents[&1].current.bytes, bytes);
+        assert_eq!(documents[&1].current.bytes.as_slice(), bytes);
         assert_eq!(journal.recover().unwrap()[0].current.bytes, bytes);
     }
     let stale = Command::Edit {

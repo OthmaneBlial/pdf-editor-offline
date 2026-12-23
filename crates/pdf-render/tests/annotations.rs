@@ -78,7 +78,7 @@ fn pdf(fixture: &Fixture<'_>) -> Vec<u8> {
     let objects = [
         "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
         format!(
-            "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [10 20 130 140] /CropBox [20 30 120 130] /Rotate {} /Resources << /ExtGState << /G1 9 0 R >> >> >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [10 20 130 140] /CropBox [20 30 120 130] /Rotate {} /Resources << /ExtGState << /G1 9 0 R /G2 << /BM /Multiply >> >> >> >>",
             fixture.rotation
         ),
         format!("<< /Type /Page /Parent 2 0 R /Contents 4 0 R {annots} >>"),
@@ -744,5 +744,21 @@ fn default_aa_preserves_page_pixels_and_matches_annotation_interiors() {
             },
             true,
         );
+    }
+}
+
+/// A Multiply highlight leaves the red page bar red, inside a plain group or not.
+#[test]
+fn highlights_do_not_hide_what_they_mark() {
+    for group in [false, true] {
+        let marked = image(&Fixture {
+            subtype: "Highlight",
+            rect: "22 50 46 74",
+            paint: "/G2 gs 1 1 0 rg 0 0 24 24 re f",
+            group,
+            ..Default::default()
+        });
+        assert_eq!(pixel(&marked, 5, 70), [255, 0, 0, 255], "group {group}");
+        assert_eq!(pixel(&marked, 20, 70), [255, 255, 0, 255], "group {group}");
     }
 }

@@ -15,7 +15,7 @@ pub(super) struct Dialog {
     pub error: Option<String>,
 }
 
-const LIMITATION: &str = "Targeted removal is not a privacy certificate or secure text/image redaction. Form values, hidden page/layer content, duplicated strings, custom data and font/image/internal metadata can remain. Original files and filesystem history are retained.";
+const LIMITATION: &str = "This is not a privacy certificate and does not redact text or images. Form values, hidden pages and layers, and data inside fonts and images can remain. The original file and its earlier versions are not touched. Some documents are refused, such as those with locked attachments, XFA forms or rich media.";
 impl EditorApp {
     pub(super) fn open_sanitization(&mut self) {
         if self.busy || !self.pending_saves.is_empty() || self.tabs.len() >= crate::worker::MAX_TABS
@@ -67,7 +67,7 @@ impl EditorApp {
                 new_id,
                 revision: dialog.revision,
             },
-            "Creating a verified targeted copy…",
+            "Making the cleaned copy…",
         ) {
             self.next_id += 1;
             if let Some(dialog) = self.sanitize_dialog.as_mut() {
@@ -107,10 +107,9 @@ impl EditorApp {
                 dialog.expected_id = None;
                 dialog.report = Some(report);
             }
-            self.message="Targeted copy created in a new unsaved tab. Original document retained; private data may remain.".into();
+            self.message = "The cleaned copy is in a new tab. Save it to keep it.".into();
         } else {
-            self.message =
-                "Unexpected targeted-copy result ignored. Existing PDFs retained.".into();
+            self.message = "The copy could not be made. Your documents are unchanged.".into();
             if let Some(dialog) = self
                 .sanitize_dialog
                 .as_mut()
@@ -131,21 +130,67 @@ impl EditorApp {
         let Some(dialog) = self.sanitize_dialog.as_ref() else {
             return;
         };
-        egui::Window::new("Targeted sanitized copy").collapsible(false).resizable(false).default_width(480.0).max_width((context.content_rect().width()-32.0).max(280.0)).max_height((context.content_rect().height()-60.0).max(200.0)).vscroll(true).show(context,|ui| {
-            if let Some(report)=&dialog.report {
-                ui.label("Removed from the new copy:");
-                for (name,count) in [("Info metadata links",report.info_links_removed),("XMP links",report.xmp_links_removed),("Associated-file links",report.associated_file_links_removed),("Embedded-file name trees",report.embedded_file_name_trees_removed),("JavaScript name trees",report.javascript_name_trees_removed),("Collections",report.collections_removed),("Action links",report.action_links_removed),("Automatic triggers",report.automatic_triggers_removed),("Attachment annotation occurrences",report.attachment_annotations_removed.len()),("Unreachable objects (including carriers)",report.unreachable_objects_removed),("Old transport containers",report.transport_containers_removed)] {ui.label(format!("{name}: {count}"));}
-                ui.label("Save As publishes a verified new file. The original tab is unchanged.");
+        crate::style::tool_panel(context, "Remove hidden data").show(context, |ui| {
+            let danger = ui.visuals().error_fg_color;
+            crate::style::body(ui, |ui| {
+            if let Some(report) = &dialog.report {
+                ui.label("The cleaned copy is open in a new tab. Save it as a new file.");
+                let rows = [
+                    ("Document properties", report.info_links_removed),
+                    ("XMP metadata", report.xmp_links_removed),
+                    ("Associated files", report.associated_file_links_removed),
+                    ("Embedded file lists", report.embedded_file_name_trees_removed),
+                    ("Script lists", report.javascript_name_trees_removed),
+                    ("Portfolios", report.collections_removed),
+                    ("Actions", report.action_links_removed),
+                    ("Automatic triggers", report.automatic_triggers_removed),
+                    ("Attachment icons", report.attachment_annotations_removed.len()),
+                    ("Unused objects", report.unreachable_objects_removed),
+                    ("Old file containers", report.transport_containers_removed),
+                ];
+                egui::Grid::new("sanitize-report").num_columns(2).show(ui, |ui| {
+                    for (name, count) in rows {
+                        if count > 0 {
+                            ui.label(name);
+                            ui.label(format!("{count} removed"));
+                            ui.end_row();
+                        }
+                    }
+                });
+                if rows.iter().all(|(_, count)| *count == 0) {
+                    ui.label("Nothing to remove was found.");
+                }
             } else {
-                ui.label("Remove supported Info/XMP metadata, file associations, attachment icons, actions and automatic triggers. Discard unreachable data through a full rewrite into a separate unsaved tab.");
-                ui.label("Linked/tagged/locked attachments, unsupported appearances, XFA, rich media or retained private aliases may be refused. A failed request preserves your original tab.");
-                if !current {ui.colored_label(egui::Color32::YELLOW,"The source changed or became unavailable. Close this dialog and review it again.");}
+                ui.label("Makes a copy without document properties, attachments, scripts, actions and unused data. This document stays unchanged.");
+                if !current {
+                    ui.colored_label(danger, "The document changed. Close this panel and start again.");
+                }
             }
-            ui.separator();ui.label(LIMITATION);
-            if let Some(error)=&dialog.error {ui.colored_label(egui::Color32::LIGHT_RED,error);}
+            crate::style::limits(ui, LIMITATION);
+            if let Some(error) = &dialog.error {
+                ui.colored_label(danger, error);
+            }
+            });
             ui.horizontal(|ui| {
-                if dialog.report.is_none() && ui.add_enabled(current && !self.busy && self.pending_saves.is_empty() && dialog.expected_id.is_none() && self.tabs.len()<crate::worker::MAX_TABS && self.next_id!=0 && self.next_id!=u64::MAX,egui::Button::new("Create separate copy")).clicked() {apply=true;}
-                if ui.add_enabled(dialog.expected_id.is_none(),egui::Button::new(if dialog.report.is_some(){"Done"}else{"Cancel"})).clicked() {close=true;}
+                if dialog.report.is_none() {
+                    let ready = current
+                        && !self.busy
+                        && self.pending_saves.is_empty()
+                        && dialog.expected_id.is_none()
+                        && self.tabs.len() < crate::worker::MAX_TABS
+                        && self.next_id != 0
+                        && self.next_id != u64::MAX;
+                    apply = ui
+                        .add_enabled(
+                            ready,
+                            crate::style::primary("Create cleaned copy", ui.visuals().dark_mode),
+                        )
+                        .clicked();
+                }
+                let label = if dialog.report.is_some() { "Done" } else { "Cancel" };
+                close = ui
+                    .add_enabled(dialog.expected_id.is_none(), egui::Button::new(label))
+                    .clicked();
             });
         });
         if apply {
@@ -243,7 +288,8 @@ mod tests {
         assert_eq!(app.active, Some(2));
         assert!(app.tabs[1].status.dirty);
         assert!(app.sanitize_dialog.as_ref().unwrap().report.is_some());
-        assert!(app.message.contains("private data may remain"));
+        assert!(app.message.contains("cleaned copy"));
+        assert!(LIMITATION.contains("not a privacy certificate"));
     }
 
     #[test]

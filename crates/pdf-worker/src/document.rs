@@ -1,5 +1,6 @@
 //! Typed, path-free document operations executed by the resource-limited child.
 use crate::{PayloadKind, Reply, Request};
+pub use pdf_convert::PageSize as ImagePageSize;
 use pdf_core::{DocumentInfo, DocumentMetadata, PageInfo, PdfDocument};
 use serde::{Deserialize, Serialize};
 
@@ -9,6 +10,10 @@ pub const MAX_PASSWORD_BYTES: usize = 4096;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ReadOperation {
+    /// Paragraphs, titles and other editable text of a page.
+    PageText {
+        page: u32,
+    },
     ContentText {
         page: u32,
         offset: u32,
@@ -30,12 +35,27 @@ pub enum ReadOperation {
     Text {
         page: u32,
     },
+    /// Positioned glyphs of a zero-based page.
+    Layout {
+        page: usize,
+    },
     Metadata,
+    /// Bookmarks, links and comments of the whole document.
+    Guide,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "operation", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Operation {
+    PageText {
+        page: u32,
+    },
+    ReplaceText {
+        request: pdf_core::TextReplacement,
+    },
+    ShrinkPictures {
+        options: pdf_convert::Shrink,
+    },
     ContentText {
         page: u32,
         offset: u32,
@@ -65,8 +85,21 @@ pub enum Operation {
     Text {
         page: u32,
     },
+    Layout {
+        page: usize,
+    },
     Metadata,
+    Guide,
     Sanitize,
+    /// Boxes around everything a search finds on these pages.
+    FindAreas {
+        first: u32,
+        last: u32,
+        search: pdf_convert::AreaSearch,
+    },
+    RedactAreas {
+        request: pdf_convert::AreaRedaction,
+    },
     RedactText {
         request: pdf_core::TextRedactionRequest,
     },
@@ -84,20 +117,58 @@ pub enum Operation {
         mutation: Mutation,
     },
     PrepareSave,
+    /// An encrypted copy. Both passwords follow the PDF in the payload.
+    Protect {
+        open_bytes_len: u32,
+        owner_bytes_len: u32,
+        allow_printing: bool,
+        allow_copying: bool,
+        allow_changes: bool,
+    },
+    /// A copy without a password. The password follows the PDF in the payload.
+    Unprotect {
+        password_bytes_len: u32,
+    },
+    Export {
+        request: ExportRequest,
+    },
     ExtractPages {
         pages: Vec<u32>,
     },
     Images {
         lengths: Vec<usize>,
+        #[serde(default)]
+        size: ImagePageSize,
     },
     Merge {
         lengths: Vec<usize>,
     },
 }
 
+/// Files made from a document, for use outside a PDF.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "export", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ExportRequest {
+    /// One page as a picture.
+    Page {
+        page: u32,
+        dpi: u16,
+        format: pdf_convert::PictureFormat,
+    },
+    /// The pictures one page shows, as PNG files at their own size.
+    Pictures { page: u32 },
+    Text {
+        pages: Vec<u32>,
+        format: pdf_core::TextFormat,
+    },
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "mutation", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Mutation {
+    PageText {
+        edit: pdf_core::PageTextEdit,
+    },
     ContentTextEmbeddedFont {
         page: u32,
         source_fingerprint: [u8; 32],
@@ -139,6 +210,22 @@ pub enum Mutation {
         page: u32,
         font_bytes_len: u32,
     },
+    /// The complete new list.
+    Bookmarks {
+        bookmarks: Vec<pdf_core::Bookmark>,
+    },
+    /// Fields or marks become page content.
+    Flatten {
+        what: pdf_core::Flatten,
+    },
+    Watermark {
+        watermark: pdf_core::Watermark,
+        page: u32,
+        font_bytes_len: u32,
+    },
+    Markup {
+        markup: pdf_core::Markup,
+    },
     Note {
         change: NoteChange,
     },
@@ -166,6 +253,24 @@ pub enum Mutation {
     Rotate {
         page: u32,
         degrees: i64,
+    },
+    RotatePages {
+        pages: Vec<u32>,
+        degrees: i64,
+    },
+    /// All pages in their new order.
+    Arrange {
+        order: Vec<u32>,
+        page: u32,
+    },
+    /// Every page of a second document, sent behind the first, before `position`.
+    InsertPages {
+        position: u32,
+        pdf_bytes_len: u32,
+    },
+    /// A JSON list of word layers follows the PDF in the payload.
+    Words {
+        words_bytes_len: u32,
     },
     Move {
         page: u32,
@@ -245,6 +350,17 @@ pub struct RasterResult {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "result", rename_all = "snake_case", deny_unknown_fields)]
 pub enum DocumentResult {
+    PageText {
+        text: pdf_core::PageText,
+    },
+    TextReplaced {
+        info: DocumentInfo,
+        report: pdf_core::TextReplacementReport,
+    },
+    PicturesShrunk {
+        info: DocumentInfo,
+        report: pdf_convert::ShrinkReport,
+    },
     ContentText {
         inventory: ContentTextPage,
     },
@@ -269,6 +385,13 @@ pub enum DocumentResult {
         info: DocumentInfo,
         report: pdf_core::TextRedactionReport,
     },
+    Areas {
+        areas: Vec<pdf_convert::Area>,
+    },
+    AreasRedacted {
+        info: DocumentInfo,
+        report: pdf_convert::AreaRedactionReport,
+    },
     RedactionVerified {},
     ImagesRedacted {
         info: DocumentInfo,
@@ -282,6 +405,12 @@ pub enum DocumentResult {
     Info {
         info: DocumentInfo,
     },
+    Protected {},
+    /// Sizes of the files in the payload.
+    Files {
+        lengths: Vec<usize>,
+        left_out: usize,
+    },
     Render {
         raster: RasterResult,
     },
@@ -289,13 +418,99 @@ pub enum DocumentResult {
         text: String,
         truncated: bool,
     },
+    Layout {
+        layout: LayoutReport,
+    },
     Metadata {
         metadata: DocumentMetadata,
+    },
+    Guide {
+        guide: pdf_core::Guide,
     },
     Document {
         info: DocumentInfo,
         selected_page: Option<usize>,
     },
+}
+
+/// Positioned page text. Coordinates are unrotated PDF user-space points, rounded
+/// to hundredths to keep dense pages inside the control budget.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LayoutReport {
+    /// Text, line number and the corners along the text direction: bottom-left,
+    /// bottom-right, top-right, top-left.
+    pub glyphs: Vec<(String, u32, [f32; 8])>,
+    pub truncated: bool,
+}
+
+impl LayoutReport {
+    /// Whether there is more on the page than a number or a stamp.
+    pub fn has_text(&self) -> bool {
+        let layout = pdf_render::PageLayout::from(self.clone());
+        pdf_convert::has_text(&layout)
+    }
+
+    /// Check a child response before the interface uses it.
+    pub fn validate(&self) -> Result<(), String> {
+        if self.glyphs.len() > pdf_render::MAX_LAYOUT_GLYPHS * 2 {
+            return Err("Page layout exceeds its glyph limit".into());
+        }
+        let mut line = 0;
+        for (text, next, corners) in &self.glyphs {
+            if text.is_empty()
+                || text.len() > 64
+                || *next < line
+                || *next as usize > self.glyphs.len()
+                || corners
+                    .iter()
+                    .any(|value| !value.is_finite() || value.abs() > 1.0e6)
+            {
+                return Err("Invalid page layout glyph".into());
+            }
+            line = *next;
+        }
+        Ok(())
+    }
+}
+
+impl From<LayoutReport> for pdf_render::PageLayout {
+    fn from(report: LayoutReport) -> Self {
+        Self {
+            glyphs: report
+                .glyphs
+                .into_iter()
+                .map(
+                    |(text, line, [a, b, c, d, e, f, g, h])| pdf_render::LayoutGlyph {
+                        text,
+                        quad: [[a, b], [c, d], [e, f], [g, h]],
+                        line,
+                    },
+                )
+                .collect(),
+            truncated: report.truncated,
+        }
+    }
+}
+
+impl From<pdf_render::PageLayout> for LayoutReport {
+    fn from(layout: pdf_render::PageLayout) -> Self {
+        let round = |value: f32| (value * 100.0).round() / 100.0;
+        Self {
+            glyphs: layout
+                .glyphs
+                .into_iter()
+                .map(|glyph| {
+                    let mut corners = [0.0; 8];
+                    for (target, value) in corners.iter_mut().zip(glyph.quad.iter().flatten()) {
+                        *target = round(*value);
+                    }
+                    (glyph.text, glyph.line, corners)
+                })
+                .collect(),
+            truncated: layout.truncated,
+        }
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -376,6 +591,10 @@ pub fn split_slices<'a>(
     Ok(result)
 }
 
+/// Resolutions for pictures of pages, in dots per inch.
+pub const MIN_EXPORT_DPI: u16 = 36;
+pub const MAX_EXPORT_DPI: u16 = 600;
+
 /// No request contains a filesystem path. Call this only in the bounded child;
 /// transport limits do not make direct in-process calls a hostile-file sandbox.
 pub fn execute_document(request: Request) -> Result<Reply, String> {
@@ -452,6 +671,18 @@ fn execute(request: Request) -> Result<Reply, String> {
                     vec![],
                 )
             }
+            // Later work uses an intact copy, so that every reader sees the same pages.
+            Ok(document)
+                if document
+                    .info()
+                    .is_ok_and(|info| info.repaired && info.signature_fields == 0) =>
+            {
+                let payload = document
+                    .verified_bytes()
+                    .map_err(|error| error.to_string())?;
+                let info = document.info().map_err(|error| error.to_string())?;
+                reply(DocumentResult::Info { info }, PayloadKind::Pdf, payload)
+            }
             Ok(document) => read_reply(&document, ReadOperation::Info, Some(&request.payload)),
             Err(error) if error.is_invalid_password() => reply(
                 DocumentResult::PasswordRequired { incorrect: false },
@@ -515,8 +746,73 @@ fn execute(request: Request) -> Result<Reply, String> {
         }
         return read_reply(&document, read.clone(), None);
     }
-    if let Operation::Images { lengths } = operation {
-        return images(&request.payload, &lengths);
+    if let Operation::Protect {
+        open_bytes_len,
+        owner_bytes_len,
+        allow_printing,
+        allow_copying,
+        allow_changes,
+    } = operation
+    {
+        let (rest, owner) = secret_suffix(&request.payload, owner_bytes_len)?;
+        let (pdf, open) = secret_suffix(rest, open_bytes_len)?;
+        let protection = pdf_core::Protection {
+            open_password: open.into(),
+            owner_password: owner.into(),
+            allow_printing,
+            allow_copying,
+            allow_changes,
+        };
+        let bytes = PdfDocument::from_bytes(pdf, None)
+            .and_then(|document| document.protected_bytes(&protection))
+            .map_err(|error| error.to_string())?;
+        return reply(DocumentResult::Protected {}, PayloadKind::Pdf, bytes);
+    }
+    if let Operation::Unprotect { password_bytes_len } = operation {
+        let (pdf, password) = secret_suffix(&request.payload, password_bytes_len)?;
+        let copy = PdfDocument::from_bytes(pdf, Some(password))
+            .and_then(|document| document.unprotected(password))
+            .map_err(|error| error.to_string())?;
+        return document_reply(copy, Some(0));
+    }
+    if let Operation::FindAreas {
+        first,
+        last,
+        search,
+    } = operation
+    {
+        if first == 0 || first > last || last as usize > pdf_core::MAX_PAGES {
+            return Err("The search needs a range of pages".into());
+        }
+        let mut areas = Vec::new();
+        for page in first..=last {
+            areas.extend(
+                pdf_convert::find_areas(&request.payload, page, &search)
+                    .map_err(|error| format!("Page {page}: {error}"))?,
+            );
+            if areas.len() > pdf_convert::MAX_AREAS {
+                return Err("More than 5,000 matches. Use longer words.".into());
+            }
+        }
+        return reply(DocumentResult::Areas { areas }, PayloadKind::None, vec![]);
+    }
+    if let Operation::RedactAreas { request: wanted } = operation {
+        let (copy, report) = PdfDocument::from_bytes(&request.payload, None)
+            .and_then(|document| pdf_convert::redact_areas(&document, &wanted))
+            .map_err(|error| error.to_string())?;
+        let info = copy.info().map_err(|error| error.to_string())?;
+        let bytes = copy.verified_bytes().map_err(|error| error.to_string())?;
+        return reply(
+            DocumentResult::AreasRedacted { info, report },
+            PayloadKind::Pdf,
+            bytes,
+        );
+    }
+    if let Operation::Export { request: wanted } = operation {
+        return export(&request.payload, &wanted);
+    }
+    if let Operation::Images { lengths, size } = operation {
+        return images(&request.payload, &lengths, size);
     }
     if let Operation::Merge { lengths } = operation {
         return merge(&request.payload, &lengths);
@@ -554,9 +850,14 @@ fn execute(request: Request) -> Result<Reply, String> {
     if let Operation::Edit {
         mutation:
             Mutation::PageNumbers {
-                numbering,
                 page,
                 font_bytes_len,
+                ..
+            }
+            | Mutation::Watermark {
+                page,
+                font_bytes_len,
+                ..
             },
     } = &operation
     {
@@ -575,10 +876,59 @@ fn execute(request: Request) -> Result<Reply, String> {
         document
             .validate_selection(&[*page])
             .map_err(|e| e.to_string())?;
-        document
-            .add_page_numbers(numbering, font)
-            .map_err(|e| e.to_string())?;
+        match &operation {
+            Operation::Edit {
+                mutation: Mutation::PageNumbers { numbering, .. },
+            } => document.add_page_numbers(numbering, font),
+            Operation::Edit {
+                mutation: Mutation::Watermark { watermark, .. },
+            } => document.add_watermark(watermark, font),
+            _ => return Err("This edit needs a font".into()),
+        }
+        .map_err(|e| e.to_string())?;
         return document_reply(document, Some(*page as usize - 1));
+    }
+    if let Operation::Edit {
+        mutation: Mutation::Words { words_bytes_len },
+    } = &operation
+    {
+        let split = request
+            .payload
+            .len()
+            .checked_sub(*words_bytes_len as usize)
+            .filter(|split| *split > 0 && *words_bytes_len > 0)
+            .ok_or("The words are missing")?;
+        let (pdf, words) = request.payload.split_at(split);
+        let layers: Vec<pdf_core::WordLayer> =
+            serde_json::from_slice(words).map_err(|error| error.to_string())?;
+        let mut document = PdfDocument::from_bytes(pdf, None).map_err(|error| error.to_string())?;
+        document
+            .add_words(&layers)
+            .map_err(|error| error.to_string())?;
+        return document_reply(document, None);
+    }
+    if let Operation::Edit {
+        mutation: Mutation::InsertPages {
+            position,
+            pdf_bytes_len,
+        },
+    } = &operation
+    {
+        let split = request
+            .payload
+            .len()
+            .checked_sub(*pdf_bytes_len as usize)
+            .filter(|split| *split > 0 && *pdf_bytes_len > 0)
+            .ok_or("Both documents need content")?;
+        let (pdf, other) = request.payload.split_at(split);
+        let mut document = PdfDocument::from_bytes(pdf, None).map_err(|error| error.to_string())?;
+        let other = PdfDocument::from_bytes(other, None)
+            .map_err(|error| format!("The other document cannot be used: {error}"))?;
+        let pages = other.all_pages();
+        document
+            .insert_pages(&other, &pages, *position)
+            .map_err(|error| error.to_string())?;
+        return document_reply(document, Some(*position as usize - 1));
     }
     if let Operation::Edit {
         mutation:
@@ -747,6 +1097,58 @@ fn execute(request: Request) -> Result<Reply, String> {
                 payload,
             )
         }
+        Operation::PageText { page } => read_reply(
+            &document,
+            ReadOperation::PageText { page },
+            Some(&request.payload),
+        ),
+        Operation::ReplaceText { request } => {
+            let report = document
+                .replace_text(&request)
+                .map_err(|error| error.to_string())?;
+            if report.replaced == 0 {
+                let info = document.info().map_err(|error| error.to_string())?;
+                return reply(
+                    DocumentResult::TextReplaced { info, report },
+                    PayloadKind::None,
+                    vec![],
+                );
+            }
+            let payload = document
+                .verified_bytes()
+                .map_err(|error| error.to_string())?;
+            let info = PdfDocument::from_bytes(&payload, None)
+                .and_then(|document| document.info())
+                .map_err(|error| error.to_string())?;
+            reply(
+                DocumentResult::TextReplaced { info, report },
+                PayloadKind::Pdf,
+                payload,
+            )
+        }
+        Operation::ShrinkPictures { options } => {
+            let report = pdf_convert::shrink_pictures(&mut document, &request.payload, options)
+                .map_err(|error| error.to_string())?;
+            if report.changed == 0 {
+                let info = document.info().map_err(|error| error.to_string())?;
+                return reply(
+                    DocumentResult::PicturesShrunk { info, report },
+                    PayloadKind::None,
+                    vec![],
+                );
+            }
+            let payload = document
+                .verified_bytes()
+                .map_err(|error| error.to_string())?;
+            let info = PdfDocument::from_bytes(&payload, None)
+                .and_then(|document| document.info())
+                .map_err(|error| error.to_string())?;
+            reply(
+                DocumentResult::PicturesShrunk { info, report },
+                PayloadKind::Pdf,
+                payload,
+            )
+        }
         Operation::ContentText { page, offset } => read_reply(
             &document,
             ReadOperation::ContentText { page, offset },
@@ -782,9 +1184,15 @@ fn execute(request: Request) -> Result<Reply, String> {
             ReadOperation::Text { page },
             Some(&request.payload),
         ),
+        Operation::Layout { page } => read_reply(
+            &document,
+            ReadOperation::Layout { page },
+            Some(&request.payload),
+        ),
         Operation::Metadata => {
             read_reply(&document, ReadOperation::Metadata, Some(&request.payload))
         }
+        Operation::Guide => read_reply(&document, ReadOperation::Guide, Some(&request.payload)),
         Operation::Edit { mutation } => {
             let selected_page = apply(&mut document, mutation)?;
             document_reply(document, selected_page)
@@ -859,6 +1267,13 @@ fn execute(request: Request) -> Result<Reply, String> {
                 .extract_pages(&pages)
                 .map_err(|error| error.to_string())?;
             document_reply(extracted, Some(0))
+        }
+        Operation::FindAreas { .. }
+        | Operation::RedactAreas { .. }
+        | Operation::Protect { .. }
+        | Operation::Unprotect { .. }
+        | Operation::Export { .. } => {
+            unreachable!("copies and exports handled before PDF parsing")
         }
         Operation::Images { .. } => unreachable!("images handled before PDF parsing"),
         Operation::Merge { .. } => unreachable!("merge handled before PDF parsing"),
@@ -937,6 +1352,15 @@ fn read_reply(
     original: Option<&[u8]>,
 ) -> Result<Reply, String> {
     match operation {
+        ReadOperation::PageText { page } => reply(
+            DocumentResult::PageText {
+                text: document
+                    .page_text(page)
+                    .map_err(|error| error.to_string())?,
+            },
+            PayloadKind::None,
+            vec![],
+        ),
         ReadOperation::ContentText { page, offset } => {
             let source =
                 original.ok_or("Encrypted content inventory requires its ciphertext binding")?;
@@ -1071,9 +1495,19 @@ fn read_reply(
             )
         }
         ReadOperation::Text { page } => {
-            let mut text = document
-                .extract_text(&[page])
-                .map_err(|error| error.to_string())?;
+            let layout = (page as usize)
+                .checked_sub(1)
+                .and_then(|index| match original {
+                    Some(original) => pdf_render::page_layout(original, index).ok(),
+                    None => document.decrypted_page_layout(index).ok(),
+                });
+            let mut text = match layout {
+                Some(layout) if !layout.truncated => layout.text(),
+                // Text can often be read where the page cannot be drawn, and in full.
+                _ => document
+                    .extract_text(&[page])
+                    .map_err(|error| error.to_string())?,
+            };
             let truncated = text.len() > MAX_TEXT_BYTES;
             if truncated {
                 let mut end = MAX_TEXT_BYTES;
@@ -1088,6 +1522,30 @@ fn read_reply(
                 vec![],
             )
         }
+        ReadOperation::Layout { page } => {
+            let layout = match original {
+                Some(original) => {
+                    pdf_render::page_layout(original, page).map_err(|error| error.to_string())?
+                }
+                None => document
+                    .decrypted_page_layout(page)
+                    .map_err(|error| error.to_string())?,
+            };
+            reply(
+                DocumentResult::Layout {
+                    layout: layout.into(),
+                },
+                PayloadKind::None,
+                vec![],
+            )
+        }
+        ReadOperation::Guide => reply(
+            DocumentResult::Guide {
+                guide: document.guide().map_err(|error| error.to_string())?,
+            },
+            PayloadKind::None,
+            vec![],
+        ),
         ReadOperation::Metadata => reply(
             DocumentResult::Metadata {
                 metadata: document.metadata().map_err(|error| error.to_string())?,
@@ -1134,6 +1592,12 @@ fn document_reply(document: PdfDocument, selected_page: Option<usize>) -> Result
 
 fn apply(document: &mut PdfDocument, mutation: Mutation) -> Result<Option<usize>, String> {
     let selected = match mutation {
+        Mutation::PageText { edit } => {
+            document
+                .edit_page_text(&edit)
+                .map_err(|error| error.to_string())?;
+            Some(edit.page as usize - 1)
+        }
         Mutation::ContentTextFace {
             page,
             source_fingerprint: _,
@@ -1163,6 +1627,12 @@ fn apply(document: &mut PdfDocument, mutation: Mutation) -> Result<Option<usize>
                 .replace_content_text(page, &changes)
                 .map_err(|error| error.to_string())?;
             Some(page as usize - 1)
+        }
+        Mutation::Markup { markup } => {
+            document
+                .add_markup(&markup)
+                .map_err(|error| error.to_string())?;
+            Some(markup.page as usize - 1)
         }
         Mutation::Note { change } => {
             let page = change.page();
@@ -1218,7 +1688,10 @@ fn apply(document: &mut PdfDocument, mutation: Mutation) -> Result<Option<usize>
         | Mutation::TextOverlay { .. }
         | Mutation::ContentTextEmbeddedFont { .. }
         | Mutation::PageNumbers { .. }
+        | Mutation::Watermark { .. }
         | Mutation::ImageOverlay { .. }
+        | Mutation::InsertPages { .. }
+        | Mutation::Words { .. }
         | Mutation::ReplaceImage { .. } => {
             return Err("Text font payload was not split before PDF parsing".into());
         }
@@ -1264,6 +1737,33 @@ fn apply(document: &mut PdfDocument, mutation: Mutation) -> Result<Option<usize>
                 .rotate(&[page], degrees)
                 .map_err(|error| error.to_string())?;
             None
+        }
+        Mutation::Bookmarks { bookmarks } => {
+            document
+                .set_bookmarks(&bookmarks)
+                .map_err(|error| error.to_string())?;
+            None
+        }
+        Mutation::Flatten { what } => {
+            document.flatten(what).map_err(|error| error.to_string())?;
+            None
+        }
+        Mutation::RotatePages { pages, degrees } => {
+            document
+                .rotate(&pages, degrees)
+                .map_err(|error| error.to_string())?;
+            None
+        }
+        Mutation::Arrange { order, page } => {
+            document
+                .reorder(&order)
+                .map_err(|error| error.to_string())?;
+            Some(
+                order
+                    .iter()
+                    .position(|old| *old == page)
+                    .ok_or("Current page is outside the document")?,
+            )
         }
         Mutation::Move { page, earlier } => {
             let count = document.page_count();
@@ -1375,7 +1875,89 @@ fn merge(payload: &[u8], lengths: &[usize]) -> Result<Reply, String> {
     document_reply(merged, Some(0))
 }
 
-fn images(payload: &[u8], lengths: &[usize]) -> Result<Reply, String> {
+/// The PDF, and the secret that follows it.
+fn secret_suffix(payload: &[u8], length: u32) -> Result<(&[u8], &str), String> {
+    let length = length as usize;
+    if length > MAX_PASSWORD_BYTES {
+        return Err("Password exceeds 4096 UTF-8 bytes".into());
+    }
+    let split = payload
+        .len()
+        .checked_sub(length)
+        .filter(|split| *split > 0)
+        .ok_or("Password length leaves no PDF input")?;
+    let (rest, secret) = payload.split_at(split);
+    let secret = std::str::from_utf8(secret).map_err(|_| "Password must be UTF-8")?;
+    Ok((rest, secret))
+}
+
+fn export(bytes: &[u8], request: &ExportRequest) -> Result<Reply, String> {
+    let page_index = |page: u32| {
+        (page as usize)
+            .checked_sub(1)
+            .ok_or_else(|| "Page numbers start at 1".to_owned())
+    };
+    let (files, left_out) = match request {
+        ExportRequest::Page { page, dpi, format } => {
+            if !(MIN_EXPORT_DPI..=MAX_EXPORT_DPI).contains(dpi) {
+                return Err("Pictures of pages can have 36 to 600 dots per inch".into());
+            }
+            let image = pdf_render::render_page(bytes, page_index(*page)?, f32::from(*dpi) / 72.0)
+                .map_err(|error| match error {
+                    pdf_render::RenderError::OutputTooLarge => {
+                        "This page is too large for that resolution. Choose a lower one.".into()
+                    }
+                    error => error.to_string(),
+                })?;
+            let file = pdf_convert::encode_picture(
+                &image.rgba,
+                image.width,
+                image.height,
+                *format,
+                Some(*dpi),
+            )
+            .map_err(|error| error.to_string())?;
+            (vec![file], 0)
+        }
+        ExportRequest::Pictures { page } => {
+            let found = pdf_render::page_pictures(bytes, page_index(*page)?)
+                .map_err(|error| error.to_string())?;
+            let mut files = Vec::with_capacity(found.items.len());
+            for picture in &found.items {
+                files.push(
+                    pdf_convert::encode_picture(
+                        &picture.rgba,
+                        picture.width,
+                        picture.height,
+                        pdf_convert::PictureFormat::Png,
+                        None,
+                    )
+                    .map_err(|error| error.to_string())?,
+                );
+            }
+            (files, found.left_out)
+        }
+        ExportRequest::Text { pages, format } => {
+            let document =
+                PdfDocument::from_bytes(bytes, None).map_err(|error| error.to_string())?;
+            let text = document
+                .export_text(pages, *format)
+                .map_err(|error| error.to_string())?;
+            (vec![text.into_bytes()], 0)
+        }
+    };
+    let lengths = files.iter().map(Vec::len).collect::<Vec<_>>();
+    if lengths.iter().sum::<usize>() > crate::MAX_PDF_BYTES {
+        return Err("The exported files exceed 128 MiB".into());
+    }
+    reply(
+        DocumentResult::Files { lengths, left_out },
+        PayloadKind::Files,
+        files.concat(),
+    )
+}
+
+fn images(payload: &[u8], lengths: &[usize], size: ImagePageSize) -> Result<Reply, String> {
     if lengths.is_empty() || lengths.len() > pdf_core::MAX_PAGES {
         return Err("Select 1–20,000 image pages".into());
     }
@@ -1395,7 +1977,8 @@ fn images(payload: &[u8], lengths: &[usize]) -> Result<Reply, String> {
     if position != payload.len() {
         return Err("Image payload contains unclaimed bytes".into());
     }
-    let converted = pdf_convert::images_to_pdf(&sources).map_err(|error| error.to_string())?;
+    let converted =
+        pdf_convert::images_to_pages(&sources, size).map_err(|error| error.to_string())?;
     document_reply(converted.document, Some(0))
 }
 

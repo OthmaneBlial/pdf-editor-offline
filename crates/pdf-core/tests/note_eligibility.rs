@@ -46,6 +46,8 @@ fn note_reply_codec_rejects_unknown_fields_and_roundtrips_identity() {
         contents: "中文 😀".into(),
         author: "Reviewer".into(),
         flags: 4,
+        kind: pdf_core::NoteKind::Highlight,
+        color: Some([1.0, 0.5, 0.0]),
     };
     let mut json = serde_json::to_value(&note).unwrap();
     assert_eq!(serde_json::from_value::<Note>(json.clone()).unwrap(), note);

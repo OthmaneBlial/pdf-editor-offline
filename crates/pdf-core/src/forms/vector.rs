@@ -281,21 +281,6 @@ impl PdfDocument {
         }
         let id = self.pages[request.page as usize - 1];
         let mut budget = Budget::new();
-        let catalog = budget
-            .resolve(&self.document, self.document.trailer.get(b"Root")?)?
-            .1
-            .as_dict()?;
-        if catalog.has(b"StructTreeRoot")
-            || self
-                .document
-                .get_object(id)?
-                .as_dict()?
-                .has(b"StructParents")
-        {
-            return Err(Error::Refused(
-                "vector overlays on tagged pages need semantic tagging support",
-            ));
-        }
         let mut source = Vec::new();
         let mut ids = Vec::new();
         if let Ok(v) = self.document.get_object(id)?.as_dict()?.get(b"Contents") {
@@ -309,12 +294,14 @@ impl PdfDocument {
                 0,
             )?;
         }
-        if overlay::balanced(&source)?
+        let original = overlay::inspect(&source)?;
+        if original
+            .operators
             .saturating_add(operations.len())
-            .saturating_add(6)
-            > 100_000
+            .saturating_add(9)
+            > 500_000
         {
-            return Err(Error::Limit("vector overlay exceeds 100000 operators"));
+            return Err(Error::Limit("vector overlay exceeds 500000 operators"));
         }
         let resources = crate::structure::inherited_raw(&self.document, id, b"Resources")?
             .map(|v| {
@@ -338,11 +325,11 @@ impl PdfDocument {
             }
         }
         let mut name = b"NativeVectorOverlay".to_vec();
-        for index in 0..=100_000 {
+        for index in 0..=500_000 {
             if !xobjects.is_some_and(|x| x.has(&name)) {
                 break;
             }
-            if index == 100_000 {
+            if index == 500_000 {
                 return Err(Error::Limit("vector resource name budget"));
             }
             name = format!("NativeVectorOverlay{index}").into_bytes();
@@ -364,22 +351,8 @@ impl PdfDocument {
         new_xobjects.set(name.clone(), form);
         new_resources.set("XObject", new_xobjects);
         let prefix = candidate.add_object(Stream::new(Dictionary::new(), b"q\n".to_vec()));
-        let suffix = candidate.add_object(Stream::new(
-            Dictionary::new(),
-            Content {
-                operations: vec![
-                    // A pending W/W* clipping operation is consumed when the
-                    // current path ends. End it inside the owned source state,
-                    // before Q restores the unclipped overlay graphics state.
-                    op("n", []),
-                    op("Q", []),
-                    op("q", []),
-                    Operation::new("Do", vec![Object::Name(name)]),
-                    op("Q", []),
-                ],
-            }
-            .encode()?,
-        ));
+        let suffix =
+            candidate.add_object(Stream::new(Dictionary::new(), original.paint(None, name)?));
         let mut new_contents = vec![Object::Reference(prefix)];
         new_contents.extend(ids.into_iter().map(Object::Reference));
         new_contents.push(Object::Reference(suffix));

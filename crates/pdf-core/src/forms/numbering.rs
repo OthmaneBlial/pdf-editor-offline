@@ -22,7 +22,15 @@ pub struct PageNumbering {
     pub size: f64,
     pub color: [f64; 3],
     pub alignment: TextAlignment,
+    /// What to write. `{page}` stands for the number, `{pages}` for the last one.
+    #[serde(default = "number_only")]
+    pub text: String,
 }
+
+fn number_only() -> String {
+    "{page}".into()
+}
+
 impl PdfDocument {
     /// Number unique selected pages in document order, upright as viewed.
     /// Every page is planned before one candidate is published; errors leave
@@ -48,6 +56,13 @@ impl PdfDocument {
         {
             return Err(Error::Invalid("numbering margin or height is invalid"));
         }
+        if numbering.text.trim().is_empty() {
+            return Err(Error::Invalid("the header or footer needs a text"));
+        }
+        if numbering.text.len() > 1000 {
+            return Err(Error::Limit("the header or footer exceeds 1000 bytes"));
+        }
+        let last = numbering.start + pages.len() as u64 - 1;
         let info = self.info()?;
         let mut overlays = Vec::with_capacity(pages.len());
         for (index, page) in pages.into_iter().enumerate() {
@@ -99,7 +114,10 @@ impl PdfDocument {
                 TextOverlay {
                     page,
                     rectangle,
-                    value: (numbering.start + index as u64).to_string(),
+                    value: numbering
+                        .text
+                        .replace("{page}", &(numbering.start + index as u64).to_string())
+                        .replace("{pages}", &last.to_string()),
                     size: numbering.size,
                     color: numbering.color,
                     alignment: numbering.alignment,

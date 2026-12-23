@@ -55,7 +55,7 @@ fn parsed(doc: &PdfDocument) -> Document {
 }
 
 #[test]
-fn subset_preserves_inert_catalog_info_and_refuses_reference_values() {
+fn subset_preserves_catalog_info_without_removed_pages() {
     for indirect in [false, true] {
         let mut source = fixture();
         let metadata = dictionary! { "Producer" => Object::string_literal("MuPDF 1.28.2") };
@@ -84,9 +84,14 @@ fn subset_preserves_inert_catalog_info_and_refuses_reference_values() {
         .unwrap()
         .set("Info", dictionary! { "Custom" => removed });
     let mut doc = load(source);
-    let before = doc.to_bytes().unwrap();
-    assert!(matches!(doc.delete_pages(&[2]), Err(Error::Refused(_))));
-    assert_eq!(doc.to_bytes().unwrap(), before);
+    doc.delete_pages(&[2]).unwrap();
+    let saved = parsed(&doc);
+    let info = saved.catalog().unwrap().get(b"Info").unwrap();
+    assert_eq!(
+        info.as_dict().unwrap().get(b"Custom").unwrap(),
+        &Object::Null
+    );
+    assert!(!saved.objects.contains_key(&removed));
 }
 
 #[test]
@@ -173,7 +178,9 @@ fn reorder_preserves_catalog_forms_bookmarks_layers_tags_and_links() {
             .get(b"Annots")
             .unwrap()
     );
-    assert!(matches!(doc.delete_pages(&[1]), Err(Error::Refused(_))));
+    // The page the link leads to goes, and the link with it.
+    doc.delete_pages(&[2]).unwrap();
+    assert!(!parsed(&doc).objects.contains_key(&link));
 }
 
 #[test]
@@ -262,48 +269,7 @@ fn plain_subset_operations_keep_selection_order_and_original() {
 }
 
 #[test]
-fn subset_refuses_structures_and_external_page_references() {
-    for key in [
-        "Outlines",
-        "AcroForm",
-        "Names",
-        "OCProperties",
-        "StructTreeRoot",
-        "PageLabels",
-        "OpenAction",
-    ] {
-        let mut source = fixture();
-        source.catalog_mut().unwrap().set(key, dictionary! {});
-        let mut doc = load(source);
-        let before = doc.to_bytes().unwrap();
-        assert!(matches!(doc.extract_pages(&[1]), Err(Error::Refused(_))));
-        assert!(matches!(doc.delete_pages(&[2]), Err(Error::Refused(_))));
-        assert_eq!(doc.to_bytes().unwrap(), before);
-    }
-    let mut source = fixture();
-    let removed = *source.get_pages().get(&2).unwrap();
-    source.add_object(dictionary! { "Target" => removed });
-    assert!(matches!(
-        load(source).extract_pages(&[1]),
-        Err(Error::Refused(_))
-    ));
-}
-
-#[test]
-fn indexed_page_labels_and_signatures_block_unsafe_operations() {
-    let mut source = fixture();
-    source
-        .catalog_mut()
-        .unwrap()
-        .set("PageLabels", dictionary! {});
-    let mut doc = load(source);
-    let before = doc.to_bytes().unwrap();
-    assert!(matches!(doc.reorder(&[3, 2, 1]), Err(Error::Refused(_))));
-    assert!(matches!(
-        doc.insert_blank(1, 100.0, 100.0),
-        Err(Error::Refused(_))
-    ));
-    assert_eq!(doc.to_bytes().unwrap(), before);
+fn signatures_block_page_operations() {
     let mut source = fixture();
     source.add_object(dictionary! { "FT" => "Sig" });
     let mut doc = load(source);
@@ -634,80 +600,13 @@ fn duplication_normalizes_direct_resources_once_and_preserves_document_metadata(
 }
 
 #[test]
-fn duplication_refuses_unsafe_graphs_without_modifying_original_bytes() {
-    for key in [
-        "Outlines",
-        "AcroForm",
-        "Names",
-        "OCProperties",
-        "StructTreeRoot",
-        "PageLabels",
-        "OpenAction",
-    ] {
-        let mut source = fixture();
-        source.catalog_mut().unwrap().set(key, dictionary! {});
-        let mut doc = load(source);
-        let before = doc.to_bytes().unwrap();
-        assert!(matches!(doc.duplicate_pages(&[1]), Err(Error::Refused(_))));
-        assert!(doc.to_bytes().unwrap() == before);
-    }
-    for kind in 0..6 {
-        let mut source = fixture();
-        let page = *source.get_pages().get(&1).unwrap();
-        match kind {
-            0 => {
-                source
-                    .get_dictionary_mut(page)
-                    .unwrap()
-                    .set("Annots", vec![Object::Null]);
-            }
-            1 => {
-                source
-                    .get_dictionary_mut(page)
-                    .unwrap()
-                    .set("ID", Object::string_literal("opaque page identity"));
-            }
-            2 => {
-                source.add_object(dictionary! {"Target"=>page});
-            }
-            3 => {
-                source
-                    .get_dictionary_mut(page)
-                    .unwrap()
-                    .set("Group", dictionary! {"S"=>"Transparency","SelfPage"=>page});
-            }
-            4 => {
-                source.trailer.set("CustomPage", page);
-            }
-            5 => {
-                let root = source
-                    .catalog()
-                    .unwrap()
-                    .get(b"Pages")
-                    .unwrap()
-                    .as_reference()
-                    .unwrap();
-                source
-                    .get_dictionary_mut(root)
-                    .unwrap()
-                    .set("CustomPage", page);
-            }
-            _ => {
-                source.add_object(dictionary! {"FT"=>"Sig"});
-            }
-        }
-        let mut doc = load(source);
-        let before = doc.to_bytes().unwrap();
-        assert!(
-            matches!(doc.duplicate_pages(&[1]), Err(Error::Refused(_))),
-            "graph case {kind}"
-        );
-        assert!(doc.to_bytes().unwrap() == before);
-    }
+fn unusable_selections_change_nothing() {
     let mut doc = load(fixture());
     let before = doc.to_bytes().unwrap();
     for selection in [&[][..], &[0][..], &[4][..], &[1, 1][..]] {
         assert!(doc.duplicate_pages(selection).is_err());
+        assert!(doc.delete_pages(selection).is_err());
+        assert!(doc.extract_pages(selection).is_err());
         assert!(doc.to_bytes().unwrap() == before);
     }
 }

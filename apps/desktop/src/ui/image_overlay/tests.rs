@@ -45,14 +45,14 @@ fn signature_actions_retain_image_redaction_and_chosen_font_dialogs() {
     assert!(app.overlay_dialog.is_none());
 
     app.image_dialog = None;
-    app.open_content_text();
-    assert!(app.content_dialog.is_some());
+    app.open_text_tool();
+    assert!(app.text_tool.is_some());
     // The shared exclusive dialog guard must hold even after the asynchronous
     // inventory finishes and the actor's busy flag clears.
     app.busy = false;
     app.open_image_signature();
     app.open_typed_signature();
-    assert!(app.content_dialog.is_some());
+    assert!(app.text_tool.is_some());
     assert!(app.image_dialog.is_none() && app.overlay_dialog.is_none());
 }
 #[test]
@@ -109,13 +109,13 @@ fn competing_overlay_actions_preserve_the_first_open_dialog() {
         app.open_image_overlay();
         app.open_vector();
         app.open_text_overlay();
-        app.open_content_text();
+        app.open_text_tool();
         assert_eq!(
             [
                 app.image_dialog.is_some(),
                 app.overlay_dialog.is_some(),
                 app.vector_dialog.is_some(),
-                app.content_dialog.is_some()
+                app.text_tool.is_some()
             ],
             [first == 0, first == 1, first == 2, false],
             "only the first dialog may own the canvas"
@@ -206,7 +206,7 @@ fn actual_rotation_insert_button_error_and_draft_close_guard_are_live() {
     assert!(dialog.image_file.is_some());
     assert_eq!(app.tabs.len(), 1);
     assert!(!app.tabs[0].status.dirty);
-    click(&mut app, &context, "Discard image draft");
+    click(&mut app, &context, "Discard image");
     assert!(app.image_dialog.is_none());
 }
 #[test]
@@ -287,7 +287,7 @@ fn exercise_image_controls(signature: bool) {
         &mut app,
         &context,
         if signature {
-            "Add visual signature image"
+            "Add signature"
         } else {
             "Insert image"
         },

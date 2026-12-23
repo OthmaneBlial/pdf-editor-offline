@@ -112,47 +112,84 @@ impl EditorApp {
             tab.id == dialog.tab && tab.status.revision == dialog.revision && tab.editable()
         }) {
             self.organizer_dialog = None;
-            self.message = "Document changed. Open the page settings again.".into();
+            self.message = "The document changed. Open the tool again.".into();
             return;
         }
         let title = match dialog.kind {
-            Kind::Blank { .. } => "Insert blank page",
-            Kind::Crop { .. } => "Crop current page",
+            Kind::Blank { .. } => "New blank page",
+            Kind::Crop { .. } => "Crop this page",
         };
         let mut open = true;
         let mut apply = false;
         let mut cancel = false;
-        egui::Window::new(title).open(&mut open).collapsible(false).resizable(false)
-            .anchor(egui::Align2::CENTER_CENTER,egui::Vec2::ZERO).default_width(360.0)
-            .show(context,|ui| {
+        let mut valid = false;
+        crate::style::tool_panel(context, title).show(context, |ui| {
+            crate::style::body(ui, |ui| {
                 match &mut dialog.kind {
-                    Kind::Blank { position,width,height } => {
-                        ui.label("Insert before this page number. The last position appends a page.");
+                    Kind::Blank {
+                        position,
+                        width,
+                        height,
+                    } => {
                         ui.horizontal(|ui| {
-                            let label = ui.label("Position");
-                            ui.add(egui::DragValue::new(position).range(1..=dialog.page_count+1)).labelled_by(label.id);
+                            let label = ui.label(egui::RichText::new("New page number").weak());
+                            ui.add(egui::DragValue::new(position).range(1..=dialog.page_count + 1))
+                                .labelled_by(label.id);
                         });
-                        ui.label("Dimensions in PDF points (72 points = 1 inch).");
-                        numeric_field(ui,"Width",width,1.0..=1_000_000.0);
-                        numeric_field(ui,"Height",height,1.0..=1_000_000.0);
+                        numeric_field(ui, "Width", width, 1.0..=1_000_000.0);
+                        numeric_field(ui, "Height", height, 1.0..=1_000_000.0);
+                        ui.horizontal(|ui| {
+                            for (name, size) in
+                                [("A4", (595.28, 841.89)), ("Letter", (612.0, 792.0))]
+                            {
+                                if ui.button(name).clicked() {
+                                    (*width, *height) = size;
+                                }
+                            }
+                            if ui.button("Turn").clicked() {
+                                std::mem::swap(width, height);
+                            }
+                        });
                     }
                     Kind::Crop { rectangle } => {
-                        ui.label(format!("Page {} · unrotated PDF coordinates in points",dialog.page));
-                        ui.label("Cropping changes the visible area. Hidden content remains in the PDF; this is not redaction.");
-                        for (index,label) in ["Left (x₀)","Bottom (y₀)","Right (x₁)","Top (y₁)"].iter().enumerate() {
-                            let (lower,upper) = if index%2 == 0 { (dialog.media[0],dialog.media[2]) } else { (dialog.media[1],dialog.media[3]) };
-                            numeric_field(ui,label,&mut rectangle[index],lower..=upper);
+                        ui.label(format!(
+                            "Visible area of page {}, in points from the bottom left corner.",
+                            dialog.page
+                        ));
+                        for (index, label) in ["Left", "Bottom", "Right", "Top"].iter().enumerate()
+                        {
+                            let (lower, upper) = if index % 2 == 0 {
+                                (dialog.media[0], dialog.media[2])
+                            } else {
+                                (dialog.media[1], dialog.media[3])
+                            };
+                            numeric_field(ui, label, &mut rectangle[index], lower..=upper);
                         }
+                        ui.small("What is outside is hidden, not deleted. This is not redaction.");
                     }
                 }
-                let valid = dialog.valid();
-                if !valid { ui.colored_label(ui.visuals().error_fg_color,"Enter valid dimensions within the page bounds."); }
-                ui.add_space(8.0);
-                ui.horizontal(|ui| {
-                    apply = ui.add_enabled(valid && !self.busy,crate::style::primary("Apply",ui.visuals().dark_mode)).clicked();
-                    cancel = ui.button("Cancel").clicked();
-                });
+                valid = dialog.valid();
+                if !valid {
+                    ui.colored_label(
+                        ui.visuals().error_fg_color,
+                        "Enter a size that fits the page.",
+                    );
+                }
             });
+            ui.horizontal(|ui| {
+                let label = match dialog.kind {
+                    Kind::Blank { .. } => "Insert page",
+                    Kind::Crop { .. } => "Crop page",
+                };
+                apply = ui
+                    .add_enabled(
+                        valid && !self.busy,
+                        crate::style::primary(label, ui.visuals().dark_mode),
+                    )
+                    .clicked();
+                cancel = ui.button("Cancel").clicked();
+            });
+        });
         // Escape and the window close button cancel without editing.
         if cancel || context.input(|input| input.key_pressed(egui::Key::Escape)) {
             open = false;
@@ -160,7 +197,7 @@ impl EditorApp {
         if apply {
             let id = dialog.tab;
             let edit = dialog.edit();
-            if self.send(Command::Edit { id, edit }, "Applying page settings…") {
+            if self.send(Command::Edit { id, edit }, "Changing the page…") {
                 self.organizer_dialog = None;
             }
         } else if !open {
@@ -181,7 +218,8 @@ fn numeric_field(
             egui::DragValue::new(value)
                 .range(range)
                 .speed(1.0)
-                .max_decimals(2),
+                .max_decimals(2)
+                .suffix(" pt"),
         )
         .labelled_by(label.id);
     });
@@ -204,6 +242,7 @@ mod tests {
                     object_count: 5,
                     encrypted: false,
                     signature_fields: 0,
+                    repaired: false,
                     pages: vec![pdf_core::PageInfo {
                         number: 1,
                         media_box: [0.0, 0.0, 100.0, 80.0],

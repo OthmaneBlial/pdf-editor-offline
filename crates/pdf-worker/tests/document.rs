@@ -220,7 +220,7 @@ fn subsets_preserve_order_geometry_metadata_and_original_bytes() {
 }
 
 #[test]
-fn invalid_or_unsafe_subsets_refuse_without_a_successful_payload() {
+fn subsets_work_on_rich_files_and_invalid_ones_are_refused() {
     for signed in [false, true] {
         let bytes = fixture(signed);
         for pages in [vec![], vec![0], vec![3], vec![1, 1]] {
@@ -279,7 +279,7 @@ fn invalid_or_unsafe_subsets_refuse_without_a_successful_payload() {
             .join("../../tests/fixtures/pdfs")
             .join(name);
         let bytes = std::fs::read(path).expect("immutable corpus fixture");
-        for operation in [
+        for (operation_index, operation) in [
             Operation::ExtractPages { pages: vec![1] },
             Operation::Edit {
                 mutation: Mutation::DeletePages {
@@ -287,15 +287,19 @@ fn invalid_or_unsafe_subsets_refuse_without_a_successful_payload() {
                     page: 1,
                 },
             },
-        ] {
+        ]
+        .into_iter()
+        .enumerate()
+        {
             assert!(
                 execute_document(Request {
                     control: serde_json::to_value(operation)
                         .expect("valid synthetic selection fixture"),
                     payload: bytes.clone()
                 })
-                .is_err(),
-                "unsafe subset: {name}"
+                .is_ok()
+                    == matches!((name, operation_index), (_, 0) | ("bookmarks.pdf", _)),
+                "{name}"
             );
         }
     }
@@ -650,6 +654,7 @@ fn images_use_exact_bounded_slices_and_reply_with_a_real_verified_pdf() {
     let converted = run(
         Operation::Images {
             lengths: vec![RED_PNG.len(), RED_PNG.len()],
+            size: pdf_convert::PageSize::Pixels,
         },
         &payload,
     );

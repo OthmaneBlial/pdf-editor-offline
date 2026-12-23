@@ -218,18 +218,30 @@ pub(super) fn layout(
     plan: &WidgetPlan,
     work: &mut usize,
 ) -> Result<Layout> {
-    layout_box(
-        font,
-        value,
-        &BoxLayout {
+    let mut try_size = |size| {
+        let place = BoxLayout {
             width: plan.width,
             height: plan.height,
             padding: plan.padding,
-            size: plan.style.size,
+            size,
             alignment: plan.q,
+        };
+        layout_box(font, value, &place, work)
+    };
+    // Automatic sizes stop at 12 points, as in other programs.
+    let wanted = if plan.style.size > 0.0 {
+        plan.style.size
+    } else {
+        12.0
+    };
+    match try_size(wanted) {
+        // Too long for this size: write smaller, as long as it can be read.
+        Err(error @ Error::Refused(_)) => match try_size(0.0) {
+            Ok(layout) if layout.size >= wanted.min(super::SMALLEST) => Ok(layout),
+            _ => Err(error),
         },
-        work,
-    )
+        result => result,
+    }
 }
 pub(in crate::forms) fn layout_box(
     font: &mut FontPlan<'_>,

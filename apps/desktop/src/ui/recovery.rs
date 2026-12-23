@@ -40,22 +40,64 @@ fn restore_blocker(session: &RecoverySession, tabs: usize, busy: bool) -> Option
         Some("Wait for the current operation to finish.")
     } else if session.busy {
         Some("This session is still in use by another app window.")
-    } else if session.error.is_some() {
-        Some("This session needs attention and cannot be restored.")
+    } else if session.error.is_some() && session.documents == 0 {
+        Some("These copies are damaged and cannot be restored.")
     } else if session.documents == 0 {
-        Some("This session has no documents to restore.")
+        Some("This session is empty.")
     } else if session.documents > crate::worker::MAX_TABS.saturating_sub(tabs) {
-        Some("This session exceeds the available 16-tab capacity.")
+        Some("Close some documents first: at most 16 can be open.")
     } else {
         None
     }
 }
 
+/// The documents of a session by name.
+fn title(session: &RecoverySession) -> String {
+    let names: Vec<_> = session
+        .paths
+        .iter()
+        .filter_map(|path| path.file_name())
+        .map(|name| name.to_string_lossy())
+        .collect();
+    let more = |shown: usize| session.documents.saturating_sub(shown);
+    match names.as_slice() {
+        [] if session.documents == 1 => "Untitled document".into(),
+        [] if session.documents > 0 => format!("{} untitled documents", session.documents),
+        [] => "Copies of closed documents".into(),
+        [name] if more(1) == 0 => (*name).to_string(),
+        [name] => format!("{name} and {} more", more(1)),
+        [first, second] if more(2) == 0 => format!("{first} and {second}"),
+        [first, second, ..] => format!("{first}, {second} and {} more", more(2)),
+    }
+}
+
+fn age(past: std::time::SystemTime, now: std::time::SystemTime) -> String {
+    let minutes = now.duration_since(past).unwrap_or_default().as_secs() / 60;
+    let (count, unit) = match minutes {
+        0 => return "just now".into(),
+        1..60 => (minutes, "minute"),
+        60..1440 => (minutes / 60, "hour"),
+        _ => (minutes / 1440, "day"),
+    };
+    format!("{count} {unit}{} ago", if count == 1 { "" } else { "s" })
+}
+
+fn size(bytes: usize) -> String {
+    match bytes.div_ceil(1024) {
+        kilobytes @ 0..1024 => format!("{kilobytes} KB"),
+        kilobytes => format!("{:.1} MB", kilobytes as f64 / 1024.0),
+    }
+}
+
+/// Tell screen readers which document a repeated button belongs to.
+fn named(button: &egui::Response, enabled: bool, name: String) {
+    button.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, &name));
+}
+
 impl EditorApp {
     pub(super) fn open_recovery(&mut self) {
-        if self.content_dialog.is_some() {
-            self.message =
-                "Apply or discard the existing-text draft before opening recovery.".into();
+        if self.text_tool.is_some() {
+            self.message = "Finish the text edit first.".into();
             return;
         }
         self.recovery.open = true;
@@ -64,7 +106,7 @@ impl EditorApp {
     }
 
     fn refresh_recovery(&mut self) {
-        if self.send(Command::RecoveryList, "Checking local recovery copies…") {
+        if self.send(Command::RecoveryList, "Looking for unsaved work…") {
             self.recovery.pending = Some(Pending::List);
             self.recovery.error = None;
         }
@@ -87,7 +129,7 @@ impl EditorApp {
             self.recovery.offered = true;
             self.recovery.open |= sessions
                 .iter()
-                .any(|s| !s.busy && s.error.is_none() && s.documents > 0);
+                .any(|s| !s.busy && s.documents > 0 && s.unsaved);
         }
         self.recovery.sessions = sessions;
         self.recovery.confirm_discard = None;
@@ -105,7 +147,7 @@ impl EditorApp {
         }
         if self.send(
             Command::RestoreSession { session: id.into() },
-            "Validating recovery copies…",
+            "Restoring your work…",
         ) {
             self.recovery.pending = Some(Pending::Restore);
             self.recovery.error = None;
@@ -122,7 +164,7 @@ impl EditorApp {
         }
         if self.send(
             Command::DiscardSession { session: id.into() },
-            "Discarding this session's recovery copies…",
+            "Deleting the copies…",
         ) {
             self.recovery.pending = Some(Pending::Discard);
             self.recovery.error = None;
@@ -136,7 +178,7 @@ impl EditorApp {
     ) {
         if !matches!(self.recovery.pending, Some(Pending::Restore)) {
             self.message =
-                "Unexpected recovery result ignored. Open PDFs have been retained.".into();
+                "The session could not be recovered. Your open documents are unchanged.".into();
             return;
         }
         self.recovery.pending = None;
@@ -166,8 +208,7 @@ impl EditorApp {
             self.tabs.push(tab);
         }
         self.recovery.open = false;
-        self.message =
-            "Session recovered. Review the PDFs and Save As to create verified files.".into();
+        self.message = "Your unsaved work is back. Save it to keep it.".into();
     }
 
     pub(super) fn recovery_dialog(&mut self, context: &egui::Context) {
@@ -175,12 +216,11 @@ impl EditorApp {
             || self.close_target.is_some()
             || self.metadata_dialog.is_some()
             || self.forms_dialog.is_some()
-            || self.content_dialog.is_some()
+            || self.text_tool.is_some()
             || self.organizer_dialog.is_some()
         {
             return;
         }
-        let mut open = true;
         let mut restore = None;
         let mut confirm = None;
         let mut discard = None;
@@ -188,45 +228,102 @@ impl EditorApp {
         let mut close = false;
         let mut refresh = false;
         let pending = self.recovery.pending.is_some();
-        egui::Window::new("Recover previous session").open(&mut open).collapsible(false)
-            .default_width(510.0).max_width((context.content_rect().width() - 32.0).max(280.0))
-            .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO).show(context, |ui| {
-                ui.label("Recovery copies are stored on this computer. Quitting retains recorded sessions until you discard them. Nothing opens until you choose Restore.");
-                if let Some(error) = &self.recovery.error { ui.colored_label(ui.visuals().error_fg_color, error); }
-                egui::ScrollArea::vertical().max_height((context.content_rect().height()-220.0).max(80.0)).show(ui, |ui| {
-                    if self.recovery.sessions.is_empty() && !pending { ui.label("No previous sessions are available."); }
-                    for (index, session) in self.recovery.sessions.iter().enumerate() {
-                        ui.push_id(&session.id, |ui| {
-                            ui.separator();
-                            ui.label(egui::RichText::new(format!("Session {} · {} PDF(s) · {:.1} MiB", index+1, session.documents, session.bytes as f64 / 1_048_576.0)).strong());
-                            if let Some(error) = &session.error { ui.colored_label(ui.visuals().error_fg_color, error); }
-                            let reason = restore_blocker(session, self.tabs.len(), self.busy);
-                            if let Some(reason) = reason { ui.label(reason); }
-                            if self.recovery.confirm_discard.as_deref() == Some(&session.id) {
-                                ui.label("Discard this session's app-owned recovery copies? Original PDFs and saved files are preserved. Recovery copies will no longer be available through this app; this is not secure erasure.");
-                                ui.horizontal_wrapped(|ui| {
-                                    if ui.add_enabled(!self.busy && !pending && !session.busy, egui::Button::new("Discard recovery copies")).clicked() { discard = Some(session.id.clone()); }
-                                    if ui.add_enabled(!pending, egui::Button::new("Keep recovery copies")).clicked() { cancel = true; }
-                                });
-                            } else {
-                                ui.horizontal_wrapped(|ui| {
-                                    if ui.add_enabled(reason.is_none() && !pending, crate::style::primary(&format!("Restore session {}", index+1), ui.visuals().dark_mode)).clicked() { restore = Some(session.id.clone()); }
-                                    if ui.add_enabled(!self.busy && !pending && !session.busy, egui::Button::new(format!("Discard session {}…", index+1))).clicked() { confirm = Some(session.id.clone()); }
-                                });
+        let dismissed = crate::style::modal(context, "Recover unsaved work", 540.0, |ui| {
+            let danger = ui.visuals().error_fg_color;
+            let dark = ui.visuals().dark_mode;
+            if let Some(error) = &self.recovery.error {
+                ui.colored_label(danger, error);
+            }
+            if self.recovery.sessions.is_empty() {
+                ui.label(if pending {
+                    "Looking for unsaved work…"
+                } else {
+                    "There is no unsaved work to recover."
+                });
+            } else {
+                ui.weak(
+                    "The app kept these copies on this computer when it closed without saving.",
+                );
+            }
+            for session in &self.recovery.sessions {
+                ui.push_id(&session.id, |ui| {
+                    ui.separator();
+                    let title = title(session);
+                    let files: Vec<_> = session
+                        .paths
+                        .iter()
+                        .map(|path| path.display().to_string())
+                        .collect();
+                    let heading =
+                        ui.label(egui::RichText::new(&title).text_style(egui::TextStyle::Button));
+                    if !files.is_empty() {
+                        heading.on_hover_text(files.join("\n"));
+                    }
+                    let now = std::time::SystemTime::now();
+                    ui.weak(match session.modified {
+                        Some(modified) => {
+                            format!(
+                                "Last change {}, {}",
+                                age(modified, now),
+                                size(session.bytes)
+                            )
+                        }
+                        None => size(session.bytes),
+                    });
+                    if let Some(error) = &session.error {
+                        ui.colored_label(danger, error);
+                    }
+                    let reason = restore_blocker(session, self.tabs.len(), self.busy);
+                    if let Some(reason) = reason {
+                        ui.label(reason);
+                    }
+                    let free = !self.busy && !pending && !session.busy;
+                    if self.recovery.confirm_discard.as_deref() == Some(&session.id) {
+                        ui.label("Delete these copies? Your PDF files are not touched.");
+                        ui.horizontal_wrapped(|ui| {
+                            if ui
+                                .add_enabled(free, egui::Button::new("Delete copies"))
+                                .clicked()
+                            {
+                                discard = Some(session.id.clone());
+                            }
+                            if ui
+                                .add_enabled(!pending, egui::Button::new("Keep copies"))
+                                .clicked()
+                            {
+                                cancel = true;
+                            }
+                        });
+                    } else {
+                        ui.horizontal_wrapped(|ui| {
+                            let restorable = reason.is_none() && !pending;
+                            let button =
+                                ui.add_enabled(restorable, crate::style::primary("Restore", dark));
+                            named(&button, restorable, format!("Restore {title}"));
+                            if button.clicked() {
+                                restore = Some(session.id.clone());
+                            }
+                            let button = ui.add_enabled(free, egui::Button::new("Delete…"));
+                            named(&button, free, format!("Delete the copies of {title}"));
+                            if button.clicked() {
+                                confirm = Some(session.id.clone());
                             }
                         });
                     }
                 });
-                ui.separator();
-                ui.horizontal(|ui| {
-                    refresh = ui.add_enabled(!self.busy && !pending, egui::Button::new("Refresh sessions")).clicked();
-                    if ui.add_enabled(!pending, egui::Button::new("Close recovery")).clicked() { close = true; }
-                    if pending { ui.spinner(); ui.label("Working…"); }
-                });
+            }
+            ui.add_space(14.0);
+            ui.horizontal(|ui| {
+                close = ui
+                    .add_enabled(!pending, egui::Button::new("Close"))
+                    .clicked();
+                refresh = ui
+                    .add_enabled(!self.busy && !pending, egui::Button::new("Check again"))
+                    .clicked();
             });
+        });
         if !pending {
-            self.recovery.open =
-                open && !close && !context.input(|input| input.key_pressed(egui::Key::Escape));
+            self.recovery.open = !close && !dismissed;
             if !self.recovery.open {
                 self.recovery.confirm_discard = None;
             }
@@ -263,27 +360,40 @@ impl EditorApp {
         let mut ask_cancel = false;
         let mut cancel = false;
         let mut keep = false;
-        egui::Window::new("Resolve recorded save attempt").collapsible(false).resizable(false)
-            .default_width(510.0).max_width((context.content_rect().width()-32.0).max(280.0))
-            .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO).show(context, |ui| {
-                egui::ScrollArea::vertical().max_height((context.content_rect().height()-150.0).max(80.0)).show(ui, |ui| {
-                    ui.label(&message);
-                    ui.label("Recorded destination:"); ui.label(&path);
-                    ui.label("Retry verifies the same destination and completes the recorded save. A different existing file is preserved. Cancel leaves the current PDF and its edits unchanged.");
-                    if confirm { ui.label("Cancel this recorded attempt? Destination files and temporary copies are not deleted. The document keeps its previous unsaved state."); }
-                });
-                ui.separator();
-                ui.horizontal_wrapped(|ui| {
-                    if confirm {
-                        cancel = ui.add_enabled(!self.busy && !submitting,egui::Button::new("Confirm cancel save attempt")).clicked();
-                        keep = ui.add_enabled(!submitting,egui::Button::new("Keep recorded attempt")).clicked();
-                    } else {
-                        retry = ui.add_enabled(!self.busy && !submitting,crate::style::primary("Retry verification and save",ui.visuals().dark_mode)).clicked();
-                        ask_cancel = ui.add_enabled(!self.busy && !submitting,egui::Button::new("Cancel recorded save…")).clicked();
-                    }
-                });
-                if submitting { ui.spinner(); ui.label("Checking recorded save…"); }
+        crate::style::modal(context, "This save did not finish", 520.0, |ui| {
+            ui.label(&message);
+            ui.weak(&path);
+            ui.label(if confirm {
+                "Give up on this save? Files already written stay where they are, and the document keeps its unsaved changes."
+            } else {
+                "Try again checks the same file and completes the save. If another file has taken its place, that file is left alone."
             });
+            ui.add_space(14.0);
+            let free = !self.busy && !submitting;
+            ui.horizontal_wrapped(|ui| {
+                if confirm {
+                    cancel = ui
+                        .add_enabled(free, egui::Button::new("Give up this save"))
+                        .clicked();
+                    keep = ui
+                        .add_enabled(!submitting, egui::Button::new("Go back"))
+                        .clicked();
+                } else {
+                    retry = ui
+                        .add_enabled(
+                            free,
+                            crate::style::primary("Try again", ui.visuals().dark_mode),
+                        )
+                        .clicked();
+                    ask_cancel = ui
+                        .add_enabled(free, egui::Button::new("Give up…"))
+                        .clicked();
+                }
+            });
+            if submitting {
+                ui.label("Checking the file…");
+            }
+        });
         if let Some(pending) = self.pending_saves.get_mut(&id) {
             if ask_cancel {
                 pending.confirm_cancel = true;
@@ -300,7 +410,7 @@ impl EditorApp {
             None
         };
         if let Some(command) = command
-            && self.send(command, "Resolving recorded save attempt…")
+            && self.send(command, "Checking the save…")
             && let Some(pending) = self.pending_saves.get_mut(&id)
         {
             pending.submitting = true;
@@ -319,7 +429,7 @@ impl EditorApp {
         self.overlay_dialog = None;
         self.vector_dialog = None;
         self.image_dialog = None;
-        self.content_dialog = None;
+        self.text_tool = None;
         self.organizer_dialog = None;
         self.discard_quit = true;
         self.continue_discard_quit(context);
@@ -330,10 +440,7 @@ impl EditorApp {
             return;
         }
         if let Some(id) = self.tabs.iter().find(|t| t.status.dirty).map(|t| t.id) {
-            if !self.send(
-                Command::Close(id),
-                "Discarding recorded edits before quitting…",
-            ) {
+            if !self.send(Command::Close(id), "Closing the documents…") {
                 self.discard_quit = false;
             }
         } else {
@@ -358,10 +465,45 @@ mod tests {
         RecoverySession {
             id: "opaque-session".into(),
             documents: 2,
+            unsaved: true,
             bytes: 4096,
             busy,
             error: None,
+            paths: vec!["/work/budget.pdf".into(), "/work/letter.pdf".into()],
+            modified: None,
         }
+    }
+    #[test]
+    fn sessions_are_shown_by_file_name_and_age() {
+        let mut session = session(false);
+        assert_eq!(title(&session), "budget.pdf and letter.pdf");
+        session.documents = 5;
+        assert_eq!(title(&session), "budget.pdf, letter.pdf and 3 more");
+        session.paths.pop();
+        assert_eq!(title(&session), "budget.pdf and 4 more");
+        session.documents = 1;
+        assert_eq!(title(&session), "budget.pdf");
+        session.paths.clear();
+        assert_eq!(title(&session), "Untitled document");
+        session.documents = 3;
+        assert_eq!(title(&session), "3 untitled documents");
+        session.documents = 0;
+        assert_eq!(title(&session), "Copies of closed documents");
+
+        let now = std::time::SystemTime::now();
+        let before = |seconds| age(now - std::time::Duration::from_secs(seconds), now);
+        assert_eq!(before(20), "just now");
+        assert_eq!(before(60), "1 minute ago");
+        assert_eq!(before(59 * 60 + 59), "59 minutes ago");
+        assert_eq!(before(7200), "2 hours ago");
+        assert_eq!(before(26 * 3600), "1 day ago");
+        assert_eq!(before(9 * 86400), "9 days ago");
+        let later = now + std::time::Duration::from_secs(500);
+        assert_eq!(age(later, now), "just now", "the clock was changed");
+
+        assert_eq!(size(0), "0 KB");
+        assert_eq!(size(1025), "2 KB");
+        assert_eq!(size(3 << 20), "3.0 MB");
     }
     fn status() -> DocumentStatus {
         DocumentStatus {
@@ -371,6 +513,7 @@ mod tests {
                 object_count: 5,
                 encrypted: false,
                 signature_fields: 0,
+                repaired: false,
                 pages: vec![],
             },
             revision: 8,
@@ -396,6 +539,12 @@ mod tests {
         let mut app = self::app();
         app.accept_recovery_list(vec![session(true)]);
         assert!(!app.recovery.open);
+        let mut app = self::app();
+        app.accept_recovery_list(vec![RecoverySession {
+            unsaved: false,
+            ..session(false)
+        }]);
+        assert!(!app.recovery.open, "nothing would be lost");
     }
     #[test]
     fn restore_guards_active_errors_busy_and_capacity_but_allows_existing_tabs() {
@@ -405,6 +554,11 @@ mod tests {
         assert!(restore_blocker(&session(false), 15, false).is_some());
         let mut broken = session(false);
         broken.error = Some("Unreadable recovery manifest".into());
+        assert!(
+            restore_blocker(&broken, 0, false).is_none(),
+            "a warning keeps the documents available"
+        );
+        broken.documents = 0;
         assert!(restore_blocker(&broken, 0, false).is_some());
     }
     #[test]
@@ -539,7 +693,7 @@ mod tests {
         app.recovery.open = true;
         app.recovery.sessions = vec![session(false)];
         let context = egui::Context::default();
-        click_label(&mut app, &context, "Discard session 1…");
+        click_label(&mut app, &context, "Delete…");
         assert_eq!(
             app.recovery.confirm_discard.as_deref(),
             Some("opaque-session")
@@ -548,7 +702,7 @@ mod tests {
             app.recovery.pending.is_none(),
             "first step sends no deletion command"
         );
-        click_label(&mut app, &context, "Keep recovery copies");
+        click_label(&mut app, &context, "Keep copies");
         assert!(app.recovery.confirm_discard.is_none());
         assert_eq!(app.recovery.sessions.len(), 1);
     }
@@ -558,17 +712,16 @@ mod tests {
         app.recovery.open = true;
         app.recovery.sessions = vec![session(true)];
         let context = egui::Context::default();
-        click_label(&mut app, &context, "Restore session 1");
+        click_label(&mut app, &context, "Restore");
         assert!(app.recovery.pending.is_none());
         assert!(app.tabs.is_empty());
-        click_label(&mut app, &context, "Close recovery");
+        click_label(&mut app, &context, "Close");
         assert!(!app.recovery.open);
     }
     #[test]
     fn global_recovery_error_preserves_dirty_tabs_and_cancels_pending_exit() {
         let mut app = app();
-        let mut tab = Tab::new(4, "original.pdf".into(), status());
-        tab.needs_render = false;
+        let tab = Tab::new(4, "original.pdf".into(), status());
         app.tabs.push(tab);
         app.active = Some(4);
         app.recovery.pending = Some(Pending::Restore);
@@ -594,8 +747,7 @@ mod tests {
     #[test]
     fn explicit_discard_quit_waits_for_close_and_failure_retains_the_dirty_document() {
         let mut app = app();
-        let mut tab = Tab::new(4, "original.pdf".into(), status());
-        tab.needs_render = false;
+        let tab = Tab::new(4, "original.pdf".into(), status());
         app.tabs.push(tab);
         app.active = Some(4);
         app.close_target = Some(super::super::CloseTarget::Exit);
@@ -624,8 +776,7 @@ mod tests {
     #[test]
     fn real_egui_pending_save_cancel_is_explicit_and_failed_retry_keeps_work() {
         let mut app = app();
-        let mut tab = Tab::new(4, "original.pdf".into(), status());
-        tab.needs_render = false;
+        let tab = Tab::new(4, "original.pdf".into(), status());
         app.tabs.push(tab);
         app.active = Some(4);
         app.pending_saves.insert(
@@ -636,14 +787,14 @@ mod tests {
             ),
         );
         let context = egui::Context::default();
-        click_label(&mut app, &context, "Cancel recorded save…");
+        click_label(&mut app, &context, "Give up…");
         assert!(app.pending_saves[&4].confirm_cancel);
         assert!(!app.pending_saves[&4].submitting && !app.busy);
-        click_label(&mut app, &context, "Keep recorded attempt");
+        click_label(&mut app, &context, "Go back");
         assert!(!app.pending_saves[&4].confirm_cancel);
         let (sender, events) = std::sync::mpsc::channel();
         app.worker.events = events;
-        click_label(&mut app, &context, "Retry verification and save");
+        click_label(&mut app, &context, "Try again");
         assert!(app.pending_saves[&4].submitting && app.busy);
         sender
             .send(crate::worker::Event::Error {

@@ -46,9 +46,13 @@ pub type Result<T> = std::result::Result<T, JournalError>;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionSummary {
     pub document_count: usize,
+    /// Documents whose current revision was never saved to a file.
+    pub unsaved_documents: usize,
     /// Combined current/undo/redo snapshot occurrences, not resident memory.
     pub bytes: usize,
     pub save_intents: usize,
+    /// Files of the documents that have one, unsaved documents first.
+    pub paths: Vec<PathBuf>,
 }
 
 #[derive(Debug, Clone)]
@@ -350,8 +354,14 @@ impl Journal {
 
     /// Metadata only: opaque PDF blobs are neither loaded nor parsed.
     pub fn summary(&self) -> SessionSummary {
+        let (unsaved, saved): (Vec<_>, Vec<_>) = self
+            .manifest
+            .documents
+            .iter()
+            .partition(|document| document.saved_revision != Some(document.current.revision));
         SessionSummary {
             document_count: self.manifest.documents.len(),
+            unsaved_documents: unsaved.len(),
             bytes: self
                 .manifest
                 .documents
@@ -360,6 +370,11 @@ impl Journal {
                 .map(|s| s.length)
                 .sum(),
             save_intents: self.manifest.save_intents.len(),
+            paths: unsaved
+                .iter()
+                .chain(&saved)
+                .filter_map(|document| document.path.clone())
+                .collect(),
         }
     }
 

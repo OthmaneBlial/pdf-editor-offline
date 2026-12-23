@@ -1,9 +1,97 @@
 use eframe::egui;
+use std::path::{Path, PathBuf};
 
 const SYMBOL_FONT: &str = "Noto Sans Symbols 2";
 const BODY_FONT: &str = "IBM Plex Sans Regular";
 const CJK_FONT: &str = "Noto Sans CJK SC";
+pub const ICON_FAMILY: &str = "Lucide Subset";
 pub const MEDIUM_FAMILY: &str = "IBM Plex Sans Medium";
+
+/// Stands for the bundled text font. Files come from a dialog as absolute paths,
+/// so this relative name cannot be mistaken for one.
+const BUILT_IN: &str = "built-in/IBM Plex Sans";
+
+pub fn built_in() -> PathBuf {
+    BUILT_IN.into()
+}
+
+fn is_built_in(font: &Path) -> bool {
+    font == Path::new(BUILT_IN)
+}
+
+/// Stands for one of the bundled document fonts, like the name above.
+pub fn page_font(face: pdf_fonts::Face) -> PathBuf {
+    Path::new("built-in").join(page_name(face))
+}
+
+/// The bundled document font a choice stands for.
+pub fn page_face(font: &Path) -> Option<pdf_fonts::Face> {
+    pdf_fonts::Face::ALL
+        .into_iter()
+        .find(|face| page_font(*face) == font)
+}
+
+/// Name of a bundled document font family.
+pub fn family_title(family: pdf_fonts::Family) -> &'static str {
+    match family {
+        pdf_fonts::Family::Sans => "Sans, like Arial",
+        pdf_fonts::Family::Serif => "Serif, like Times",
+        pdf_fonts::Family::Mono => "Mono, like Courier",
+    }
+}
+
+/// Interface font closest to a chosen document font.
+pub fn preview_family(font: Option<&Path>) -> egui::FontFamily {
+    font.and_then(page_face)
+        .map_or(egui::FontFamily::Proportional, page_family)
+}
+
+/// Name shown for a chosen font.
+pub fn title(font: &Path) -> String {
+    if is_built_in(font) {
+        "IBM Plex Sans".into()
+    } else if let Some(face) = page_face(font) {
+        family_title(face.family).into()
+    } else {
+        font.file_name()
+            .unwrap_or(font.as_os_str())
+            .to_string_lossy()
+            .into_owned()
+    }
+}
+
+/// Bytes of a chosen font, from the app itself or from a bounded file read.
+pub fn read(font: &Path, limit: usize) -> Result<Vec<u8>, String> {
+    let bytes: Option<&[u8]> = if is_built_in(font) {
+        Some(include_bytes!(
+            "../assets/fonts/ibm-plex/IBMPlexSans-Regular.ttf"
+        ))
+    } else {
+        page_face(font).map(pdf_fonts::Face::bytes)
+    };
+    if let Some(bytes) = bytes {
+        return if bytes.len() <= limit {
+            Ok(bytes.to_vec())
+        } else {
+            Err("No input budget remains for the font".into())
+        };
+    }
+    pdf_core::read_input_bytes(font, limit).map_err(|error| error.to_string())
+}
+
+fn page_name(face: pdf_fonts::Face) -> String {
+    format!(
+        "Page {:?}{}{}",
+        face.family,
+        if face.bold { " bold" } else { "" },
+        if face.italic { " italic" } else { "" }
+    )
+}
+
+/// Interface font that looks like the built-in font for documents.
+pub fn page_family(face: pdf_fonts::Face) -> egui::FontFamily {
+    egui::FontFamily::Name(page_name(face).into())
+}
 
 fn definitions() -> egui::FontDefinitions {
     let mut fonts = egui::FontDefinitions::default();
@@ -35,6 +123,15 @@ fn definitions() -> egui::FontDefinitions {
         ))
         .into(),
     );
+    fonts.font_data.insert(
+        ICON_FAMILY.into(),
+        egui::FontData::from_static(include_bytes!("../assets/fonts/lucide/Lucide-subset.ttf"))
+            .into(),
+    );
+    fonts.families.insert(
+        egui::FontFamily::Name(ICON_FAMILY.into()),
+        vec![ICON_FAMILY.into()],
+    );
     let mut medium = fonts.families[&egui::FontFamily::Proportional].clone();
     medium.insert(0, MEDIUM_FAMILY.into());
     medium.push(SYMBOL_FONT.into());
@@ -54,6 +151,17 @@ fn definitions() -> egui::FontDefinitions {
             .or_default()
             .extend([SYMBOL_FONT.into(), CJK_FONT.into()]);
     }
+    for face in pdf_fonts::Face::ALL {
+        let name = page_name(face);
+        fonts.font_data.insert(
+            name.clone(),
+            egui::FontData::from_static(face.bytes()).into(),
+        );
+        fonts.families.insert(
+            page_family(face),
+            vec![name, SYMBOL_FONT.into(), CJK_FONT.into()],
+        );
+    }
     fonts
 }
 
@@ -64,6 +172,18 @@ pub fn configure(context: &egui::Context) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_bundled_document_font_is_found_by_its_name() {
+        for face in pdf_fonts::Face::ALL {
+            let font = page_font(face);
+            assert_eq!(page_face(&font), Some(face));
+            assert_eq!(read(&font, 1 << 24).as_deref(), Ok(face.bytes()));
+            assert_eq!(preview_family(Some(&font)), page_family(face));
+        }
+        assert_eq!(page_face(&built_in()), None);
+        assert_eq!(page_face(Path::new("/tmp/Sans.ttf")), None);
+    }
 
     #[test]
     fn plex_leads_ui_families_and_symbol_fallback_renders_a_real_checkmark() {

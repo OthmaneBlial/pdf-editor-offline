@@ -59,7 +59,8 @@ Original page content, unrelated objects and the original file are retained.
 New resources are given fresh names. Graphics state and pending clipping paths
 are isolated before image painting. The complete candidate is serialized,
 reopened and verified before it replaces the document in memory. Signed,
-decrypted, tagged or unsupported source structures are refused atomically.
+decrypted or unsupported source structures are refused atomically. On tagged
+pages the image is marked as an artifact, without alternative text.
 
 Tests cover the real CLI, production native worker, saved/reopened history,
 pointer/keyboard controls, quarter-turn placement, transparency, source object

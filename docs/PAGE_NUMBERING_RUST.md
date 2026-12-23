@@ -4,7 +4,7 @@ Page numbering adds new text overlays. It preserves existing text, images, form 
 
 Use `PdfDocument::add_page_numbers(&PageNumbering, font_bytes)` with unique one-based pages, a starting unsigned integer, header/footer, edge margin, band height, font size, RGB color and alignment. Selected pages are numbered in document order. Placement uses the visible MediaBox/CropBox intersection, including nonzero origins, and numbers stay upright on quarter-turn rotated pages.
 
-Every page is planned with one shared covering font before one verified candidate is published. Invalid selection, sequence overflow, font coverage/licensing, unfit text, unsupported source content and resource limits refuse the whole batch. Signed/password-opened documents and tagged pages remain unsupported for edits. There is no font substitution, truncation, viewer regeneration, signature preservation or secure-erasure claim.
+Every page is planned with one shared covering font before one verified candidate is published. Invalid selection, sequence overflow, font coverage/licensing, unfit text, unsupported source content and resource limits refuse the whole batch. Signed/password-opened documents remain unsupported for edits. On tagged pages the numbers are marked as artifacts. There is no font substitution, truncation, viewer regeneration, signature preservation or secure-erasure claim.
 
 The document tier permits up to 20,000 selected pages, subject to the shared two-million traversal/operator-value budget, 4 MiB copied resource-report budget, separate 32 MiB decoded-source and generated-stream budgets, per-page 100,000 operator limit, object limit and 128 MiB verified output limit. Repeated shared source streams count toward the decoded processing budget. Font input is bounded to 16 MiB and combined PDF/font input to 128 MiB. The batch embeds one shared font.
 
@@ -64,3 +64,10 @@ unchanged. Reply/timing logs are `preview4-release-reply.json` and
 `preview4-release-timing.log` in the same proof directory. This is one synthetic
 local operation measurement, not a cross-platform benchmark or explanation of
 the earlier debug timeouts. Those failures and their diagnostic gap remain.
+
+## Words around the number
+
+`--text` (the "Text" field in the desktop app) sets what is written. `{page}` stands for
+the number and `{pages}` for the number of the last chosen page. Without `{page}` the same
+words go on every chosen page. The font must cover all letters, and text wider than the
+page is wrapped within the band or refused.

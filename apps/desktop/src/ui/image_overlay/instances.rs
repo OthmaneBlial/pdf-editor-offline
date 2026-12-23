@@ -2,43 +2,37 @@ use super::{Dialog, EditorApp, PageMap};
 use crate::{state::FormsReadKey, worker::Command};
 use eframe::egui;
 pub(super) fn controls(d: &mut Dialog, ui: &mut egui::Ui, enabled: bool) {
+    let title = |index: usize, image: &pdf_core::ImageInstance| {
+        format!(
+            "Image {}, {} × {}",
+            index + 1,
+            image.pixel_width,
+            image.pixel_height
+        )
+    };
+    if d.instances.is_empty() {
+        ui.weak("No image found on this page.");
+        return;
+    }
+    let current = d
+        .selected_instance
+        .and_then(|i| Some(title(i, d.instances.get(i)?)));
     ui.add_enabled_ui(enabled, |ui| {
-        egui::ComboBox::from_label("Existing image instance")
-            .selected_text(d.selected_instance.map_or_else(
-                || "Select an instance".into(),
-                |i| format!("Instance {}", i + 1),
-            ))
+        egui::ComboBox::from_id_salt("page-images")
+            .width(ui.available_width())
+            .selected_text(current.unwrap_or_else(|| "Choose an image".into()))
             .show_ui(ui, |ui| {
                 for (index, image) in d.instances.iter().enumerate() {
-                    ui.selectable_value(
-                        &mut d.selected_instance,
-                        Some(index),
-                        format!(
-                            "Instance {} · {} × {} pixels · Do {}",
-                            index + 1,
-                            image.pixel_width,
-                            image.pixel_height,
-                            image.selection.operator
-                        ),
-                    );
+                    ui.selectable_value(&mut d.selected_instance, Some(index), title(index, image));
                 }
             });
     });
-    if d.instances.is_empty() {
-        ui.label("No supported direct page image instances found, or discovery is pending.");
+    if let Some(reason) = d
+        .selected_instance
+        .and_then(|i| d.instances.get(i)?.refusal_reason.as_ref())
+    {
+        ui.label(reason);
     }
-    if let Some(image) = d.selected_instance.and_then(|i| d.instances.get(i)) {
-        ui.label(format!(
-            "Image object {} {} · resource /{}",
-            image.selection.image_id.0,
-            image.selection.image_id.1,
-            String::from_utf8_lossy(&image.selection.resource_name)
-        ));
-        if let Some(reason) = &image.refusal_reason {
-            ui.label(reason);
-        }
-    }
-    ui.small("Preview: direct page Image Do only. Nested Forms, inline images and property-marked content need later support; tagged/signed/decrypted inputs cannot be replaced.");
 }
 impl EditorApp {
     pub(in crate::ui) fn open_image_replacement(&mut self) {
@@ -55,7 +49,7 @@ impl EditorApp {
         let page = d.request.page;
         self.send(
             Command::ImageInstances { key, page },
-            "Reading source-bound image instances locally…",
+            "Looking for the images of this page…",
         );
     }
     pub(in crate::ui) fn accept_image_instances(
@@ -109,7 +103,7 @@ impl EditorApp {
             points.push(points[0]);
             ui.painter().with_clip_rect(image).add(egui::Shape::line(
                 points,
-                egui::Stroke::new(2.0, egui::Color32::from_rgb(190, 95, 40)),
+                egui::Stroke::new(2.0, crate::style::palette(ui.visuals().dark_mode).selection),
             ));
         }
     }
@@ -123,8 +117,6 @@ mod tests {
         let context = egui::Context::default();
         let mut app = super::super::tests::editor(&context);
         app.image_dialog = None;
-        // This controls-only fixture has no worker document or preview request.
-        app.tabs[0].needs_render = false;
         app.open_image_replacement();
         let deadline =
             std::time::Instant::now() + std::time::Duration::from_secs(pdf_worker::CPU_SECONDS + 5);
@@ -189,14 +181,8 @@ mod tests {
                 );
             }
         };
-        click(&mut app, "Instance 1");
-        click(
-            &mut app,
-            &format!(
-                "Instance 1 · 1 × 1 pixels · Do {}",
-                instances[0].selection.operator
-            ),
-        );
+        click(&mut app, "Image 1, 1 × 1");
+        click(&mut app, "Image 1, 1 × 1");
         app.image_dialog.as_mut().unwrap().image_file = Some(image_file);
         assert!(app.has_tab_draft(1));
         assert!(app.needs_exit_guard());
@@ -215,7 +201,7 @@ mod tests {
         assert!(!app.apply_image_overlay());
         assert!(app.image_dialog.as_ref().unwrap().image_file.is_some());
         app.tabs[0].status.revision = 0;
-        click(&mut app, "Replace selected instance");
+        click(&mut app, "Replace image");
         assert!(
             app.image_dialog.as_ref().unwrap().submitting,
             "replacement was not queued: {}",
@@ -239,7 +225,7 @@ mod tests {
             app.image_dialog.as_ref().unwrap().instances[0].selection,
             before
         );
-        click(&mut app, "Discard image draft");
+        click(&mut app, "Discard image");
         assert!(app.image_dialog.is_none());
     }
     #[test]

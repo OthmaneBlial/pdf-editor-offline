@@ -1,5 +1,7 @@
 mod content;
+mod export;
 mod isolation;
+mod page_text;
 mod render;
 mod selection;
 
@@ -19,6 +21,30 @@ fn parse_content_font(value: &str) -> std::result::Result<pdf_core::ContentTextF
                 .join(", ")
         )
     })
+}
+
+#[derive(Clone, Copy, clap::ValueEnum)]
+enum MarkKind {
+    Highlight,
+    Underline,
+    StrikeOut,
+}
+
+impl MarkKind {
+    fn note(self) -> pdf_core::NoteKind {
+        match self {
+            Self::Highlight => pdf_core::NoteKind::Highlight,
+            Self::Underline => pdf_core::NoteKind::Underline,
+            Self::StrikeOut => pdf_core::NoteKind::StrikeOut,
+        }
+    }
+    fn color(self) -> [f32; 3] {
+        match self {
+            Self::Highlight => [1.0, 0.88, 0.25],
+            Self::Underline => [0.1, 0.45, 0.2],
+            Self::StrikeOut => [0.8, 0.1, 0.1],
+        }
+    }
 }
 
 #[derive(Parser)]
@@ -131,6 +157,16 @@ enum Command {
         #[arg(long, default_value_t = 0)]
         offset: u32,
     },
+    /// List the paragraphs, titles and other pieces of text on a page.
+    ListText {
+        input: PathBuf,
+        #[arg(long)]
+        page: u32,
+    },
+    /// Change, restyle, move or delete a paragraph in any font.
+    EditText(page_text::Edit),
+    /// Replace a text on every page, also across line ends.
+    ReplaceText(page_text::Replace),
     /// Replace a supported standard-font ASCII operand without overlays or reflow.
     ReplaceContentText {
         input: PathBuf,
@@ -201,8 +237,8 @@ enum Command {
     /// Add upright page numbers as new text overlays, atomically in document order.
     NumberPages {
         input: PathBuf,
-        #[arg(long, help = "Unique page range, e.g. 1-5,8")]
-        pages: String,
+        #[arg(long, help = "Unique page range, e.g. 1-5,8; all pages when omitted")]
+        pages: Option<String>,
         #[arg(long, default_value_t = 1)]
         start: u64,
         #[arg(long, default_value = "footer", value_parser = ["header", "footer"])]
@@ -211,14 +247,84 @@ enum Command {
         margin: f64,
         #[arg(long, default_value_t = 24.0)]
         height: f64,
+        /// TrueType or OpenType font; a bundled one when omitted.
         #[arg(long)]
-        font_file: PathBuf,
+        font_file: Option<PathBuf>,
         #[arg(long, default_value_t = 12.0)]
         font_size: f64,
         #[arg(long, num_args = 3, default_values = ["0", "0", "0"], value_names = ["R", "G", "B"])]
         color: Vec<f64>,
         #[arg(long, default_value = "center", value_parser = ["left", "center", "right"])]
         align: String,
+        /// What to write; {page} is the number and {pages} the last one.
+        #[arg(long, default_value = "{page}")]
+        text: String,
+        #[arg(short, long)]
+        output: PathBuf,
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// List bookmarks, links and comments of the whole document.
+    ListBookmarks { input: PathBuf },
+    /// Replace all bookmarks with those of a JSON file, as list-bookmarks writes them.
+    SetBookmarks {
+        input: PathBuf,
+        /// A list of {"title", "level", "page"}. Keep "source" to keep the exact target.
+        #[arg(long)]
+        from: PathBuf,
+        #[arg(short, long)]
+        output: PathBuf,
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Make scanned pages searchable with an installed Tesseract, on this computer.
+    Ocr(export::OcrArgs),
+    #[command(hide = true)]
+    OcrPage(export::ScanPageArgs),
+    #[command(hide = true)]
+    OcrWords(export::AddWordsArgs),
+    /// Remove areas of pages for good. Their pages become pictures with black boxes.
+    RedactAreas(export::RedactArgs),
+    /// Turn form answers and marks into ordinary page content. Notes and links stay.
+    Flatten {
+        input: PathBuf,
+        /// Only the form fields.
+        #[arg(long, conflicts_with = "marks_only")]
+        forms_only: bool,
+        /// Only highlights, drawings, stamps and other marks.
+        #[arg(long)]
+        marks_only: bool,
+        #[arg(short, long)]
+        output: PathBuf,
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Write the same large, translucent words across pages.
+    Watermark {
+        input: PathBuf,
+        /// Up to 10 lines.
+        #[arg(long)]
+        text: String,
+        /// Pages to mark; all of them when omitted.
+        #[arg(long)]
+        pages: Option<String>,
+        /// Counterclockwise degrees.
+        #[arg(long, default_value_t = 45.0, allow_negative_numbers = true)]
+        angle: f64,
+        /// From 0.01 to 1.
+        #[arg(long, default_value_t = 0.2)]
+        opacity: f64,
+        /// Letter size in points. The text fills most of the page without one.
+        #[arg(long)]
+        font_size: Option<f64>,
+        #[arg(long, num_args = 3, default_values = ["0.5", "0.5", "0.5"], value_names = ["R", "G", "B"])]
+        color: Vec<f64>,
+        /// Under the page content instead of over it.
+        #[arg(long)]
+        behind: bool,
+        /// TrueType or OpenType font; a bundled one when omitted.
+        #[arg(long)]
+        font_file: Option<PathBuf>,
         #[arg(short, long)]
         output: PathBuf,
         #[arg(long)]
@@ -362,6 +468,28 @@ enum Command {
         #[arg(long)]
         dry_run: bool,
     },
+    /// Highlight, underline or strike out every place where some words appear.
+    MarkText {
+        input: PathBuf,
+        #[arg(long, help = "Words to mark; a line end counts as a space")]
+        text: String,
+        #[arg(long, value_enum, default_value = "highlight")]
+        kind: MarkKind,
+        #[arg(long, help = "Pages such as 1,3-5; all pages without it")]
+        pages: Option<String>,
+        #[arg(long)]
+        match_case: bool,
+        #[arg(long, num_args = 3, value_names = ["R", "G", "B"], help = "Color parts from 0 to 1")]
+        color: Option<Vec<f32>>,
+        #[arg(long, default_value = "", help = "Comment kept with each mark")]
+        contents: String,
+        #[arg(long, default_value = "")]
+        author: String,
+        #[arg(short, long)]
+        output: PathBuf,
+        #[arg(long)]
+        dry_run: bool,
+    },
     /// Edit one physical Text annotation occurrence; linked/locked structures may be refused.
     EditNote {
         input: PathBuf,
@@ -390,7 +518,7 @@ enum Command {
         #[arg(long)]
         dry_run: bool,
     },
-    /// Extract encoded text; scanned documents require OCR (not yet migrated).
+    /// Extract encoded text; scans need the ocr command first.
     ExtractText {
         input: PathBuf,
         #[arg(long)]
@@ -413,10 +541,13 @@ enum Command {
         #[arg(long)]
         dry_run: bool,
     },
-    /// Restricted PNG/JPEG pages in caller order; one source pixel equals one PDF point.
+    /// Make a PDF with one page per PNG/JPEG image, in the given order.
     ImagesToPdf {
         #[arg(required=true,num_args=1..)]
         inputs: Vec<PathBuf>,
+        /// Page size: the image's printed size, a sheet, or one point per pixel.
+        #[arg(long, value_enum, default_value_t = ImagePage::Fit)]
+        page_size: ImagePage,
         #[arg(short, long)]
         output: PathBuf,
         #[arg(long)]
@@ -434,15 +565,28 @@ enum Command {
         #[arg(long)]
         dry_run: bool,
     },
-    /// Lossless stream compression; already optimized files may grow.
+    /// Make a file smaller. Without a quality nothing is lost, and little may be won.
     Compress {
         input: PathBuf,
+        #[arg(
+            long,
+            value_parser = clap::value_parser!(u8).range(1..=100),
+            help = "Store photos and scans as JPEG of this quality, from 1 to 100; 75 suits most"
+        )]
+        image_quality: Option<u8>,
+        #[arg(
+            long,
+            requires = "image_quality",
+            value_parser = clap::value_parser!(u16).range(36..=1200),
+            help = "Reduce pictures with more dots per inch than this, such as 150"
+        )]
+        image_dpi: Option<u16>,
         #[arg(short, long)]
         output: PathBuf,
         #[arg(long)]
         dry_run: bool,
     },
-    /// Beta: merge simple PDFs in caller order, requiring matching inert metadata.
+    /// Join PDFs in the given order, with their links, bookmarks, fields and layers.
     Merge {
         #[arg(required = true, num_args = 2..)]
         inputs: Vec<PathBuf>,
@@ -495,7 +639,40 @@ enum Command {
         #[arg(long)]
         dry_run: bool,
     },
-    /// Save selected pages in supplied order; complex structures may be refused.
+    /// Save a copy that needs a password, encrypted with AES-256. The first line of
+    /// --password-stdin opens it, an optional second line is the owner password.
+    Protect(export::ProtectArgs),
+    /// Save a copy without a password; give the password with --password-stdin.
+    Unprotect {
+        input: PathBuf,
+        #[arg(short, long)]
+        output: PathBuf,
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Save pages as PNG or JPEG pictures in a new folder.
+    ExportPages(export::PagesArgs),
+    /// Save the pictures inside a PDF as PNG files in a new folder.
+    ExtractImages(export::PicturesArgs),
+    /// Save the text as a Markdown or plain text file, with joined paragraphs.
+    ExportText(export::TextArgs),
+    /// Insert pages of another PDF before a one-based position; count + 1 appends.
+    InsertPages {
+        input: PathBuf,
+        /// The PDF the pages come from.
+        #[arg(long)]
+        from: PathBuf,
+        /// Pages of the other PDF in the wanted order; all of them when omitted.
+        #[arg(long)]
+        pages: Option<String>,
+        #[arg(long)]
+        position: u32,
+        #[arg(short, long)]
+        output: PathBuf,
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Save selected pages in supplied order, with their links, bookmarks and fields.
     ExtractPages {
         input: PathBuf,
         #[arg(long)]
@@ -505,7 +682,7 @@ enum Command {
         #[arg(long)]
         dry_run: bool,
     },
-    /// Duplicate selected pages after each original; complex structures may be refused.
+    /// Duplicate selected pages after each original.
     DuplicatePages {
         input: PathBuf,
         #[arg(long)]
@@ -527,7 +704,7 @@ enum Command {
     },
     /// Compare page geometry and extracted text (not a visual/privacy proof).
     Compare { before: PathBuf, after: PathBuf },
-    /// Search extracted text; literal, case-sensitive, no OCR or hidden-content proof.
+    /// Search extracted text; literal, case-sensitive, across lines, no OCR or hidden-content proof.
     Search { input: PathBuf, query: String },
     /// Report implemented native commands and migration gaps.
     Capabilities,
@@ -721,6 +898,9 @@ fn run(cli: &Cli, password: Option<&str>) -> pdf_core::Result<Value> {
             page,
             offset,
         } => content::inspect(input, password, *page, *offset),
+        Command::ListText { input, page } => page_text::list(&open(input)?, *page),
+        Command::EditText(request) => page_text::edit(request, password),
+        Command::ReplaceText(request) => page_text::replace(request, password),
         Command::ReplaceContentText {
             input,
             page,
@@ -866,14 +1046,18 @@ fn run(cli: &Cli, password: Option<&str>) -> pdf_core::Result<Value> {
             font_size,
             color,
             align,
+            text,
             output,
             dry_run,
         } => {
-            let font = pdf_core::read_input_bytes(font_file, 16 * 1024 * 1024)?;
+            let font = chosen_font(font_file.as_deref(), false)?;
             let bytes = pdf_core::read_input_bytes(input, pdf_core::MAX_INPUT_BYTES - font.len())?;
             let mut document = PdfDocument::from_bytes(&bytes, password)?;
-            let mut selected =
-                pdf_core::selection::parse_unique(pages, document.info()?.page_count)?;
+            let count = document.page_count();
+            let mut selected = match pages {
+                Some(pages) => pdf_core::selection::parse_unique(pages, count)?,
+                None => (1..=count as u32).collect(),
+            };
             selected.sort_unstable();
             let numbering = pdf_core::PageNumbering {
                 pages: selected,
@@ -895,6 +1079,7 @@ fn run(cli: &Cli, password: Option<&str>) -> pdf_core::Result<Value> {
                     "center" => pdf_core::TextAlignment::Center,
                     _ => pdf_core::TextAlignment::Right,
                 },
+                text: text.clone(),
             };
             document.add_page_numbers(&numbering, &font)?;
             if !dry_run {
@@ -902,6 +1087,92 @@ fn run(cli: &Cli, password: Option<&str>) -> pdf_core::Result<Value> {
             }
             Ok(
                 json!({"operation":"number-pages","numbering":numbering,"output":json_path(output),"dry_run":dry_run,"info":document.info()?,"existing_text_edited":false,"secure_erasure":false,"font_fallback":false}),
+            )
+        }
+        Command::ListBookmarks { input } => {
+            let guide = open(input)?.guide()?;
+            Ok(
+                json!({"operation": "list-bookmarks", "bookmarks": guide.bookmarks, "links": guide.links, "comments": guide.remarks, "left_out": guide.left_out}),
+            )
+        }
+        Command::SetBookmarks {
+            input,
+            from,
+            output,
+            dry_run,
+        } => {
+            let mut document = open(input)?;
+            let list = pdf_core::read_input_bytes(from, 8 * 1024 * 1024)?;
+            let list: serde_json::Value = serde_json::from_slice(&list)
+                .map_err(|_| Error::Invalid("the bookmark file is not JSON"))?;
+            let list = list.get("bookmarks").cloned().unwrap_or(list);
+            let bookmarks: Vec<pdf_core::Bookmark> = serde_json::from_value(list)
+                .map_err(|_| Error::Invalid("bookmarks need a title, a level and a page"))?;
+            document.set_bookmarks(&bookmarks)?;
+            if !dry_run {
+                document.save_new(output)?;
+            }
+            Ok(
+                json!({"operation": "set-bookmarks", "bookmarks": bookmarks.len(), "output": json_path(output), "dry_run": dry_run}),
+            )
+        }
+        Command::Ocr(_) => Err(Error::Refused("this command starts its own steps")),
+        Command::OcrPage(args) => export::scan_page(args),
+        Command::OcrWords(args) => export::add_words(args),
+        Command::RedactAreas(args) => export::redact(args),
+        Command::Flatten {
+            input,
+            forms_only,
+            marks_only,
+            output,
+            dry_run,
+        } => {
+            let mut document = open(input)?;
+            let report = document.flatten(pdf_core::Flatten {
+                forms: !marks_only,
+                marks: !forms_only,
+            })?;
+            if !dry_run {
+                document.save_new(output)?;
+            }
+            Ok(
+                json!({"operation": "flatten", "fields": report.fields, "marks": report.marks, "output": json_path(output), "dry_run": dry_run}),
+            )
+        }
+        Command::Watermark {
+            input,
+            text,
+            pages,
+            angle,
+            opacity,
+            font_size,
+            color,
+            behind,
+            font_file,
+            output,
+            dry_run,
+        } => {
+            let font = chosen_font(font_file.as_deref(), true)?;
+            let mut document = open(input)?;
+            let watermark = pdf_core::Watermark {
+                pages: selection::parse(pages.as_deref(), document.page_count())?,
+                // A shell passes a typed \\n as two characters.
+                text: text.replace("\\n", "\n"),
+                angle: *angle,
+                opacity: *opacity,
+                size: *font_size,
+                color: color
+                    .as_slice()
+                    .try_into()
+                    .map_err(|_| Error::Invalid("the color needs three components"))?,
+                behind: *behind,
+            };
+            document.add_watermark(&watermark, &font)?;
+            if !dry_run {
+                document.save_new(output)?;
+            }
+            Ok(
+                json!({"operation": "watermark", "pages": watermark.pages, "output": json_path(output), "dry_run": dry_run}),
             )
         }
         Command::AddTextOverlay {
@@ -1075,6 +1346,51 @@ fn run(cli: &Cli, password: Option<&str>) -> pdf_core::Result<Value> {
                 json!({"operation": "add-note", "note": note, "output": json_path(output), "dry_run": dry_run}),
             )
         }
+        Command::MarkText {
+            input,
+            text,
+            kind,
+            pages,
+            match_case,
+            color,
+            contents,
+            author,
+            output,
+            dry_run,
+        } => {
+            let mut document = open(input)?;
+            let pages = selection::parse(pages.as_deref(), document.page_count())?;
+            let color = match color.as_deref() {
+                None => kind.color(),
+                Some(&[red, green, blue]) => [red, green, blue],
+                Some(_) => return Err(Error::Invalid("color needs three parts")),
+            };
+            let bytes = document.verified_bytes()?;
+            let mut marks = Vec::new();
+            for page in pages {
+                let layout = pdf_render::page_layout(&bytes, page as usize - 1)
+                    .map_err(|_| Error::Invalid("page text cannot be located"))?;
+                for range in layout.find(text, *match_case) {
+                    marks.push(document.add_markup(&pdf_core::Markup {
+                        page,
+                        kind: kind.note(),
+                        quads: layout.quads(range),
+                        color,
+                        contents: contents.clone(),
+                        author: author.clone(),
+                    })?);
+                }
+            }
+            if marks.is_empty() {
+                return Err(Error::Refused("the words were not found"));
+            }
+            if !dry_run {
+                document.save_new(output)?;
+            }
+            Ok(
+                json!({"operation":"mark-text","marks":marks,"output":json_path(output),"dry_run":dry_run}),
+            )
+        }
         Command::EditNote {
             input,
             page,
@@ -1111,9 +1427,10 @@ fn run(cli: &Cli, password: Option<&str>) -> pdf_core::Result<Value> {
             )
         }
         Command::ExtractText { input, pages } => {
-            let document = open(input)?;
+            let (bytes, document) = export::source(input, password)?;
             let pages = selection::parse(pages.as_deref(), document.page_count())?;
-            Ok(json!({ "pages": pages, "text": document.extract_text(&pages)? }))
+            let text = document.read_text(&bytes, &pages)?.join("\n") + "\n";
+            Ok(json!({ "pages": pages, "text": text }))
         }
         Command::RenderPage {
             input,
@@ -1124,9 +1441,10 @@ fn run(cli: &Cli, password: Option<&str>) -> pdf_core::Result<Value> {
         } => render::render_png(input, output, *page, *scale, *dry_run, password),
         Command::ImagesToPdf {
             inputs,
+            page_size,
             output,
             dry_run,
-        } => images_to_pdf(inputs, output, *dry_run),
+        } => images_to_pdf(inputs, *page_size, output, *dry_run),
         Command::Rotate {
             input,
             pages,
@@ -1146,10 +1464,32 @@ fn run(cli: &Cli, password: Option<&str>) -> pdf_core::Result<Value> {
         }
         Command::Compress {
             input,
+            image_quality,
+            image_dpi,
             output,
             dry_run,
         } => {
             let mut document = open(input)?;
+            if let Some(quality) = *image_quality {
+                let before = std::fs::metadata(input)?.len();
+                let bytes = document.verified_bytes()?;
+                let options = pdf_convert::Shrink {
+                    quality,
+                    dpi: *image_dpi,
+                };
+                let report = pdf_convert::shrink_pictures(&mut document, &bytes, options)
+                    .map_err(export::picture_error)?;
+                document.compress()?;
+                let bytes = document.verified_bytes()?;
+                if !dry_run {
+                    pdf_core::write_new_bytes(output, &bytes)?;
+                }
+                return Ok(json!({
+                    "operation": "compress", "output": json_path(output), "dry_run": dry_run,
+                    "lossless_stream_compression": false, "bytes_before": before,
+                    "bytes_after": bytes.len(), "pictures": report,
+                }));
+            }
             document.compress()?;
             if !dry_run {
                 document.save_new(output)?;
@@ -1180,7 +1520,7 @@ fn run(cli: &Cli, password: Option<&str>) -> pdf_core::Result<Value> {
             }
             Ok(
                 json!({"operation": "merge", "inputs": inputs.iter().map(|path| json_path(path)).collect::<Vec<_>>(), "page_count": merged.page_count(),
-                "scope": "simple_documents_matching_inert_metadata", "output": json_path(output), "dry_run": dry_run}),
+                "scope": "pages_links_bookmarks_forms_and_layers", "output": json_path(output), "dry_run": dry_run}),
             )
         }
         Command::Reverse {
@@ -1251,6 +1591,37 @@ fn run(cli: &Cli, password: Option<&str>) -> pdf_core::Result<Value> {
                 json!({"operation": "insert-blank", "position": position, "width": width, "height": height, "page_count": document.page_count(), "output": json_path(output), "dry_run": dry_run}),
             )
         }
+        Command::Protect(args) => export::protect(args, password),
+        Command::Unprotect {
+            input,
+            output,
+            dry_run,
+        } => export::unprotect(input, output, *dry_run, password),
+        Command::ExportPages(args) => export::pages(args, password),
+        Command::ExtractImages(args) => export::pictures(args, password),
+        Command::ExportText(args) => export::text(args, password),
+        Command::InsertPages {
+            input,
+            from,
+            pages,
+            position,
+            output,
+            dry_run,
+        } => {
+            let mut document = open(input)?;
+            let other = open(from)?;
+            let pages = match pages {
+                Some(pages) => selection::parse_unique(pages, other.page_count())?,
+                None => other.all_pages(),
+            };
+            document.insert_pages(&other, &pages, *position)?;
+            if !dry_run {
+                document.save_new(output)?;
+            }
+            Ok(
+                json!({"operation": "insert-pages", "from": json_path(from), "pages": pages, "position": position, "page_count": document.page_count(), "output": json_path(output), "dry_run": dry_run}),
+            )
+        }
         Command::ExtractPages {
             input,
             pages,
@@ -1300,22 +1671,23 @@ fn run(cli: &Cli, password: Option<&str>) -> pdf_core::Result<Value> {
             )
         }
         Command::Compare { before, after } => {
-            let (before, after) = (open(before)?, open(after)?);
+            let (before_bytes, before) = export::source(before, password)?;
+            let (after_bytes, after) = export::source(after, password)?;
             Ok(
                 json!({ "scope": "page_geometry_and_extracted_text", "before_pages": before.page_count(), "after_pages": after.page_count(),
                 "geometry_equal": before.info()?.pages == after.info()?.pages,
-                "text_equal": before.extract_text(&before.all_pages())? == after.extract_text(&after.all_pages())? }),
+                "text_equal": before.read_text(&before_bytes, &before.all_pages())? == after.read_text(&after_bytes, &after.all_pages())? }),
             )
         }
         Command::Search { input, query } => {
-            if query.is_empty() {
+            if query.trim().is_empty() {
                 return Err(Error::Refused("search query must not be empty"));
             }
-            let document = open(input)?;
+            let (bytes, document) = export::source(input, password)?;
             let mut hits = Vec::new();
-            for page in document.all_pages() {
-                let text = document.extract_text(&[page])?;
-                for (byte_offset, _) in text.match_indices(query) {
+            let pages = document.all_pages();
+            for (page, text) in pages.iter().zip(document.read_text(&bytes, &pages)?) {
+                for byte_offset in selection::matches(&text, query) {
                     if hits.len() == 100_000 {
                         return Err(Error::Limit("more than 100000 search matches"));
                     }
@@ -1326,19 +1698,20 @@ fn run(cli: &Cli, password: Option<&str>) -> pdf_core::Result<Value> {
         }
         Command::Capabilities => Ok(
             json!({ "runtime": "rust-native", "version": env!("CARGO_PKG_VERSION"), "migration_preview": true,
-            "commands": ["redact-images", "set-content-text-font", "redact-text", "verify-redaction", "number-pages", "list-image-instances", "replace-image", "add-image-overlay", "add-vector-overlay", "set-content-text-properties", "split", "add-text-overlay", "inspect-content-text", "replace-content-text", "info", "sanitize", "list-forms", "list-choices", "fill-button", "fill-text", "fill-choice", "metadata", "set-metadata", "remove-metadata", "inspect-security", "list-notes", "add-note", "edit-note", "remove-note", "extract-text", "render-page", "images-to-pdf", "rotate", "compress", "merge", "reverse", "reorder", "crop", "insert-blank", "extract-pages", "duplicate-pages", "delete-pages", "search", "compare", "capabilities", "completions"],
+            "commands": ["list-text", "edit-text", "replace-text", "redact-images", "set-content-text-font", "redact-text", "verify-redaction", "redact-areas", "ocr", "number-pages", "watermark", "flatten", "list-bookmarks", "set-bookmarks", "list-image-instances", "replace-image", "add-image-overlay", "add-vector-overlay", "set-content-text-properties", "split", "add-text-overlay", "inspect-content-text", "replace-content-text", "info", "sanitize", "list-forms", "list-choices", "fill-button", "fill-text", "fill-choice", "metadata", "set-metadata", "remove-metadata", "inspect-security", "list-notes", "mark-text", "add-note", "edit-note", "remove-note", "extract-text", "render-page", "images-to-pdf", "rotate", "compress", "merge", "reverse", "reorder", "crop", "insert-blank", "insert-pages", "protect", "unprotect", "export-pages", "extract-images", "export-text", "extract-pages", "duplicate-pages", "delete-pages", "search", "compare", "capabilities", "completions"],
             "image_redaction":"whole_selected_source_bound_rgb_gray8_plain_flate_smask_assets_full_rewrite_gc_all_shared_uses_required_not_partial_pixel_or_general_privacy_verification",
             "text_redaction":"exact_ascii_standard_font_profile_full_rewrite_strict_actual_byte_verification_not_arbitrary_pdf_redaction",
             "vector_overlays":"new_rectangle_ellipse_line_bounded_polyline_and_multi_stroke_visual_signatures_with_stroke_fill_paint_alpha_not_redaction_or_cryptographic_signing",
             "image_overlay":"restricted_png_jpeg_insert_quarter_turns_pdf_rectangle_no_existing_image_replacement",
             "existing_content_editing": "guarded_direct_standard_courier_helvetica_times_ascii_operands_preserve_word_advances_or_explicit_bounded_width_change_no_reflow_or_secure_erasure",
+            "page_text_editing": "paragraph_reflow_restyle_move_delete_and_document_replacement_in_any_embedded_font_with_built_in_fallback_not_redaction",
             "image_conversion":"restricted_png_jpeg_color_metadata_orientation_tier_one_pixel_one_pdf_point",
             "metadata":"six_standard_trailer_info_keys_custom_entries_and_xmp_preserved_no_sync_or_secure_erasure",
             "sanitization":"targeted_info_xmp_file_association_action_removal_full_rewrite_gc_not_redaction_or_privacy_proof",
-            "annotations": "sticky_text_notes_add_list_guarded_edit_remove_with_preserved_appearance",
-            "forms": "bounded_acroform_discovery_guarded_buttons_text_and_indexed_dropdown_list_appearances_with_explicit_complete_font",
-            "saving": "verified_new_copy_no_clobber", "signed_inputs": "read_only", "encrypted_inputs": "read_only",
-            "unmigrated": ["complete_page_organization", "complete_existing_content_editing", "complete_text_layout_and_choice_form_filling", "cryptographic_signing", "secure_redaction", "complete_sanitization", "ocr", "office_conversion", "recovery", "wasm"] }),
+            "annotations": "highlight_underline_strikeout_of_words_and_text_notes_add_list_edit_remove",
+            "forms": "fill_text_buttons_and_lists_drawing_missing_appearances_signature_fields_and_scripts_not_run",
+            "saving": "verified_new_copy_no_clobber", "signed_inputs": "read_only", "encrypted_inputs": "read_only_with_password_unprotect_writes_an_editable_copy",
+            "unmigrated": ["cryptographic_signing", "complete_sanitization", "office_conversion"] }),
         ),
         Command::Completions { .. } => Err(Error::Refused(
             "completion scripts are handled before document processing",
@@ -1373,7 +1746,35 @@ fn read_redaction_targets(path: &PathBuf) -> pdf_core::Result<pdf_core::TextReda
     Ok(request)
 }
 
-fn images_to_pdf(inputs: &[PathBuf], output: &PathBuf, dry_run: bool) -> pdf_core::Result<Value> {
+#[derive(Clone, Copy, Debug, PartialEq, clap::ValueEnum)]
+enum ImagePage {
+    /// Printed size of the image, no wider than an A4 sheet.
+    Fit,
+    /// Centered on an A4 sheet.
+    A4,
+    /// Centered on a US Letter sheet.
+    Letter,
+    /// One pixel is one point.
+    Pixels,
+}
+
+impl From<ImagePage> for pdf_convert::PageSize {
+    fn from(size: ImagePage) -> Self {
+        match size {
+            ImagePage::Fit => Self::Fit,
+            ImagePage::A4 => Self::A4,
+            ImagePage::Letter => Self::Letter,
+            ImagePage::Pixels => Self::Pixels,
+        }
+    }
+}
+
+fn images_to_pdf(
+    inputs: &[PathBuf],
+    page_size: ImagePage,
+    output: &PathBuf,
+    dry_run: bool,
+) -> pdf_core::Result<Value> {
     if inputs.is_empty() {
         return Err(Error::Refused("select at least one image"));
     }
@@ -1418,12 +1819,13 @@ fn images_to_pdf(inputs: &[PathBuf], output: &PathBuf, dry_run: bool) -> pdf_cor
         images.push(bytes);
     }
     let slices = images.iter().map(Vec::as_slice).collect::<Vec<_>>();
-    let conversion = pdf_convert::images_to_pdf(&slices).map_err(image_error)?;
+    let conversion =
+        pdf_convert::images_to_pages(&slices, page_size.into()).map_err(image_error)?;
     if !dry_run {
         conversion.document.save_new(output)?;
     }
     Ok(
-        json!({"operation":"images-to-pdf","inputs":inputs.iter().map(|path| json_path(path)).collect::<Vec<_>>(),"input_bytes":input_bytes,"pages":conversion.pages,"page_count":conversion.document.page_count(),"sizing":"one_source_pixel_equals_one_pdf_point","scope":"restricted_png_jpeg_color_metadata_orientation_tier","output":json_path(output),"dry_run":dry_run,"metadata_sanitized":false}),
+        json!({"operation":"images-to-pdf","inputs":inputs.iter().map(|path| json_path(path)).collect::<Vec<_>>(),"input_bytes":input_bytes,"pages":conversion.pages,"page_count":conversion.document.page_count(),"page_size":pdf_convert::PageSize::from(page_size),"scope":"png_jpeg_gray_rgb","output":json_path(output),"dry_run":dry_run,"metadata_sanitized":false}),
     )
 }
 
@@ -1496,6 +1898,20 @@ fn document_error_message(error: &Error) -> String {
         message.push_str(&format!("Failed output: {failed_output:?}\nKeep all files and choose a fresh output directory for retry. Source unchanged.\n"));
     }
     message
+}
+
+/// A font file, or the bundled sans font.
+fn chosen_font(file: Option<&std::path::Path>, bold: bool) -> Result<Vec<u8>, Error> {
+    match file {
+        Some(file) => pdf_core::read_input_bytes(file, 16 * 1024 * 1024),
+        None => Ok(pdf_fonts::Face {
+            family: pdf_fonts::Family::Sans,
+            bold,
+            italic: false,
+        }
+        .bytes()
+        .to_vec()),
+    }
 }
 
 fn json_path(path: &std::path::Path) -> Value {
@@ -1604,6 +2020,12 @@ fn parent(arguments: Vec<std::ffi::OsString>) -> ExitCode {
     };
     if matches!(cli.command, Command::Capabilities) {
         return display_result(&cli, run(&cli, password.as_deref()));
+    }
+    if let Command::Ocr(args) = &cli.command {
+        return match export::ocr(args, cli.json) {
+            Ok(code) => code,
+            Err(error) => display_result(&cli, Err(error)),
+        };
     }
     isolation::execute(arguments, password, cli.json)
 }

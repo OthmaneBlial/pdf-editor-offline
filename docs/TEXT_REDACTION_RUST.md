@@ -108,3 +108,26 @@ It proves the specified exact targets absent within this supported output profil
 not that all other private information has disappeared. Unicode/custom fonts,
 images/OCR, arbitrary layouts, region selection and broader batch/search redaction
 remain separate parts of the full redaction goal.
+
+# Redaction by area
+
+`redact-areas` and the "Redact…" panel work on any page that can be drawn. The page content
+is replaced by one picture with black boxes burnt into its pixels, so there is no text, font,
+image or drawing left under a box. The process is:
+
+1. Draw the page at 72 to 300 dots per inch and overwrite every pixel a box touches, and one
+   more around it.
+2. Replace the page. Its content, resources, thumbnail, private data, tags, form fields and
+   marks leave the document; fields and marks are part of the picture. Links outside the boxes
+   and bookmarks still work.
+3. Lay the letters outside the boxes over the picture without painting them, unless this is
+   switched off. A letter is dropped when a box covers more than a tenth of it.
+4. Remove document properties, attachments, actions and scripts, then write the file anew
+   without unused objects.
+5. Open the finished file, check that no letter can be read in a box and that the boxes are
+   black. Otherwise no file is made.
+
+The search for words ignores line breaks, finds spaced letters and joins words broken with a
+hyphen. It cannot read pictures. Text that was hidden outside the boxes, such as white
+letters, stays in the search text unless it is switched off. Bookmark titles that repeat a
+removed line are reported, not changed.

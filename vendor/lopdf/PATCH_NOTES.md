@@ -46,3 +46,8 @@ This patch addresses the proved range arithmetic boundary. It is not a claim
 that all upstream CMap parsing, reverse-map allocation or PDF inputs are safe.
 Worker process limits and the editor's existing stream/output/work budgets
 remain separate protections.
+
+- Object streams: skip comments before an object. pdfTeX writes `% 12 0 obj` before each
+  object when object compression is off, and those objects were lost before.
+- Damaged stream lengths: `endstream` directly after the data, without a line break, also ends
+  a stream when it is the only one before `endobj`. Ghostscript writes compressed streams so.

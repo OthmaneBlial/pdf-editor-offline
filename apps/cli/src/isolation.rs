@@ -209,32 +209,62 @@ fn prepare_output(json_requested: bool, result: pdf_core::Result<Value>) -> Resu
     })
 }
 
+fn transfer(
+    arguments: Vec<OsString>,
+    password: Option<String>,
+    json_requested: bool,
+) -> pdf_worker::Result<(Output, Vec<u8>)> {
+    let executable = std::env::current_exe().map_err(pdf_worker::Error::Io)?;
+    let invocation = Invocation {
+        arguments,
+        password,
+    };
+    validate_invocation(&invocation).map_err(pdf_worker::Error::Limits)?;
+    let control = serde_json::to_value(invocation)
+        .map_err(|_| pdf_worker::Error::Protocol("invalid CLI invocation"))?;
+    let reply = pdf_worker::execute_cli(
+        &executable,
+        &[OsString::from(CHILD_FLAG)],
+        Request {
+            control,
+            payload: Vec::new(),
+        },
+        pdf_worker::Limits::default(),
+    )?;
+    let output = validate_reply(&reply, json_requested).map_err(pdf_worker::Error::Protocol)?;
+    Ok((output, reply.payload))
+}
+
+/// Run one step of a command that needs more than one bounded child. The arguments must ask
+/// for JSON. A refusal is printed as if the whole command had made it.
+pub(super) fn step(arguments: Vec<OsString>, json_requested: bool) -> Result<Value, ExitCode> {
+    let failed = |code: u8, kind: &str, message: &str| {
+        if json_requested {
+            output_json(&error_envelope(kind, message), false, code)
+        } else {
+            finish_output(writeln!(io::stderr().lock(), "Error: {message}"), code)
+        }
+    };
+    let (output, payload) = transfer(arguments, None, true).map_err(|error| {
+        let (code, kind) = transport_failure_class(&error);
+        failed(code, kind, &format!("CLI worker failed: {error}"))
+    })?;
+    let mut value: Value = serde_json::from_slice(&payload)
+        .map_err(|_| failed(5, "resource_limit", "invalid CLI worker reply"))?;
+    if output.code != 0 {
+        let message = value["error"]["message"].as_str().unwrap_or("refused");
+        let kind = output.error_kind.as_deref().unwrap_or("refused");
+        return Err(failed(output.code, kind, message));
+    }
+    Ok(value["data"].take())
+}
+
 pub(super) fn execute(
     arguments: Vec<OsString>,
     password: Option<String>,
     json_requested: bool,
 ) -> ExitCode {
-    let result = (|| {
-        let executable = std::env::current_exe().map_err(pdf_worker::Error::Io)?;
-        let invocation = Invocation {
-            arguments,
-            password,
-        };
-        validate_invocation(&invocation).map_err(pdf_worker::Error::Limits)?;
-        let control = serde_json::to_value(invocation)
-            .map_err(|_| pdf_worker::Error::Protocol("invalid CLI invocation"))?;
-        let reply = pdf_worker::execute_cli(
-            &executable,
-            &[OsString::from(CHILD_FLAG)],
-            Request {
-                control,
-                payload: Vec::new(),
-            },
-            pdf_worker::Limits::default(),
-        )?;
-        let output = validate_reply(&reply, json_requested).map_err(pdf_worker::Error::Protocol)?;
-        Ok::<_, pdf_worker::Error>((output, reply.payload))
-    })();
+    let result = transfer(arguments, password, json_requested);
     match result {
         Ok((output, payload)) => {
             if output.format == Format::HumanError {
@@ -485,6 +515,16 @@ mod tests {
 
     #[test]
     fn request_rejects_invalid_password_payload_and_local_commands() {
+        // Like in the program: test threads on Windows are too small for the argument parser.
+        std::thread::Builder::new()
+            .stack_size(8 * 1024 * 1024)
+            .spawn(reject_invalid_requests)
+            .unwrap()
+            .join()
+            .unwrap();
+    }
+
+    fn reject_invalid_requests() {
         let invocation = Invocation {
             arguments: vec!["pdf-editor-offline".into(), "capabilities".into()],
             password: None,
@@ -533,6 +573,7 @@ mod tests {
             password_stdin: false,
             command: Command::ImagesToPdf {
                 inputs: vec![std::path::PathBuf::from("not-read.png"); 20_129],
+                page_size: crate::ImagePage::Fit,
                 output: std::path::PathBuf::from("never-created.pdf"),
                 dry_run: false,
             },

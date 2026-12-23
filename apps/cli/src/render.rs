@@ -14,6 +14,7 @@ fn renderer_error(error: RenderError) -> Error {
         RenderError::InvalidViewZoom => Error::Pages("view zoom must be finite and positive"),
         RenderError::PageOutOfRange { .. } => Error::Pages("render page is outside document"),
         RenderError::OutputTooLarge => Error::Limit("render exceeds dimension or pixel budget"),
+        RenderError::TooManyLetters => Error::Limit("the page has too many letters"),
         RenderError::RendererFailed => Error::Refused("renderer could not complete this page"),
     }
 }

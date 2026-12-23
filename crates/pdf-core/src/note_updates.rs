@@ -157,6 +157,7 @@ fn validate_note_schema(
                 | b"Subtype"
                 | b"P"
                 | b"Rect"
+                | b"QuadPoints"
                 | b"Contents"
                 | b"T"
                 | b"F"

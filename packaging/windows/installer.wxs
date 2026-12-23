@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- WiX 3. Installs for the current user, so no administrator rights are needed. -->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="PDF Editor Offline" Language="1033" Version="$(var.Version)"
+           Manufacturer="Othmane BLIAL" UpgradeCode="7D0F1C52-3B1E-4C0C-9A57-2E1B6D4F8A31">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" Platform="x64"/>
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version is already installed."/>
+    <MediaTemplate EmbedCab="yes"/>
+    <Icon Id="AppIcon" SourceFile="$(var.Source)\icon.ico"/>
+    <Property Id="ARPPRODUCTICON" Value="AppIcon"/>
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/OthmaneBlial/pdf-editor-offline"/>
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="LocalAppDataFolder">
+        <Directory Id="Programs" Name="Programs">
+          <Directory Id="INSTALLFOLDER" Name="PDF Editor Offline"/>
+        </Directory>
+      </Directory>
+      <Directory Id="ProgramMenuFolder"/>
+    </Directory>
+    <DirectoryRef Id="INSTALLFOLDER">
+      <Component Id="App" Guid="5C2A9E0B-6E0D-4B9F-8E5C-0B6D6B0E7F11" Win64="yes">
+        <File Id="AppExe" Source="$(var.Source)\pdf-editor-offline-native.exe"/>
+        <File Id="CliExe" Source="$(var.Source)\pdf-editor-offline.exe"/>
+        <File Id="LicenseFile" Source="$(var.Source)\LICENSE.txt"/>
+        <File Id="NoticesFile" Source="$(var.Source)\THIRD_PARTY_NOTICES.txt"/>
+        <RemoveFolder Id="RemoveInstall" Directory="INSTALLFOLDER" On="uninstall"/>
+        <RemoveFolder Id="RemovePrograms" Directory="Programs" On="uninstall"/>
+        <!-- Listed under "Open with"; the default PDF application stays the same. -->
+        <RegistryKey Root="HKCU" Key="Software\Classes\PdfEditorOffline.Document">
+          <RegistryValue Type="string" Value="PDF document"/>
+          <RegistryValue Key="DefaultIcon" Type="string" Value="&quot;[INSTALLFOLDER]pdf-editor-offline-native.exe&quot;,0"/>
+          <RegistryValue Key="shell\open\command" Type="string" Value="&quot;[INSTALLFOLDER]pdf-editor-offline-native.exe&quot; &quot;%1&quot;"/>
+        </RegistryKey>
+        <RegistryValue Root="HKCU" Key="Software\Classes\.pdf\OpenWithProgids" Name="PdfEditorOffline.Document" Type="string" Value=""/>
+        <RegistryValue Root="HKCU" Key="Software\PDF Editor Offline" Name="Installed" Type="integer" Value="1" KeyPath="yes"/>
+      </Component>
+    </DirectoryRef>
+    <DirectoryRef Id="ProgramMenuFolder">
+      <Component Id="StartMenu" Guid="0A7C3E64-93F1-4E0F-A2C6-7E4F5D1B9C22" Win64="yes">
+        <Shortcut Id="StartMenuShortcut" Name="PDF Editor Offline" Target="[INSTALLFOLDER]pdf-editor-offline-native.exe" WorkingDirectory="INSTALLFOLDER" Icon="AppIcon"/>
+        <RegistryValue Root="HKCU" Key="Software\PDF Editor Offline" Name="Shortcut" Type="integer" Value="1" KeyPath="yes"/>
+      </Component>
+    </DirectoryRef>
+    <Feature Id="Main" Title="PDF Editor Offline" Level="1">
+      <ComponentRef Id="App"/>
+      <ComponentRef Id="StartMenu"/>
+    </Feature>
+  </Product>
+</Wix>

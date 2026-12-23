@@ -9,8 +9,8 @@ source/read-only checks, isolated worker, one durable edit, Undo/Redo and verifi
 Save As are shared with those workflows. Existing image-redaction and chosen-font
 dialogs cannot be replaced by either signature action.
 
-These modes create ordinary PDF content. They do not create signature fields,
-certificate signatures or a reusable personal asset library. The CLI equivalents
+These modes create ordinary PDF content. They do not create signature fields
+or certificate signatures. The CLI equivalents
 are [text overlays](TEXT_OVERLAYS_RUST.md) and [image overlays](IMAGE_OVERLAYS_RUST.md);
 there is no separate cryptographic signing command.
 
@@ -31,7 +31,9 @@ Competing page tools cannot replace an open image, text or drawing draft.
 This creates **visual artwork**, not a cryptographic signature. It adds no
 signature field, certificate, identity verification or tamper protection.
 Existing signed, decrypted and unsupported tagged documents remain read-only.
-No signature asset library, pressure-sensitive ink or smoothing is claimed.
+Drawn signatures can be kept for other documents, up to eight, when the user asks for it.
+They are vector strokes in a private local file. No pressure-sensitive ink or smoothing is
+claimed.
 
 The reusable core/worker/CLI representation is `VectorShape::MultiPolyline`.
 `add-vector-overlay` accepts the same bounded JSON request as ordinary drawings:

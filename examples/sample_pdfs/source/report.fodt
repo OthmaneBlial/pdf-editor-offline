@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<office:document xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:meta="urn:oasis:names:tc:opendocument:xmlns:meta:1.0" office:version="1.3" office:mimetype="application/vnd.oasis.opendocument.text">
+ <office:meta><dc:title>Riverside Community Garden: annual report 2026</dc:title><dc:creator>PDF Editor Offline samples</dc:creator></office:meta>
+ <office:font-face-decls>
+  <style:font-face style:name="Sans" svg:font-family="'Liberation Sans'"/>
+  <style:font-face style:name="Serif" svg:font-family="'Liberation Serif'"/>
+ </office:font-face-decls>
+ <office:styles>
+  <style:default-style style:family="paragraph"><style:paragraph-properties style:tab-stop-distance="1cm"/><style:text-properties style:font-name="Serif" fo:font-size="11pt" fo:language="en" fo:country="GB" fo:color="#1f2430"/></style:default-style>
+  <style:style style:name="Standard" style:family="paragraph" style:class="text"/>
+  <style:style style:name="Body" style:family="paragraph" style:parent-style-name="Standard"><style:paragraph-properties fo:text-align="justify" fo:margin-bottom="0.28cm" fo:line-height="120%"/></style:style>
+  <style:style style:name="Left" style:family="paragraph" style:parent-style-name="Standard"><style:paragraph-properties fo:line-height="120%"/></style:style>
+  <style:style style:name="Right" style:family="paragraph" style:parent-style-name="Standard"><style:paragraph-properties fo:text-align="end" fo:margin-top="0.6cm" fo:margin-bottom="0.8cm"/></style:style>
+  <style:style style:name="Number" style:family="paragraph" style:parent-style-name="Standard"><style:paragraph-properties fo:text-align="end"/></style:style>
+  <style:style style:name="Center" style:family="paragraph" style:parent-style-name="Standard"><style:paragraph-properties fo:text-align="center"/></style:style>
+  <style:style style:name="Title" style:family="paragraph" style:parent-style-name="Standard"><style:paragraph-properties fo:text-align="center" fo:margin-top="6cm" fo:margin-bottom="0.5cm"/><style:text-properties style:font-name="Sans" fo:font-size="26pt" fo:font-weight="bold" fo:color="#1b4332"/></style:style>
+  <style:style style:name="Subtitle" style:family="paragraph" style:parent-style-name="Standard"><style:paragraph-properties fo:text-align="center" fo:margin-bottom="1cm"/><style:text-properties style:font-name="Sans" fo:font-size="14pt"/></style:style>
+  <style:style style:name="Heading_20_1" style:display-name="Heading 1" style:family="paragraph" style:parent-style-name="Standard" style:default-outline-level="1"><style:paragraph-properties fo:margin-top="0.7cm" fo:margin-bottom="0.3cm" fo:keep-with-next="always"/><style:text-properties style:font-name="Sans" fo:font-size="16pt" fo:font-weight="bold" fo:color="#1b4332"/></style:style>
+  <style:style style:name="Heading_20_2" style:display-name="Heading 2" style:family="paragraph" style:parent-style-name="Standard" style:default-outline-level="2"><style:paragraph-properties fo:margin-top="0.45cm" fo:margin-bottom="0.2cm" fo:keep-with-next="always"/><style:text-properties style:font-name="Sans" fo:font-size="12.5pt" fo:font-weight="bold" fo:color="#2d6a4f"/></style:style>
+  <style:style style:name="Big" style:family="paragraph" style:parent-style-name="Standard"><style:paragraph-properties fo:margin-bottom="0.5cm"/><style:text-properties style:font-name="Sans" fo:font-size="24pt" fo:font-weight="bold" fo:color="#1d3557"/></style:style>
+  <style:style style:name="Cell" style:family="paragraph" style:parent-style-name="Standard"/>
+  <style:style style:name="Small" style:family="paragraph" style:parent-style-name="Standard"><style:text-properties fo:font-size="9pt" fo:color="#5c6370"/></style:style>
+  <style:style style:name="SmallCenter" style:family="paragraph" style:parent-style-name="Small"><style:paragraph-properties fo:text-align="center"/></style:style>
+  <style:style style:name="Bold" style:family="text"><style:text-properties fo:font-weight="bold"/></style:style>
+  <style:style style:name="Italic" style:family="text"><style:text-properties fo:font-style="italic"/></style:style>
+  <style:style style:name="Link" style:family="text"><style:text-properties fo:color="#1d4ed8" style:text-underline-style="solid" style:text-underline-width="auto" style:text-underline-color="font-color"/></style:style>
+  <text:outline-style style:name="Outline"><text:outline-level-style text:level="1" style:num-format=""/><text:outline-level-style text:level="2" style:num-format=""/></text:outline-style>
+ </office:styles>
+ <office:automatic-styles>
+  <text:list-style style:name="Bullets"><text:list-level-style-bullet text:level="1" text:bullet-char="•"><style:list-level-properties text:list-level-position-and-space-mode="label-alignment"><style:list-level-label-alignment text:label-followed-by="listtab" text:list-tab-stop-position="0.9cm" fo:text-indent="-0.5cm" fo:margin-left="0.9cm"/></style:list-level-properties></text:list-level-style-bullet></text:list-style>
+  <text:list-style style:name="Numbers"><text:list-level-style-number text:level="1" style:num-format="1" style:num-suffix="."><style:list-level-properties text:list-level-position-and-space-mode="label-alignment"><style:list-level-label-alignment text:label-followed-by="listtab" text:list-tab-stop-position="0.9cm" fo:text-indent="-0.6cm" fo:margin-left="0.9cm"/></style:list-level-properties></text:list-level-style-number></text:list-style>
+  <style:style style:name="Table" style:family="table"><style:table-properties style:width="17cm" table:align="left"/></style:style>
+  <style:style style:name="C0" style:family="table-column"><style:table-column-properties style:column-width="7cm"/></style:style>
+  <style:style style:name="C1" style:family="table-column"><style:table-column-properties style:column-width="3cm"/></style:style>
+  <style:style style:name="C2" style:family="table-column"><style:table-column-properties style:column-width="3.5cm"/></style:style>
+  <style:style style:name="C3" style:family="table-column"><style:table-column-properties style:column-width="3.5cm"/></style:style>
+  <style:style style:name="HeadCell" style:family="table-cell"><style:table-cell-properties fo:background-color="#2d6a4f" fo:padding="0.18cm" fo:border="none"/></style:style>
+  <style:style style:name="PlainCell" style:family="table-cell"><style:table-cell-properties fo:padding="0.18cm" fo:border-bottom="0.4pt solid #c9ced8"/></style:style>
+  <style:style style:name="White" style:family="text"><style:text-properties fo:font-weight="bold" fo:color="#ffffff"/></style:style>
+  <style:style style:name="NewPage" style:family="paragraph" style:parent-style-name="Heading_20_1"><style:paragraph-properties fo:break-before="page"/></style:style>
+  <style:style style:name="Picture" style:family="graphic"><style:graphic-properties style:wrap="none" style:horizontal-pos="center" style:horizontal-rel="paragraph" style:vertical-pos="top" style:vertical-rel="paragraph"/></style:style>
+  <style:page-layout style:name="Page"><style:page-layout-properties fo:page-width="21cm" fo:page-height="29.7cm" fo:margin-top="2cm" fo:margin-bottom="2cm" fo:margin-left="2cm" fo:margin-right="2cm"/>
+   <style:footer-style><style:header-footer-properties fo:min-height="0.8cm" fo:margin-top="0.4cm"/></style:footer-style></style:page-layout>
+ </office:automatic-styles>
+ <office:master-styles><style:master-page style:name="Standard" style:page-layout-name="Page"><style:footer><text:p text:style-name="SmallCenter">Riverside Community Garden · Annual report 2026 · Page <text:page-number text:select-page="current">1</text:page-number> of <text:page-count>4</text:page-count></text:p></style:footer></style:master-page></office:master-styles>
+ <office:body><office:text>
+  <text:p text:style-name="Title">Riverside Community Garden</text:p>
+  <text:p text:style-name="Subtitle">Annual report 2026</text:p>
+  <text:p text:style-name="Center">A sample document made for PDF Editor Offline</text:p>
+  <text:h text:style-name="NewPage" text:outline-level="1">A year in the garden</text:h>
+  <text:p text:style-name="Body">Forty-six families worked in the garden this year, eleven more than the year before. Together they grew vegetables on thirty-two plots, looked after the orchard and opened the gates to visitors on nine Sundays. A dry spring made the first months difficult, but the new rain tanks carried us through until the storms of late June.</text:p>
+  <text:p text:style-name="Body">This report looks back at what we planted, what it cost and what we learned. It ends with the plans for next year, which the members will vote on in February. The figures come from the plot diaries and from the accounts kept by the treasurer.</text:p>
+  <text:h text:style-name="Heading_20_2" text:outline-level="2">Highlights</text:h>
+  <text:list text:style-name="Bullets">
+   <text:list-item><text:p text:style-name="Body">The harvest reached <text:span text:style-name="Bold">1,840 kilograms</text:span>, the best result since the garden opened, although the tomatoes suffered from blight in September.</text:p></text:list-item>
+   <text:list-item><text:p text:style-name="Body">Two school classes visited every week from April to October and kept a plot of their own.</text:p></text:list-item>
+   <text:list-item><text:p text:style-name="Body">Volunteers repaired the greenhouse roof and replaced thirty-eight broken panes.</text:p></text:list-item>
+  </text:list>
+  <text:h text:style-name="Heading_20_2" text:outline-level="2">Weather</text:h>
+  <text:p text:style-name="Body">Spring brought only a third of the usual rain. From the end of June, storms made up for it, sometimes too well: on 9 July the lower beds stood under water for a day. We raised the paths there with wood chips and dug a shallow ditch along the fence, and the beds stayed dry for the rest of the year.</text:p>
+  <text:h text:style-name="NewPage" text:outline-level="1">Harvest</text:h>
+  <text:p text:style-name="Body">Every family weighed what it picked and wrote it down in the plot diary. The table shows the weight of the main crops. Fruit from the orchard is not part of it, because visitors were free to pick it themselves.</text:p>
+  <table:table table:style-name="Table">
+   <table:table-column table:style-name="C0"/>
+   <table:table-column table:style-name="C1"/>
+   <table:table-column table:style-name="C2"/>
+   <table:table-column table:style-name="C3"/>
+   <table:table-row>
+    <table:table-cell table:style-name="HeadCell" office:value-type="string"><text:p text:style-name="Cell"><text:span text:style-name="White">Crop</text:span></text:p></table:table-cell>
+    <table:table-cell table:style-name="HeadCell" office:value-type="string"><text:p text:style-name="Number"><text:span text:style-name="White">Plots</text:span></text:p></table:table-cell>
+    <table:table-cell table:style-name="HeadCell" office:value-type="string"><text:p text:style-name="Number"><text:span text:style-name="White">2025</text:span></text:p></table:table-cell>
+    <table:table-cell table:style-name="HeadCell" office:value-type="string"><text:p text:style-name="Number"><text:span text:style-name="White">2026</text:span></text:p></table:table-cell>
+   </table:table-row>
+   <table:table-row>
+    <table:table-cell table:style-name="PlainCell" office:value-type="string"><text:p text:style-name="Cell">Potatoes</text:p></table:table-cell>
+    <table:table-cell table:style-name="PlainCell" office:value-type="string"><text:p text:style-name="Number">9</text:p></table:table-cell>
+    <table:table-cell table:style-name="PlainCell" office:value-type="string"><text:p text:style-name="Number">410 kg</text:p></table:table-cell>
+    <table:table-cell table:style-name="PlainCell" office:value-type="string"><text:p text:style-name="Number">520 kg</text:p></table:table-cell>
+   </table:table-row>
+   <table:table-row>
+    <table:table-cell table:style-name="PlainCell" office:value-type="string"><text:p text:style-name="Cell">Tomatoes</text:p></table:table-cell>
+    <table:table-cell table:style-name="PlainCell" office:value-type="string"><text:p text:style-name="Number">14</text:p></table:table-cell>
+    <table:table-cell table:style-name="PlainCell" office:value-type="string"><text:p text:style-name="Number">380 kg</text:p></table:table-cell>
+    <table:table-cell table:style-name="PlainCell" office:value-type="string"><text:p text:style-name="Number">295 kg</text:p></table:table-cell>
+   </table:table-row>
+   <table:table-row>
+    <table:table-cell table:style-name="PlainCell" office:value-type="string"><text:p text:style-name="Cell">Beans and peas</text:p></table:table-cell>
+    <table:table-cell table:style-name="PlainCell" office:value-type="string"><text:p text:style-name="Number">11</text:p></table:table-cell>
+    <table:table-cell table:style-name="PlainCell" office:value-type="string"><text:p text:style-name="Number">140 kg</text:p></table:table-cell>
+    <table:table-cell table:style-name="PlainCell" office:value-type="string"><text:p text:style-name="Number">210 kg</text:p></table:table-cell>
+   </table:table-row>
+   <table:table-row>
+    <table:table-cell table:style-name="PlainCell" office:value-type="string"><text:p text:style-name="Cell">Squash</text:p></table:table-cell>
+    <table:table-cell table:style-name="PlainCell" office:value-type="string"><text:p text:style-name="Number">8</text:p></table:table-cell>
+    <table:table-cell table:style-name="PlainCell" office:value-type="string"><text:p text:style-name="Number">260 kg</text:p></table:table-cell>
+    <table:table-cell table:style-name="PlainCell" office:value-type="string"><text:p text:style-name="Number">385 kg</text:p></table:table-cell>
+   </table:table-row>
+   <table:table-row>
+    <table:table-cell table:style-name="PlainCell" office:value-type="string"><text:p text:style-name="Cell">Salad and herbs</text:p></table:table-cell>
+    <table:table-cell table:style-name="PlainCell" office:value-type="string"><text:p text:style-name="Number">21</text:p></table:table-cell>
+    <table:table-cell table:style-name="PlainCell" office:value-type="string"><text:p text:style-name="Number">190 kg</text:p></table:table-cell>
+    <table:table-cell table:style-name="PlainCell" office:value-type="string"><text:p text:style-name="Number">430 kg</text:p></table:table-cell>
+   </table:table-row>
+  </table:table>
+  <text:h text:style-name="Heading_20_2" text:outline-level="2">What went well</text:h>
+  <text:p text:style-name="Body">Salad was the surprise of the year. Sowing a short row every two weeks, instead of a whole bed at once, gave fresh leaves from May to November and left almost nothing to throw away. Squash covered the ground quickly and kept the weeds down, so several families plan to grow it between their rows of maize.</text:p>
+  <text:h text:style-name="Heading_20_2" text:outline-level="2">What we will change</text:h>
+  <text:p text:style-name="Body">Tomatoes need more air. Next year they will stand further apart and under a simple roof of clear sheets, which keeps the leaves dry. The potatoes move to the upper beds, where the soil drains better, and the beans take their place.</text:p>
+  <text:h text:style-name="NewPage" text:outline-level="1">Money</text:h>
+  <text:p text:style-name="Body">The garden lives from the fees of its members, a grant from the town and the sale of seedlings at the summer market. Income was 6,420 and costs were 5,985, which leaves a small reserve for repairs. The largest expense was the pair of rain tanks, half of which the town paid.</text:p>
+  <text:list text:style-name="Numbers">
+   <text:list-item><text:p text:style-name="Body">Members pay 45 a year for a full plot and 25 for half a plot. Nobody is turned away for lack of money.</text:p></text:list-item>
+   <text:list-item><text:p text:style-name="Body">The town gives 1,500 a year as long as the garden stays open to visitors on at least eight days.</text:p></text:list-item>
+   <text:list-item><text:p text:style-name="Body">The stall at the summer market brought in 730 in a single day.</text:p></text:list-item>
+  </text:list>
+  <text:h text:style-name="Heading_20_1" text:outline-level="1">Next year</text:h>
+  <text:p text:style-name="Body">Three ideas are ready for the vote in February: a bed at table height for gardeners in wheelchairs, a second beehive, and a shed for shared tools. The committee recommends to start with the raised bed, because the wood has already been promised. Members who would like to help can write their name on the list at the gate.</text:p>
+ </office:text></office:body>
+</office:document>

@@ -96,7 +96,10 @@ impl ObjectStream {
             }
             // Skip leading whitespace — some PDFs emit newlines before objects in ObjStm
             let mut start = offset;
-            while start < content.len() && content[start].is_ascii_whitespace() {
+            // and comments (pdfTeX without object compression writes "% 12 0 obj").
+            let mut comment = false;
+            while start < content.len() && (comment || content[start].is_ascii_whitespace() || content[start] == b'%') {
+                comment = content[start] == b'%' || comment && !matches!(content[start], b'\r' | b'\n');
                 start += 1;
             }
             if start >= content.len() {

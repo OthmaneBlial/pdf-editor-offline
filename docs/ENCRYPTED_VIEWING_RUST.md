@@ -1,7 +1,23 @@
-# Native encrypted PDF viewing
+# Protected PDF files
 
-This is a current-source native desktop capability. It does not add encryption
-creation, password removal, protection controls or encrypted export.
+## Protect a copy
+
+**Protect → Protect with a password** saves a copy encrypted with AES-256 (PDF revision
+6). A second password can lift limits on printing, copying and changes. These limits are
+requests that other programs may ignore. The copy is opened again with each password and
+compared with the document before it is written. The open document stays as it is.
+Passwords can hold 127 bytes. Tests check copies with qpdf and Poppler.
+
+## Work on a protected document
+
+A protected document opens for reading. **Protect → Open a copy without the password**
+makes an ordinary copy in a new tab that can be edited and saved. That copy is written to
+the recovery journal like any other document. If the author limited changes or copying,
+open the file with the owner password first.
+
+The rest of this page describes reading.
+
+# Native encrypted PDF viewing
 
 Opening an encrypted PDF presents a masked password dialog, including documents
 whose user password is empty. The user explicitly chooses **Open read-only for
@@ -24,7 +40,7 @@ Retry refuses a changed source rather than opening a replacement under the same
 dialog. Stale tab responses cannot create a UI tab; the actor closes a successful
 orphan opening so its credential is released. Signed markers and encrypted status
 remain read-only. Mutation, undo/redo, Save As, extracted copies and other exports
-remain unavailable; authenticating does not remove that policy.
+need a copy without the password, as described above.
 
 Encrypted tabs are deliberately absent from the recovery journal. An application
 crash therefore loses the transient tab and requires reopening. Legacy encrypted

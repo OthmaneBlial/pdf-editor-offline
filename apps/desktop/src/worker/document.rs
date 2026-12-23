@@ -1,37 +1,45 @@
-use super::{Edit, HISTORY_BYTES, HISTORY_LIMIT};
+use super::{Edit, ExportTarget, HISTORY_BYTES, HISTORY_LIMIT, Shrunk};
 use crate::state::DocumentStatus;
 use pdf_core::DocumentInfo;
-use pdf_worker::document::{DocumentResult, MetadataChange, Mutation, Operation, ReadOperation};
+use pdf_worker::document::{
+    DocumentResult, ExportRequest, MetadataChange, Mutation, Operation, ReadOperation,
+};
 use pdf_worker::journal::{DocumentStateRef, Journal, SnapshotRef};
 use pdf_worker::{PayloadKind, Reply, Request};
 use std::ffi::OsString;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
-pub(super) fn embedded_report_invalid(run: &pdf_core::ContentTextRun) -> bool {
-    run.embedded_font.as_ref().is_some_and(|font| {
-        run.standard_font.is_some()
-            || run.encoding.is_some()
-            || font.font_object.0 == 0
-            || font.font_object.0 as usize > pdf_core::MAX_OBJECTS
-            || font.postscript_name.is_empty()
-            || font.postscript_name.len() > 128
-            || !font
-                .postscript_name
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
-            || font.widths.len() > 65_535
-            || font.advances.len() > 131_069
-            || font
-                .widths
-                .iter()
-                .any(|width| !width.is_finite() || *width < 0.0)
-            || font.advances.iter().any(|advance| !advance.is_finite())
-    })
+/// Cheaply cloned document bytes that compare like a plain vector.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(super) struct SharedBytes(Arc<Vec<u8>>);
+
+impl From<Vec<u8>> for SharedBytes {
+    fn from(bytes: Vec<u8>) -> Self {
+        Self(Arc::new(bytes))
+    }
+}
+impl std::ops::Deref for SharedBytes {
+    type Target = Vec<u8>;
+    fn deref(&self) -> &Vec<u8> {
+        &self.0
+    }
+}
+impl PartialEq<Vec<u8>> for SharedBytes {
+    fn eq(&self, other: &Vec<u8>) -> bool {
+        *self.0 == *other
+    }
+}
+impl PartialEq<SharedBytes> for Vec<u8> {
+    fn eq(&self, other: &SharedBytes) -> bool {
+        *self == *other.0
+    }
 }
 
 pub(super) struct Snapshot {
-    pub bytes: Vec<u8>,
+    // Shared with background viewing; a committed snapshot never changes.
+    pub bytes: SharedBytes,
     pub info: DocumentInfo,
     pub revision: u64,
 }
@@ -45,10 +53,14 @@ pub(super) struct WorkingDocument {
     pub path: Option<PathBuf>,
     // Session-only credentials; never included in DocumentStateRef or any diagnostics.
     pub(super) password: Option<String>,
+    /// What the last replacement in the whole document did, until it is reported.
+    pub(super) replaced: Option<pdf_core::TextReplacementReport>,
+    /// What the last reduction of pictures did, with the file size before and after.
+    pub(super) shrunk: Option<Shrunk>,
 }
 
 pub(super) enum OpenResult {
-    Open(WorkingDocument),
+    Open(Box<WorkingDocument>),
     PasswordRequired([u8; 32]),
 }
 
@@ -101,12 +113,15 @@ fn validate_forms(fields: &[pdf_core::FormField], pages: usize) -> Result<(), St
             .as_ref()
             .is_some_and(|reason| reason.len() > 8192)
             || field.writable_text
-                && (field.kind != FormFieldKind::Text
+                && (match field.kind {
+                    FormFieldKind::Text => field.flags & (1 << 13 | 1 << 20) != 0,
+                    // Only lists that also accept an answer of their own.
+                    FormFieldKind::Choice => field.flags & (1 << 17 | 1 << 18) != 1 << 17 | 1 << 18,
+                    _ => true,
+                } || field.flags & 1 != 0
                     || field.name.is_empty()
-                    || field.flags & (1 | 1 << 13 | 1 << 20 | 1 << 24 | 1 << 25) != 0
                     || field.widgets.is_empty()
-                    || field.text_refusal_reason.is_some()
-                    || !matches!(field.value, FormValue::Text(_) | FormValue::Empty))
+                    || field.text_refusal_reason.is_some())
         {
             return Err("Invalid writable text capability or refusal bound".into());
         }
@@ -123,13 +138,12 @@ fn validate_forms(fields: &[pdf_core::FormField], pages: usize) -> Result<(), St
         }
         for widget in &field.widgets {
             if field.writable_button
-                && (widget
+                && widget
                     .on_state
                     .as_ref()
                     .is_none_or(|state| state.is_empty() || state == b"Off")
-                    || widget.appearance_state.is_none())
             {
-                return Err("Writable button lacks a valid existing appearance state".into());
+                return Err("Writable button lacks the name of its checked state".into());
             }
             if widget.object_id.0 == 0
                 || widget.object_id.0 as usize > pdf_core::MAX_OBJECTS
@@ -192,10 +206,8 @@ fn validate_choices(
             || choice.top_index as usize >= choice.options.len().max(1)
             || choice.writable
                 && (choice.refusal_reason.is_some()
-                    || choice.selected_indices.is_none()
                     || choice.field.name.is_empty()
                     || choice.field.flags & 1 != 0
-                    || choice.editable_combo
                     || choice.options.is_empty()
                     || choice.combo && choice.multi_select)
         {
@@ -350,6 +362,10 @@ pub(super) fn with_test_executor<T>(
     action()
 }
 
+/// Pages searched or drawn by one worker.
+const FIND_PAGES: u32 = 40;
+const REDACT_PAGES: usize = 8;
+
 pub(super) fn execute(
     operation: Operation,
     bytes: &[u8],
@@ -437,6 +453,39 @@ fn unlock_read(
     )
 }
 
+/// Read one committed snapshot in a bounded child process.
+pub(super) fn read_snapshot(
+    bytes: &[u8],
+    password: Option<&str>,
+    read: ReadOperation,
+) -> Result<(DocumentResult, Reply), String> {
+    if let Some(password) = password {
+        return unlock_read(read, bytes, password);
+    }
+    let operation = match read {
+        ReadOperation::Notes { page, offset } => Operation::Notes { page, offset },
+        ReadOperation::PageText { page } => Operation::PageText { page },
+        ReadOperation::ContentText { page, offset } => Operation::ContentText { page, offset },
+        ReadOperation::Info => Operation::Info,
+        ReadOperation::Forms => Operation::Forms,
+        ReadOperation::ImageInstances { page } => Operation::ImageInstances { page },
+        ReadOperation::Metadata => Operation::Metadata,
+        ReadOperation::Guide => Operation::Guide,
+        ReadOperation::Text { page } => Operation::Text { page },
+        ReadOperation::Layout { page } => Operation::Layout { page },
+        ReadOperation::Render {
+            page,
+            scale,
+            logical_zoom,
+        } => Operation::Render {
+            page,
+            scale,
+            logical_zoom,
+        },
+    };
+    execute(operation, bytes)
+}
+
 pub(super) fn validate_info(info: &DocumentInfo) -> Result<(), String> {
     if info.version.len() > 128
         || info.page_count == 0
@@ -470,7 +519,7 @@ impl WorkingDocument {
     #[cfg(test)]
     pub fn load(path: &Path) -> Result<Self, String> {
         match Self::probe(path)? {
-            OpenResult::Open(document) => Ok(document),
+            OpenResult::Open(document) => Ok(*document),
             OpenResult::PasswordRequired(_) => {
                 Err("PDF requires an explicit read-only password opening".into())
             }
@@ -478,9 +527,12 @@ impl WorkingDocument {
     }
 
     pub fn probe(path: &Path) -> Result<OpenResult, String> {
-        let bytes = pdf_core::read_pdf_bytes(path).map_err(|error| error.to_string())?;
+        let mut bytes = pdf_core::read_pdf_bytes(path).map_err(|error| error.to_string())?;
         let (result, reply) = execute(Operation::Open, &bytes)?;
-        if reply.kind != PayloadKind::None || !reply.payload.is_empty() {
+        // A damaged file comes back whole. It is new work until it is saved.
+        let repaired = reply.kind == PayloadKind::Pdf
+            && matches!(&result, DocumentResult::Info { info } if info.repaired);
+        if !repaired && (reply.kind != PayloadKind::None || !reply.payload.is_empty()) {
             return Err("Unexpected document information payload".into());
         }
         if let DocumentResult::PasswordRequired { incorrect: false } = result {
@@ -495,19 +547,24 @@ impl WorkingDocument {
         if info.encrypted {
             return Err("Encrypted opening must require explicit session-only consent".into());
         }
-        Ok(OpenResult::Open(Self {
+        if repaired {
+            bytes = reply.payload;
+        }
+        Ok(OpenResult::Open(Box::new(Self {
             current: Snapshot {
-                bytes,
+                bytes: SharedBytes::from(bytes),
                 info,
                 revision: 0,
             },
             undo: Vec::new(),
             redo: Vec::new(),
-            saved_revision: Some(0),
+            saved_revision: (!repaired).then_some(0),
             next_revision: 1,
             path: Some(std::path::absolute(path).map_err(|error| error.to_string())?),
             password: None,
-        }))
+            replaced: None,
+            shrunk: None,
+        })))
     }
 
     pub fn unlock(
@@ -536,9 +593,9 @@ impl WorkingDocument {
         if !info.encrypted {
             return Err("Password opening must preserve encrypted read-only status".into());
         }
-        Ok(OpenResult::Open(Self {
+        Ok(OpenResult::Open(Box::new(Self {
             current: Snapshot {
-                bytes,
+                bytes: SharedBytes::from(bytes),
                 info,
                 revision: 0,
             },
@@ -548,7 +605,9 @@ impl WorkingDocument {
             next_revision: 1,
             path: Some(std::path::absolute(path).map_err(|error| error.to_string())?),
             password: Some(password),
-        }))
+            replaced: None,
+            shrunk: None,
+        })))
     }
 
     pub fn session_only(&self) -> bool {
@@ -556,30 +615,15 @@ impl WorkingDocument {
     }
 
     pub fn read(&self, read: ReadOperation) -> Result<(DocumentResult, Reply), String> {
-        if let Some(password) = &self.password {
-            unlock_read(read, &self.current.bytes, password)
-        } else {
-            let operation = match read {
-                ReadOperation::Notes { page, offset } => Operation::Notes { page, offset },
-                ReadOperation::ContentText { page, offset } => {
-                    Operation::ContentText { page, offset }
-                }
-                ReadOperation::Info => Operation::Info,
-                ReadOperation::Forms => Operation::Forms,
-                ReadOperation::ImageInstances { page } => Operation::ImageInstances { page },
-                ReadOperation::Metadata => Operation::Metadata,
-                ReadOperation::Text { page } => Operation::Text { page },
-                ReadOperation::Render {
-                    page,
-                    scale,
-                    logical_zoom,
-                } => Operation::Render {
-                    page,
-                    scale,
-                    logical_zoom,
-                },
-            };
-            execute(operation, &self.current.bytes)
+        read_snapshot(&self.current.bytes, self.password.as_deref(), read)
+    }
+
+    pub fn source(&self) -> super::viewer::Source {
+        super::viewer::Source {
+            revision: self.current.revision,
+            bytes: self.current.bytes.clone(),
+            info: Arc::new(self.current.info.clone()),
+            password: self.password.clone(),
         }
     }
 
@@ -642,7 +686,7 @@ impl WorkingDocument {
         }
         Ok(Self {
             current: Snapshot {
-                bytes: reply.payload,
+                bytes: SharedBytes::from(reply.payload),
                 info,
                 revision: 0,
             },
@@ -652,6 +696,8 @@ impl WorkingDocument {
             next_revision: 1,
             path: None,
             password: None,
+            replaced: None,
+            shrunk: None,
         })
     }
 
@@ -672,7 +718,7 @@ impl WorkingDocument {
                 || preflight > pdf_core::MAX_INPUT_BYTES as u64
             {
                 return Err(format!(
-                    "{}: Image inputs allow 32 MiB per file and 128 MiB total.",
+                    "{}: Pictures can be up to 32 MiB each and 128 MiB together.",
                     path.display()
                 ));
             }
@@ -683,14 +729,20 @@ impl WorkingDocument {
             let bound = pdf_core::MAX_STREAM_BYTES.min(pdf_core::MAX_INPUT_BYTES - bytes.len());
             let image = pdf_core::read_input_bytes(path, bound).map_err(|error| {
                 format!(
-                    "{}: {error}. Image inputs allow 32 MiB per file and 128 MiB total.",
+                    "{}: {error}. Pictures can be up to 32 MiB each and 128 MiB together.",
                     path.display()
                 )
             })?;
             lengths.push(image.len());
             bytes.extend_from_slice(&image);
         }
-        let (result, reply) = execute(Operation::Images { lengths }, &bytes).map_err(|error| format!("{error}. Images to PDF supports PNG/JPEG; unsupported orientation or color metadata must be resolved before importing."))?;
+        let (result, reply) = execute(
+            Operation::Images {
+                lengths,
+                size: pdf_worker::document::ImagePageSize::Fit,
+            },
+            &bytes,
+        )?;
         let DocumentResult::Document {
             info,
             selected_page: _,
@@ -704,7 +756,7 @@ impl WorkingDocument {
         }
         Ok(Self {
             current: Snapshot {
-                bytes: reply.payload,
+                bytes: SharedBytes::from(reply.payload),
                 info,
                 revision: 0,
             },
@@ -714,6 +766,8 @@ impl WorkingDocument {
             next_revision: 1,
             path: None,
             password: None,
+            replaced: None,
+            shrunk: None,
         })
     }
 
@@ -762,7 +816,7 @@ impl WorkingDocument {
         }
         Ok(Self {
             current: Snapshot {
-                bytes: reply.payload,
+                bytes: SharedBytes::from(reply.payload),
                 info,
                 revision: 0,
             },
@@ -772,6 +826,165 @@ impl WorkingDocument {
             next_revision: 1,
             path: None,
             password: None,
+            replaced: None,
+            shrunk: None,
+        })
+    }
+
+    /// Files made from the current pages. Pictures in `seen` are not written again.
+    pub fn export(
+        &self,
+        revision: u64,
+        request: &ExportRequest,
+        target: &ExportTarget,
+        seen: &mut Vec<[u8; 32]>,
+    ) -> Result<(Vec<PathBuf>, usize), String> {
+        if revision != self.current.revision {
+            return Err("The document changed. Start the export again.".into());
+        }
+        if self.session_only() {
+            return Err("Make a copy without the password first.".into());
+        }
+        let (result, reply) = execute(
+            Operation::Export {
+                request: request.clone(),
+            },
+            &self.current.bytes,
+        )?;
+        let DocumentResult::Files { lengths, left_out } = result else {
+            return Err("Unexpected export reply".into());
+        };
+        if reply.kind != PayloadKind::Files
+            || lengths
+                .iter()
+                .try_fold(0usize, |sum, length| sum.checked_add(*length))
+                != Some(reply.payload.len())
+        {
+            return Err("Invalid export payload".into());
+        }
+        let mut rest = reply.payload.as_slice();
+        let mut written = Vec::new();
+        for length in lengths {
+            let (bytes, after) = rest.split_at(length);
+            rest = after;
+            let path = match (target, request) {
+                (ExportTarget::File(path), _) => path.clone(),
+                (
+                    ExportTarget::Folder { folder, stem },
+                    ExportRequest::Page { page, format, .. },
+                ) => {
+                    let digits = self.current.info.page_count.to_string().len();
+                    folder.join(format!(
+                        "{stem} page {page:0digits$}.{}",
+                        format.extension()
+                    ))
+                }
+                (ExportTarget::Folder { folder, stem }, ExportRequest::Pictures { page }) => {
+                    let fingerprint = pdf_worker::payload_fingerprint(bytes);
+                    if seen.contains(&fingerprint) {
+                        continue;
+                    }
+                    seen.push(fingerprint);
+                    let digits = self.current.info.page_count.to_string().len();
+                    folder.join(format!(
+                        "{stem} page {page:0digits$} picture {}.png",
+                        written.len() + 1
+                    ))
+                }
+                (ExportTarget::Folder { .. }, ExportRequest::Text { .. }) => {
+                    return Err("Text goes into one file".into());
+                }
+            };
+            pdf_core::write_new_bytes(&path, bytes).map_err(|error| error.to_string())?;
+            written.push(path);
+        }
+        Ok((written, left_out))
+    }
+
+    /// Write an encrypted copy. This document and its history stay as they are.
+    pub fn save_protected(
+        &self,
+        revision: u64,
+        protection: &pdf_core::Protection,
+        path: &Path,
+    ) -> Result<(), String> {
+        if revision != self.current.revision || self.session_only() {
+            return Err("The document changed. Start again.".into());
+        }
+        let secrets = [&protection.open_password, &protection.owner_password];
+        let mut payload = Vec::new();
+        payload
+            .try_reserve_exact(
+                self.current.bytes.len() + secrets.iter().map(|text| text.len()).sum::<usize>(),
+            )
+            .map_err(|_| "Cannot allocate the request")?;
+        payload.extend_from_slice(&self.current.bytes);
+        for secret in secrets {
+            payload.extend_from_slice(secret.as_bytes());
+        }
+        let (result, reply) = execute(
+            Operation::Protect {
+                open_bytes_len: protection.open_password.len() as u32,
+                owner_bytes_len: protection.owner_password.len() as u32,
+                allow_printing: protection.allow_printing,
+                allow_copying: protection.allow_copying,
+                allow_changes: protection.allow_changes,
+            },
+            &payload,
+        )?;
+        if !matches!(result, DocumentResult::Protected {})
+            || reply.kind != PayloadKind::Pdf
+            || !reply.payload.starts_with(b"%PDF-")
+        {
+            return Err("Unexpected protected copy".into());
+        }
+        pdf_core::write_new_bytes(path, &reply.payload).map_err(|error| error.to_string())
+    }
+
+    /// A new unsaved document with the pages of this protected one.
+    pub fn unprotected(&self) -> Result<Self, String> {
+        let password = self
+            .password
+            .as_deref()
+            .ok_or("This document has no password")?;
+        let mut payload = Vec::new();
+        payload
+            .try_reserve_exact(self.current.bytes.len() + password.len())
+            .map_err(|_| "Cannot allocate the request")?;
+        payload.extend_from_slice(&self.current.bytes);
+        payload.extend_from_slice(password.as_bytes());
+        let (result, reply) = execute(
+            Operation::Unprotect {
+                password_bytes_len: password.len() as u32,
+            },
+            &payload,
+        )?;
+        let DocumentResult::Document { info, .. } = result else {
+            return Err("Unexpected copy without password".into());
+        };
+        validate_info(&info)?;
+        if reply.kind != PayloadKind::Pdf
+            || reply.payload.is_empty()
+            || reply.payload.len() > HISTORY_BYTES
+            || info.encrypted
+            || info.page_count != self.current.info.page_count
+        {
+            return Err("Invalid copy without password".into());
+        }
+        Ok(Self {
+            current: Snapshot {
+                bytes: SharedBytes::from(reply.payload),
+                info,
+                revision: 0,
+            },
+            undo: Vec::new(),
+            redo: Vec::new(),
+            saved_revision: None,
+            next_revision: 1,
+            path: None,
+            password: None,
+            replaced: None,
+            shrunk: None,
         })
     }
 
@@ -881,7 +1094,7 @@ impl WorkingDocument {
         Ok((
             Self {
                 current: Snapshot {
-                    bytes: reply.payload,
+                    bytes: SharedBytes::from(reply.payload),
                     info,
                     revision: 0,
                 },
@@ -891,6 +1104,171 @@ impl WorkingDocument {
                 next_revision: 1,
                 path: None,
                 password: None,
+                replaced: None,
+                shrunk: None,
+            },
+            report,
+        ))
+    }
+
+    /// Words in the picture of a page, or nothing when it has text already.
+    pub fn read_page(
+        &self,
+        revision: u64,
+        page: u32,
+        reader: &pdf_convert::Reader,
+        languages: &[String],
+        all: bool,
+    ) -> Result<Option<Vec<pdf_core::PageWord>>, String> {
+        if revision != self.current.revision {
+            return Err("The document changed. Try again.".into());
+        }
+        let info = (page as usize)
+            .checked_sub(1)
+            .and_then(|index| self.current.info.pages.get(index))
+            .ok_or("Choose a page of the document")?;
+        if !all {
+            let operation = Operation::Layout {
+                page: page as usize - 1,
+            };
+            let (DocumentResult::Layout { layout }, _) = execute(operation, &self.current.bytes)?
+            else {
+                return Err("Unexpected page layout reply".into());
+            };
+            if layout.has_text() {
+                return Ok(None);
+            }
+        }
+        let frame = info.frame().map_err(|error| error.to_string())?;
+        let dpi = pdf_convert::reading_dpi(&frame);
+        let request = ExportRequest::Page {
+            page,
+            dpi,
+            format: pdf_convert::PictureFormat::Png,
+        };
+        let (_, reply) = execute(Operation::Export { request }, &self.current.bytes)?;
+        if reply.kind != PayloadKind::Files {
+            return Err("Unexpected page picture".into());
+        }
+        reader
+            .read(reply.payload, dpi, languages, &frame)
+            .map(Some)
+            .map_err(|error| format!("Page {page}: {error}"))
+    }
+
+    /// Boxes around everything a search finds, page by page.
+    pub fn find_areas(
+        &self,
+        revision: u64,
+        search: &pdf_convert::AreaSearch,
+    ) -> Result<Vec<pdf_convert::Area>, String> {
+        if revision != self.current.revision {
+            return Err("The document changed. Try again.".into());
+        }
+        let mut found = Vec::new();
+        let count = self.current.info.page_count as u32;
+        for first in (1..=count).step_by(FIND_PAGES as usize) {
+            let last = count.min(first + FIND_PAGES - 1);
+            let operation = Operation::FindAreas {
+                first,
+                last,
+                search: search.clone(),
+            };
+            let (DocumentResult::Areas { areas }, _) = execute(operation, &self.current.bytes)?
+            else {
+                return Err("Unexpected search reply".into());
+            };
+            if areas.iter().any(|area| {
+                !(first..=last).contains(&area.page)
+                    || area.rectangle.iter().any(|value| !value.is_finite())
+            }) {
+                return Err("Invalid search reply".into());
+            }
+            found.extend(areas);
+            if found.len() > pdf_convert::MAX_AREAS {
+                return Err("More than 5,000 matches. Use longer words.".into());
+            }
+        }
+        Ok(found)
+    }
+
+    /// A new unsaved document without the content of the areas. A few pages are drawn at a
+    /// time, so that long documents stay within the limits of one worker.
+    pub fn redact_areas(
+        &self,
+        revision: u64,
+        request: &pdf_convert::AreaRedaction,
+    ) -> Result<(Self, pdf_convert::AreaRedactionReport), String> {
+        if revision != self.current.revision {
+            return Err("The document changed. Try again.".into());
+        }
+        if self.session_only() || self.current.info.signature_fields != 0 {
+            return Err("Signed and protected documents are read-only".into());
+        }
+        let mut pages = request
+            .areas
+            .iter()
+            .map(|area| area.page)
+            .collect::<Vec<_>>();
+        pages.sort_unstable();
+        pages.dedup();
+        if pages.is_empty() {
+            return Err("Draw a box first".into());
+        }
+        let mut current = (self.current.bytes.clone(), self.current.info.clone());
+        let mut total: Option<pdf_convert::AreaRedactionReport> = None;
+        for pages in pages.chunks(REDACT_PAGES) {
+            let mut part = request.clone();
+            part.areas.retain(|area| pages.contains(&area.page));
+            let count = part.areas.len();
+            let (result, reply) = execute(Operation::RedactAreas { request: part }, &current.0)?;
+            let DocumentResult::AreasRedacted { info, report } = result else {
+                return Err("Unexpected redaction reply".into());
+            };
+            validate_info(&info)?;
+            if reply.kind != PayloadKind::Pdf
+                || reply.payload.is_empty()
+                || reply.payload.len() > HISTORY_BYTES
+                || info.pages != self.current.info.pages
+                || info.encrypted
+                || report.pages != pages
+                || report.areas != count
+                || !report.cleanup.full_rewrite
+            {
+                return Err("Invalid redacted copy; your document is unchanged".into());
+            }
+            current = (SharedBytes::from(reply.payload), info);
+            total = Some(match total.take() {
+                None => report,
+                Some(mut total) => {
+                    total.areas += report.areas;
+                    total.pages.extend(report.pages);
+                    total.letters_removed += report.letters_removed;
+                    total.words_kept += report.words_kept;
+                    total.fields_removed += report.fields_removed;
+                    total.marks_removed += report.marks_removed;
+                    total.links_removed += report.links_removed;
+                    total.bookmarks_to_check += report.bookmarks_to_check;
+                    total
+                }
+            });
+        }
+        let report = total.ok_or("Draw a box first")?;
+        Ok((
+            Self {
+                current: Snapshot {
+                    bytes: current.0,
+                    info: current.1,
+                    revision: 0,
+                },
+                undo: Vec::new(),
+                redo: Vec::new(),
+                saved_revision: None,
+                next_revision: 1,
+                path: None,
+                password: None,
+                replaced: None,
+                shrunk: None,
             },
             report,
         ))
@@ -995,7 +1373,7 @@ impl WorkingDocument {
         Ok((
             Self {
                 current: Snapshot {
-                    bytes: reply.payload,
+                    bytes: SharedBytes::from(reply.payload),
                     info,
                     revision: 0,
                 },
@@ -1005,6 +1383,8 @@ impl WorkingDocument {
                 next_revision: 1,
                 path: None,
                 password: None,
+                replaced: None,
+                shrunk: None,
             },
             report,
         ))
@@ -1057,7 +1437,7 @@ impl WorkingDocument {
         Ok((
             Self {
                 current: Snapshot {
-                    bytes: reply.payload,
+                    bytes: SharedBytes::from(reply.payload),
                     info,
                     revision: 0,
                 },
@@ -1067,91 +1447,11 @@ impl WorkingDocument {
                 next_revision: 1,
                 path: None,
                 password: None,
+                replaced: None,
+                shrunk: None,
             },
             report,
         ))
-    }
-
-    pub fn content_text(
-        &self,
-        page: u32,
-        offset: u32,
-    ) -> Result<pdf_worker::document::ContentTextPage, String> {
-        if page == 0 || page as usize > self.current.info.page_count {
-            return Err("Existing text page is out of range".into());
-        }
-        let (result, reply) = self.read(ReadOperation::ContentText { page, offset })?;
-        let DocumentResult::ContentText { inventory } = result else {
-            return Err("Unexpected existing text inventory reply".into());
-        };
-        let end = (offset as usize)
-            .checked_add(inventory.runs.len())
-            .ok_or("Invalid inventory offset")?;
-        if reply.kind != PayloadKind::None
-            || !reply.payload.is_empty()
-            || inventory.page != page
-            || inventory.offset != offset
-            || inventory.total_runs > 10_000
-            || inventory.runs.len() > 128
-            || end > inventory.total_runs as usize
-            || inventory.next_offset != (end < inventory.total_runs as usize).then_some(end as u32)
-            || inventory.next_offset.is_some() && inventory.runs.is_empty()
-            || inventory.source_fingerprint != pdf_worker::payload_fingerprint(&self.current.bytes)
-            || serde_json::to_vec(&inventory)
-                .map_err(|_| "Cannot validate inventory report")?
-                .len()
-                > 1024 * 1024
-        {
-            return Err("Invalid existing text inventory bounds or source binding".into());
-        }
-        let mut operations = std::collections::BTreeSet::new();
-        for run in &inventory.runs {
-            if run.identity.operation >= 100_000
-                || !operations.insert(run.identity.operation)
-                || [run.identity.page_object, run.identity.stream_object]
-                    .iter()
-                    .any(|id| id.0 == 0 || id.0 as usize > pdf_core::MAX_OBJECTS)
-                || run.text.as_ref().is_some_and(|text| {
-                    text.len() > 65536
-                        || run.embedded_font.is_none()
-                            && !run
-                                .encoding
-                                .is_some_and(|encoding| encoding.accepts_ascii(text))
-                })
-                || run.standard_font.is_none() != run.encoding.is_none()
-                || run.allows_variable_length
-                    && run.standard_font.is_none()
-                    && run.embedded_font.is_none()
-                || embedded_report_invalid(run)
-                || run.layout.is_some()
-                    && run
-                        .text
-                        .as_ref()
-                        .is_none_or(|text| run.replacement_position(text).is_err())
-                || run
-                    .refusal_reason
-                    .as_ref()
-                    .is_some_and(|reason| reason.is_empty() || reason.len() > 512)
-                || run.writable
-                    && (run.text.is_none()
-                        || run.refusal_reason.is_some()
-                        || self.current.info.encrypted
-                        || self.current.info.signature_fields > 0)
-                || !run.writable && run.refusal_reason.is_none()
-                || run
-                    .properties_refusal_reason
-                    .as_ref()
-                    .is_some_and(|reason| reason.is_empty() || reason.len() > 512)
-                || run.properties_writable
-                    && (!run.writable
-                        || run.layout.is_none()
-                        || run.properties_refusal_reason.is_some())
-                || !run.properties_writable && run.properties_refusal_reason.is_none()
-            {
-                return Err("Invalid existing text inventory entry".into());
-            }
-        }
-        Ok(inventory)
     }
 
     pub fn image_instances(&self, page: u32) -> Result<Vec<pdf_core::ImageInstance>, String> {
@@ -1275,7 +1575,7 @@ impl WorkingDocument {
             owned.extend_from_slice(bytes);
             result.push(Self {
                 current: Snapshot {
-                    bytes: owned,
+                    bytes: SharedBytes::from(owned),
                     info: part.info,
                     revision: 0,
                 },
@@ -1285,6 +1585,8 @@ impl WorkingDocument {
                 next_revision: 1,
                 path: None,
                 password: None,
+                replaced: None,
+                shrunk: None,
             });
         }
         Ok(result)
@@ -1379,73 +1681,81 @@ impl WorkingDocument {
             }
             return Ok(None);
         }
+        if let Edit::ReplaceText { revision, request } = edit {
+            if revision != self.current.revision {
+                return Err("The document changed. Try again.".into());
+            }
+            let (result, reply) = execute(Operation::ReplaceText { request }, &self.current.bytes)?;
+            let DocumentResult::TextReplaced { info, report } = result else {
+                return Err("Unexpected replacement response".into());
+            };
+            validate_info(&info)?;
+            if info.pages != self.current.info.pages {
+                return Err("Edit changed page geometry or selection".into());
+            }
+            if report.replaced > 0 {
+                self.advance(info, reply, budget, id, commit)?;
+            }
+            self.replaced = Some(report);
+            return Ok(None);
+        }
+        if let Edit::ShrinkPictures { revision, options } = edit {
+            if revision != self.current.revision {
+                return Err("The document changed. Try again.".into());
+            }
+            let before = self.current.bytes.len();
+            let (result, reply) =
+                execute(Operation::ShrinkPictures { options }, &self.current.bytes)?;
+            let DocumentResult::PicturesShrunk { info, report } = result else {
+                return Err("Unexpected response".into());
+            };
+            validate_info(&info)?;
+            if info.pages != self.current.info.pages {
+                return Err("Edit changed page geometry or selection".into());
+            }
+            if report.changed > 0 {
+                self.advance(info, reply, budget, id, commit)?;
+            }
+            self.shrunk = Some(Shrunk {
+                report,
+                before,
+                after: self.current.bytes.len(),
+            });
+            return Ok(None);
+        }
         let mut expected_duplicate = None;
         let mut expected_fill = None;
         let mut expected_overlay = false;
         let mut expected_note = None;
         let mut text_payload = None;
+        let stay = matches!(edit, Edit::PageText { .. } | Edit::Markup { .. });
         let mutation = match edit {
-            Edit::ContentTextEmbeddedFont {
-                key,
-                source_fingerprint,
-                change,
-                font_file,
-            } => {
-                if key.revision != self.current.revision
-                    || key.page == 0
-                    || key.page as usize > self.current.info.page_count
-                {
-                    return Err("Existing text font draft revision or page is stale".into());
+            Edit::PageText { revision, edit } => {
+                if revision != self.current.revision {
+                    return Err("The page changed. Select the text again.".into());
                 }
-                if source_fingerprint != pdf_worker::payload_fingerprint(&self.current.bytes) {
-                    return Err("Existing text source fingerprint is stale".into());
-                }
-                let remaining = pdf_worker::MAX_PDF_BYTES
-                    .saturating_sub(self.current.bytes.len())
-                    .min(16 * 1024 * 1024);
-                if remaining == 0 {
-                    return Err("No input budget remains for the font".into());
-                }
-                let font =
-                    pdf_core::read_input_bytes(&font_file, remaining).map_err(|e| e.to_string())?;
-                if font.is_empty() {
-                    return Err("Choose a nonempty TrueType font".into());
-                }
-                let mut payload = Vec::new();
-                payload
-                    .try_reserve_exact(self.current.bytes.len() + font.len())
-                    .map_err(|_| "Cannot allocate bounded existing-text font payload")?;
-                payload.extend_from_slice(&self.current.bytes);
-                payload.extend_from_slice(&font);
-                text_payload = Some(payload);
-                expected_note = Some(key.page as usize - 1);
-                Mutation::ContentTextEmbeddedFont {
-                    page: key.page,
-                    source_fingerprint,
-                    change,
-                    font_bytes_len: font.len() as u32,
-                }
+                expected_note = Some(
+                    (edit.page as usize)
+                        .checked_sub(1)
+                        .filter(|page| *page < self.current.info.page_count)
+                        .ok_or("The text belongs to a missing page")?,
+                );
+                Mutation::PageText { edit }
             }
-            Edit::ContentTextFace {
-                key,
-                source_fingerprint,
-                change,
-            } => {
-                if key.revision != self.current.revision
-                    || key.page == 0
-                    || key.page as usize > self.current.info.page_count
-                {
-                    return Err("Existing text font draft revision or page is stale".into());
+            Edit::Markup { revision, markup } => {
+                if revision != self.current.revision {
+                    return Err("The page changed. Select the words again.".into());
                 }
-                if source_fingerprint != pdf_worker::payload_fingerprint(&self.current.bytes) {
-                    return Err("Existing text source fingerprint is stale".into());
-                }
-                expected_note = Some(key.page as usize - 1);
-                Mutation::ContentTextFace {
-                    page: key.page,
-                    source_fingerprint,
-                    changes: vec![change],
-                }
+                expected_note = Some(
+                    (markup.page as usize)
+                        .checked_sub(1)
+                        .filter(|page| *page < self.current.info.page_count)
+                        .ok_or("The words belong to a missing page")?,
+                );
+                Mutation::Markup { markup }
+            }
+            Edit::ReplaceText { .. } | Edit::ShrinkPictures { .. } => {
+                unreachable!("handled above")
             }
             Edit::VectorOverlay { key, overlay } => {
                 if self.current.info.encrypted || self.current.info.signature_fields > 0 {
@@ -1539,53 +1849,17 @@ impl WorkingDocument {
                     image_bytes_len: image.len() as u32,
                 }
             }
-            Edit::ContentTextProperties {
-                key,
-                source_fingerprint,
-                change,
-            } => {
-                if key.revision != self.current.revision
-                    || key.page == 0
-                    || key.page as usize > self.current.info.page_count
-                {
-                    return Err("Existing text property draft revision or page is stale".into());
-                }
-                if source_fingerprint != pdf_worker::payload_fingerprint(&self.current.bytes) {
-                    return Err("Existing text source fingerprint is stale".into());
-                }
-                expected_note = Some(key.page as usize - 1);
-                Mutation::ContentTextProperties {
-                    page: key.page,
-                    source_fingerprint,
-                    changes: vec![change],
-                }
-            }
-            Edit::ContentText {
-                key,
-                source_fingerprint,
-                change,
-            } => {
-                if key.revision != self.current.revision
-                    || key.page == 0
-                    || key.page as usize > self.current.info.page_count
-                {
-                    return Err("Existing text draft revision or page is stale".into());
-                }
-                if source_fingerprint != pdf_worker::payload_fingerprint(&self.current.bytes) {
-                    return Err("Existing text source fingerprint is stale".into());
-                }
-                expected_note = Some(key.page as usize - 1);
-                Mutation::ReplaceContentText {
-                    page: key.page,
-                    source_fingerprint,
-                    changes: vec![change],
-                }
-            }
             Edit::PageNumbers {
                 key,
-                numbering,
                 page,
-                font_file,
+                ref font_file,
+                ..
+            }
+            | Edit::Watermark {
+                key,
+                page,
+                ref font_file,
+                ..
             } => {
                 if key.revision != self.current.revision {
                     return Err("Numbering draft is stale. Reopen the dialog.".into());
@@ -1596,8 +1870,7 @@ impl WorkingDocument {
                 if page == 0 || page as usize > self.current.info.page_count {
                     return Err("Numbering selection page is invalid".into());
                 }
-                let font = pdf_core::read_input_bytes(&font_file, 16 * 1024 * 1024)
-                    .map_err(|e| e.to_string())?;
+                let font = crate::fonts::read(font_file, 16 * 1024 * 1024)?;
                 let combined = self
                     .current
                     .bytes
@@ -1614,10 +1887,19 @@ impl WorkingDocument {
                 expected_fill = Some((self.current.info.page_count, page as usize - 1));
                 expected_overlay = true;
                 text_payload = Some(payload);
-                Mutation::PageNumbers {
-                    numbering,
-                    page,
-                    font_bytes_len: font.len() as u32,
+                let font_bytes_len = font.len() as u32;
+                match edit {
+                    Edit::PageNumbers { numbering, .. } => Mutation::PageNumbers {
+                        numbering,
+                        page,
+                        font_bytes_len,
+                    },
+                    Edit::Watermark { watermark, .. } => Mutation::Watermark {
+                        watermark,
+                        page,
+                        font_bytes_len,
+                    },
+                    _ => return Err("This edit needs a font".into()),
                 }
             }
             Edit::TextOverlay {
@@ -1638,8 +1920,7 @@ impl WorkingDocument {
                 {
                     return Err("Overlay page or text value is invalid".into());
                 }
-                let font = pdf_core::read_input_bytes(&font_file, 16 * 1024 * 1024)
-                    .map_err(|e| e.to_string())?;
+                let font = crate::fonts::read(&font_file, 16 * 1024 * 1024)?;
                 let combined = self
                     .current
                     .bytes
@@ -1744,8 +2025,7 @@ impl WorkingDocument {
                 {
                     return Err("Text and button changes exceed the bounded form request".into());
                 }
-                let font = pdf_core::read_input_bytes(&font_file, 16 * 1024 * 1024)
-                    .map_err(|error| error.to_string())?;
+                let font = crate::fonts::read(&font_file, 16 * 1024 * 1024)?;
                 if font.is_empty()
                     || self
                         .current
@@ -1840,6 +2120,92 @@ impl WorkingDocument {
                 Mutation::DeletePages { pages, page }
             }
             Edit::Rotate(page, degrees) => Mutation::Rotate { page, degrees },
+            Edit::RotatePages {
+                revision,
+                pages,
+                degrees,
+            } => {
+                if revision != self.current.revision {
+                    return Err("Page selection is stale. Select pages again.".into());
+                }
+                validate_selection(&pages, self.current.info.page_count)?;
+                Mutation::RotatePages { pages, degrees }
+            }
+            Edit::Bookmarks {
+                revision,
+                bookmarks,
+            } => {
+                if revision != self.current.revision {
+                    return Err("The document changed. Try again.".into());
+                }
+                Mutation::Bookmarks { bookmarks }
+            }
+            Edit::Flatten { revision, what } => {
+                if revision != self.current.revision {
+                    return Err("The document changed. Try again.".into());
+                }
+                Mutation::Flatten { what }
+            }
+            Edit::Arrange {
+                revision,
+                order,
+                page,
+            } => {
+                let count = self.current.info.page_count;
+                if revision != self.current.revision {
+                    return Err("The page order is stale. Move the pages again.".into());
+                }
+                validate_selection(&order, count)?;
+                let next = order
+                    .iter()
+                    .position(|old| *old == page)
+                    .filter(|_| order.len() == count)
+                    .ok_or("The new order must name every page")?;
+                expected_duplicate = Some((count, next));
+                Mutation::Arrange { order, page }
+            }
+            Edit::InsertPages {
+                revision,
+                path,
+                position,
+            } => {
+                if revision != self.current.revision {
+                    return Err("The document changed. Choose the place again.".into());
+                }
+                if position == 0 || position as usize > self.current.info.page_count + 1 {
+                    return Err("Insert position is outside the document".into());
+                }
+                let room = pdf_worker::MAX_PDF_BYTES.saturating_sub(self.current.bytes.len());
+                let other = pdf_core::read_input_bytes(&path, room)
+                    .map_err(|error| format!("{}: {error}", path.display()))?;
+                let mut payload = Vec::new();
+                payload
+                    .try_reserve_exact(self.current.bytes.len() + other.len())
+                    .map_err(|_| "Not enough memory for both documents")?;
+                payload.extend_from_slice(&self.current.bytes);
+                payload.extend_from_slice(&other);
+                text_payload = Some(payload);
+                Mutation::InsertPages {
+                    position,
+                    pdf_bytes_len: other.len() as u32,
+                }
+            }
+            Edit::Words { revision, layers } => {
+                if revision != self.current.revision {
+                    return Err("The document changed. Try again.".into());
+                }
+                let words = serde_json::to_vec(&layers).map_err(|error| error.to_string())?;
+                let mut payload = Vec::new();
+                payload
+                    .try_reserve_exact(self.current.bytes.len() + words.len())
+                    .map_err(|_| "Not enough memory for the words")?;
+                payload.extend_from_slice(&self.current.bytes);
+                payload.extend_from_slice(&words);
+                text_payload = Some(payload);
+                Mutation::Words {
+                    words_bytes_len: words.len() as u32,
+                }
+            }
             Edit::Move { page, earlier } => Mutation::Move { page, earlier },
             Edit::Reverse { page } => Mutation::Reverse { page },
             Edit::InsertBlank {
@@ -1897,10 +2263,24 @@ impl WorkingDocument {
         {
             return Err("Invalid duplicated document page count or selection".into());
         }
-        if reply.kind != PayloadKind::Pdf
-            || reply.payload.is_empty()
-            || selected_page.is_some_and(|page| page >= info.page_count)
-        {
+        if selected_page.is_some_and(|page| page >= info.page_count) {
+            return Err("Invalid edited document payload or selection".into());
+        }
+        self.advance(info, reply, budget, id, commit)?;
+        // The text is on screen already, so the view must not jump to its page.
+        Ok(selected_page.filter(|_| !stay))
+    }
+
+    /// Make an edited document the current one and keep the old one for undo.
+    fn advance(
+        &mut self,
+        info: DocumentInfo,
+        reply: Reply,
+        budget: usize,
+        id: &str,
+        commit: impl FnOnce(&DocumentStateRef<'_>) -> Result<(), String>,
+    ) -> Result<(), String> {
+        if reply.kind != PayloadKind::Pdf || reply.payload.is_empty() {
             return Err("Invalid edited document payload or selection".into());
         }
         if reply.payload.len() > budget {
@@ -1911,7 +2291,7 @@ impl WorkingDocument {
             .checked_add(1)
             .ok_or("Document revision counter exhausted")?;
         let snapshot = Snapshot {
-            bytes: reply.payload,
+            bytes: SharedBytes::from(reply.payload),
             info,
             revision: self.next_revision,
         };
@@ -1944,7 +2324,7 @@ impl WorkingDocument {
         self.redo.clear();
         self.undo.drain(..dropped);
         self.next_revision = next_revision;
-        Ok(selected_page)
+        Ok(())
     }
 
     pub fn prepare_save(&self) -> Result<Vec<u8>, String> {

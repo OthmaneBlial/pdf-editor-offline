@@ -486,7 +486,7 @@ fn failed_restore_keeps_source_and_existing_tabs_and_never_partially_commits() {
             id: "1".into(),
             current: pdf_worker::journal::Snapshot {
                 revision: 0,
-                bytes: working.current.bytes,
+                bytes: working.current.bytes.to_vec(),
                 info: working.current.info,
             },
             undo: Vec::new(),
@@ -572,13 +572,62 @@ fn discovery_shows_busy_empty_private_backups_and_rejects_traversal() {
     assert_eq!(retained.documents, 0);
     assert!(retained.bytes > 0 && !retained.busy);
     #[cfg(unix)]
-    assert!(
-        retained
-            .error
-            .as_ref()
-            .unwrap()
-            .contains("Older than seven days")
-    );
+    assert!(retained.modified.unwrap().elapsed().unwrap() > Duration::from_secs(7 * 24 * 60 * 60));
     current.discard(&prior_id).unwrap();
     assert!(!sessions.join(prior_id).exists());
+}
+
+#[test]
+fn quitting_keeps_unsaved_work_and_leaves_nothing_after_a_clean_session() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = fixture(dir.path(), "source.pdf");
+    let sessions = dir.path().join("sessions");
+    let count = || {
+        std::fs::read_dir(&sessions)
+            .unwrap()
+            .filter(|entry| {
+                entry
+                    .as_ref()
+                    .unwrap()
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with("session-")
+            })
+            .count()
+    };
+    for edited in [false, true] {
+        let mut recovery = Recovery::at(&sessions).unwrap();
+        let mut documents = HashMap::new();
+        act(
+            &mut recovery,
+            &mut documents,
+            Command::Load {
+                id: 1,
+                path: source.clone(),
+            },
+        )
+        .unwrap();
+        if edited {
+            act(
+                &mut recovery,
+                &mut documents,
+                Command::Edit {
+                    id: 1,
+                    edit: Edit::Rotate(1, 90),
+                },
+            )
+            .unwrap();
+        }
+        recovery.finish(&documents);
+        assert_eq!(count(), usize::from(edited));
+    }
+    // A session that never held a document is cleaned at the next start.
+    drop(Recovery::at(&sessions).unwrap());
+    assert_eq!(count(), 2);
+    let recovery = Recovery::at(&sessions).unwrap();
+    assert_eq!(count(), 2, "one unsaved session and the new one");
+    let Event::RecoveryListed { sessions } = recovery.list().unwrap() else {
+        panic!("list")
+    };
+    assert!(matches!(sessions.as_slice(), [one] if one.unsaved && one.documents == 1));
 }

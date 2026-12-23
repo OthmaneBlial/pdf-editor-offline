@@ -432,3 +432,58 @@ fn poppler_displays_the_vector_icon_and_preserves_original_page_content() {
         );
     }
 }
+
+#[test]
+fn words_are_marked_with_ordinary_annotations() {
+    let directory = tempfile::tempdir().unwrap();
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/pdfs/forms.pdf");
+    let original = std::fs::read(&source).unwrap();
+    let mut input = source;
+    for (kind, text, subtype) in [
+        ("highlight", "synthetic", "Highlight"),
+        ("underline", "form controls", "Underline"),
+        ("strike-out", "Synthetic", "StrikeOut"),
+    ] {
+        let output = directory.path().join(format!("{kind}.pdf"));
+        let run = |extra: &[&str]| {
+            let mut args = vec!["mark-text", input.to_str().unwrap(), "--text", text];
+            args.extend(["--kind", kind, "--contents", "Check this", "--json"]);
+            args.extend(["-o", output.to_str().unwrap()]);
+            args.extend(extra);
+            cli(&args)
+        };
+        // Nothing is written for a trial, and nothing is marked when the case differs.
+        assert!(run(&["--dry-run"]).status.success());
+        assert!(!output.exists());
+        if kind == "highlight" {
+            assert!(!run(&["--match-case"]).status.success());
+            assert!(!output.exists());
+        }
+        let done = run(&[]);
+        assert!(done.status.success(), "{done:?}");
+        assert!(!run(&[]).status.success(), "an existing file was replaced");
+
+        let saved = Document::load(&output).unwrap();
+        let mark = saved
+            .objects
+            .values()
+            .filter_map(|object| object.as_dict().ok())
+            .find(|dict| {
+                dict.get(b"Subtype").and_then(Object::as_name).ok() == Some(subtype.as_bytes())
+            })
+            .unwrap();
+        assert_eq!(
+            mark.get(b"QuadPoints").unwrap().as_array().unwrap().len() % 8,
+            0
+        );
+        assert!(mark.has(b"AP"));
+        input = output;
+    }
+    assert_eq!(
+        std::fs::read(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/pdfs/forms.pdf")
+        )
+        .unwrap(),
+        original
+    );
+}

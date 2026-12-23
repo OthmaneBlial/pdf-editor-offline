@@ -324,7 +324,7 @@ fn no_toggle_required_readonly_and_failed_batch_keep_original_intact() {
 }
 
 #[test]
-fn xfa_actions_needappearances_malformed_states_and_graphs_are_refused_without_partial_changes() {
+fn malformed_graphs_are_refused_and_scripts_states_and_pictures_do_not_prevent_filling() {
     for mode in [
         "xfa",
         "need",
@@ -360,12 +360,19 @@ fn xfa_actions_needappearances_malformed_states_and_graphs_are_refused_without_p
         let raw = bytes(&mut document);
         let before = Document::load_mem(&raw).unwrap();
         let mut pdf = PdfDocument::from_bytes(&raw, None).unwrap();
-        assert!(
-            pdf.fill_buttons(&[change("account.delivery", widgets[0])])
-                .is_err(),
-            "{mode}"
-        );
-        assert_eq!(source(&pdf).objects, before.objects, "{mode}");
+        let result = pdf.fill_buttons(&[change("account.delivery", widgets[0])]);
+        if matches!(mode, "cycle" | "missing" | "child-value") {
+            assert!(result.is_err(), "{mode}");
+            assert_eq!(source(&pdf).objects, before.objects, "{mode}");
+            continue;
+        }
+        result.unwrap_or_else(|error| panic!("{mode}: {error}"));
+        let saved = PdfDocument::from_bytes(&pdf.verified_bytes().unwrap(), None).unwrap();
+        let field = saved.list_form_fields().unwrap().remove(0);
+        for widget in &field.widgets {
+            let on = widget.appearance_state.as_deref() != Some(b"Off".as_slice());
+            assert_eq!(on, widget.object_id == widgets[0], "{mode}");
+        }
     }
 }
 
@@ -648,7 +655,7 @@ fn button_wire_changes_reject_unknown_fields_and_malformed_unit_selection() {
 }
 
 #[test]
-fn page_widgets_missing_from_kids_and_widget_ancestors_cannot_leave_stale_appearances() {
+fn widgets_outside_the_form_are_left_alone_and_widget_ancestors_are_refused() {
     for ancestor in [false, true] {
         let (_, mut document, field, widgets) = radio(1 << 15, false);
         let page = document
@@ -701,6 +708,20 @@ fn page_widgets_missing_from_kids_and_widget_ancestors_cannot_leave_stale_appear
             .push(unexpected.into());
         let raw = bytes(&mut document);
         let mut pdf = PdfDocument::from_bytes(&raw, None).unwrap();
+        if !ancestor {
+            let count = pdf.list_form_fields().unwrap()[0].widgets.len();
+            assert_eq!(count, widgets.len());
+            pdf.fill_buttons(&[change("account.delivery", widgets[0])])
+                .unwrap();
+            assert_eq!(
+                source(&pdf).get_object(unexpected).unwrap(),
+                Document::load_mem(&raw)
+                    .unwrap()
+                    .get_object(unexpected)
+                    .unwrap()
+            );
+            continue;
+        }
         assert!(pdf.list_form_fields().is_err());
         assert!(
             pdf.fill_buttons(&[change("account.delivery", widgets[0])])
@@ -932,11 +953,9 @@ fn text_structural_eligibility_is_authoritative_and_does_not_hide_buttons() {
             .iter()
             .find(|field| field.name == "full_name")
             .unwrap();
-        assert!(!text.writable_text, "accepted {mode}");
-        assert!(
-            text.text_refusal_reason.is_some(),
-            "missing reason for {mode}"
-        );
+        let refused = matches!(mode, "readonly" | "multiline" | "signed");
+        assert_eq!(text.writable_text, !refused, "{mode}");
+        assert_eq!(text.text_refusal_reason.is_some(), refused, "{mode}");
         if matches!(
             mode,
             "readonly" | "multiline" | "actions" | "bad-appearance"

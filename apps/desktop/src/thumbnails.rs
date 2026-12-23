@@ -2,12 +2,15 @@ use crate::state::RenderKey;
 use eframe::egui;
 use pdf_core::PageInfo;
 use std::collections::{HashMap, VecDeque};
+use std::hash::Hash;
 
-pub const MAX_BYTES: usize = 8 * 1024 * 1024;
+pub const MAX_BYTES: usize = 32 * 1024 * 1024;
 pub const MAX_ENTRIES: usize = 128;
 pub const MAX_VISIBLE: usize = 16;
+/// Pages shown at once while pages are arranged.
+pub const MAX_GRID: usize = 96;
 pub const MAX_SIDE: u32 = 512;
-const LOGICAL_SIDE: f32 = 72.0;
+const LOGICAL_SIDE: f32 = 128.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ThumbnailKey {
@@ -68,22 +71,50 @@ impl ThumbnailKey {
 pub struct Entry {
     pub texture: Option<egui::TextureHandle>,
     pub error: Option<String>,
+    pub backdrop: Option<crate::backdrop::Backdrop>,
     bytes: usize,
 }
 
-#[derive(Default)]
-pub struct Cache {
-    entries: HashMap<ThumbnailKey, Entry>,
-    lru: VecDeque<ThumbnailKey>,
+/// Textures by request, dropping the least recently drawn beyond either limit.
+pub struct Cache<K> {
+    entries: HashMap<K, Entry>,
+    lru: VecDeque<K>,
     bytes: usize,
+    max_bytes: usize,
+    max_entries: usize,
 }
 
-impl Cache {
-    pub fn contains(&self, key: ThumbnailKey) -> bool {
+impl Default for Cache<ThumbnailKey> {
+    fn default() -> Self {
+        Self::new(MAX_BYTES, MAX_ENTRIES)
+    }
+}
+
+impl<K: Copy + Eq + Hash> Cache<K> {
+    pub fn new(max_bytes: usize, max_entries: usize) -> Self {
+        Self {
+            entries: HashMap::new(),
+            lru: VecDeque::new(),
+            bytes: 0,
+            max_bytes,
+            max_entries,
+        }
+    }
+
+    /// Look without marking the entry as recently drawn.
+    pub fn peek(&self, key: K) -> Option<&Entry> {
+        self.entries.get(&key)
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = (&K, &Entry)> {
+        self.entries.iter()
+    }
+
+    pub fn contains(&self, key: K) -> bool {
         self.entries.contains_key(&key)
     }
 
-    pub fn get(&mut self, key: ThumbnailKey) -> Option<&Entry> {
+    pub fn get(&mut self, key: K) -> Option<&Entry> {
         if self.entries.contains_key(&key) {
             self.lru.retain(|old| *old != key);
             self.lru.push_back(key);
@@ -91,21 +122,16 @@ impl Cache {
         self.entries.get(&key)
     }
 
-    pub fn insert(
-        &mut self,
-        key: ThumbnailKey,
-        texture: Option<egui::TextureHandle>,
-        error: Option<String>,
-    ) {
+    pub fn insert(&mut self, key: K, texture: Option<egui::TextureHandle>, error: Option<String>) {
         let bytes = texture.as_ref().map_or(0, |texture| {
             let size = texture.size();
             size[0] * size[1] * 4
         });
-        if bytes > MAX_BYTES {
+        if bytes > self.max_bytes {
             return;
         }
         self.remove(key);
-        while self.bytes + bytes > MAX_BYTES || self.entries.len() >= MAX_ENTRIES {
+        while self.bytes + bytes > self.max_bytes || self.entries.len() >= self.max_entries {
             let Some(old) = self.lru.front().copied() else {
                 break;
             };
@@ -117,20 +143,39 @@ impl Cache {
             Entry {
                 texture,
                 error,
+                backdrop: None,
                 bytes,
             },
         );
         self.lru.push_back(key);
     }
 
-    fn remove(&mut self, key: ThumbnailKey) {
+    /// Show a picture under another key too, so moved pages need no new drawing.
+    pub fn share(&mut self, from: K, to: K) {
+        let texture = self
+            .entries
+            .get(&from)
+            .and_then(|entry| entry.texture.clone());
+        if texture.is_some() {
+            self.insert(to, texture, None);
+        }
+    }
+
+    /// Keep the colors behind the words of a picture for as long as the picture.
+    pub fn set_backdrop(&mut self, key: K, backdrop: crate::backdrop::Backdrop) {
+        if let Some(entry) = self.entries.get_mut(&key) {
+            entry.backdrop = Some(backdrop);
+        }
+    }
+
+    fn remove(&mut self, key: K) {
         if let Some(entry) = self.entries.remove(&key) {
             self.bytes -= entry.bytes;
         }
         self.lru.retain(|old| *old != key);
     }
 
-    pub fn retain(&mut self, mut valid: impl FnMut(ThumbnailKey) -> bool) {
+    pub fn retain(&mut self, mut valid: impl FnMut(K) -> bool) {
         let stale: Vec<_> = self
             .entries
             .keys()
@@ -165,7 +210,7 @@ mod tests {
     #[test]
     fn thumbnails_are_dpi_aware_finite_and_physically_bounded() {
         let base = key(0);
-        assert_eq!(base.pixel_size, [145, 116]);
+        assert_eq!(base.pixel_size, [256, 205]);
         assert_eq!(base.display_size().x, LOGICAL_SIDE);
         let info = PageInfo {
             number: 1,
@@ -186,8 +231,8 @@ mod tests {
     #[test]
     fn lru_bounds_real_pixel_bytes_and_error_entries() {
         let context = egui::Context::default();
-        let mut cache = Cache::default();
-        for page in 0..9 {
+        let mut cache = Cache::<ThumbnailKey>::default();
+        for page in 0..33 {
             let texture = context.load_texture(
                 format!("thumb-{page}"),
                 egui::ColorImage::filled([512, 512], egui::Color32::WHITE),
@@ -196,7 +241,7 @@ mod tests {
             cache.insert(key(page), Some(texture), None);
         }
         assert_eq!(cache.bytes, MAX_BYTES);
-        assert_eq!(cache.entries.len(), 8);
+        assert_eq!(cache.entries.len(), 32);
         assert!(!cache.contains(key(0)));
         cache.get(key(1));
         let texture = context.load_texture(
@@ -204,10 +249,10 @@ mod tests {
             egui::ColorImage::filled([512, 512], egui::Color32::WHITE),
             Default::default(),
         );
-        cache.insert(key(9), Some(texture), None);
+        cache.insert(key(33), Some(texture), None);
         assert!(cache.contains(key(1)));
         assert!(!cache.contains(key(2)));
-        for page in 10..200 {
+        for page in 34..200 {
             cache.insert(key(page), None, Some("Unavailable".into()));
         }
         assert_eq!(cache.entries.len(), MAX_ENTRIES);

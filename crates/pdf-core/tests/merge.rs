@@ -56,7 +56,7 @@ fn right() -> Document {
 }
 
 #[test]
-fn colliding_ids_fonts_images_and_orphan_cycles_remap_in_both_namespaces() {
+fn colliding_ids_fonts_images_and_cycles_remap_in_both_namespaces() {
     let mut source = right();
     let font = source
         .objects
@@ -75,6 +75,11 @@ fn colliding_ids_fonts_images_and_orphan_cycles_remap_in_both_namespaces() {
     source
         .objects
         .insert(peer, dictionary! { "Peer" => orphan }.into());
+    let page = *source.get_pages().get(&1).unwrap();
+    source
+        .get_dictionary_mut(page)
+        .unwrap()
+        .set("PieceInfo", dictionary! {"Test" => orphan});
     let incoming = load(source);
     let incoming_before = incoming.to_bytes().unwrap();
     let mut merged = load(left());
@@ -131,7 +136,7 @@ fn colliding_ids_fonts_images_and_orphan_cycles_remap_in_both_namespaces() {
             .values()
             .filter(|object| object.as_dict().is_ok_and(|dict| dict.has_type(b"Catalog")))
             .count(),
-        2
+        1
     );
     assert_eq!(incoming.to_bytes().unwrap(), incoming_before);
     let directory = tempfile::tempdir().unwrap();
@@ -185,64 +190,6 @@ fn matching_string_metadata_and_effective_versions_are_preserved() {
     );
 }
 
-#[test]
-fn unsupported_catalogs_metadata_trailers_and_page_structures_roll_back() {
-    for key in [
-        "Outlines",
-        "AcroForm",
-        "Names",
-        "PageLabels",
-        "Metadata",
-        "OCProperties",
-        "StructTreeRoot",
-        "OpenAction",
-        "OutputIntents",
-    ] {
-        let mut incoming = right();
-        incoming.catalog_mut().unwrap().set(key, dictionary! {});
-        assert_unchanged_refusal(load(incoming));
-    }
-    for key in ["Annots", "AA", "StructParents", "TemplateInstantiated"] {
-        let mut incoming = right();
-        let page = *incoming.get_pages().get(&1).unwrap();
-        incoming
-            .get_dictionary_mut(page)
-            .unwrap()
-            .set(key, dictionary! {});
-        assert_unchanged_refusal(load(incoming));
-    }
-    let mut incoming = right();
-    incoming.catalog_mut().unwrap().set(
-        "Info",
-        dictionary! { "Producer" => Object::string_literal("different") },
-    );
-    assert_unchanged_refusal(load(incoming));
-    let mut incoming = right();
-    incoming.reference_table.cross_reference_type = lopdf::xref::XrefType::CrossReferenceTable;
-    incoming.trailer.set(
-        "CustomMeaning",
-        Object::string_literal("must-not-be-discarded"),
-    );
-    let input = load(incoming);
-    assert!(
-        Document::load_mem(&input.to_bytes().unwrap())
-            .unwrap()
-            .trailer
-            .has(b"CustomMeaning")
-    );
-    assert_unchanged_refusal(input);
-    let mut incoming = right();
-    // The ordinary writer omits true linearization carriers; retain the marker for this gate fixture.
-    incoming.add_object(dictionary! { "Type" => "UnsupportedHint", "Linearized" => 1 });
-    assert_unchanged_refusal(load(incoming));
-    let mut incoming = right();
-    incoming
-        .catalog_mut()
-        .unwrap()
-        .set("Version", Object::Name(b"2.1".to_vec()));
-    assert_unchanged_refusal(load(incoming));
-}
-
 fn assert_unchanged_refusal(incoming: PdfDocument) {
     let mut primary = load(left());
     let before = primary.to_bytes().unwrap();
@@ -252,10 +199,31 @@ fn assert_unchanged_refusal(incoming: PdfDocument) {
 }
 
 #[test]
-fn dangling_orphan_references_refuse_instead_of_colliding_with_another_document() {
+fn missing_objects_become_nothing_and_other_metadata_is_left_out() {
     let mut source = right();
-    source.add_object(dictionary! { "OrphanTarget" => Object::Reference((99999, 0)) });
-    assert_unchanged_refusal(load(source));
+    let page = *source.get_pages().get(&1).unwrap();
+    source
+        .get_dictionary_mut(page)
+        .unwrap()
+        .set("Metadata", Object::Reference((99999, 0)));
+    source.catalog_mut().unwrap().set(
+        "Info",
+        dictionary! { "Producer" => Object::string_literal("different") },
+    );
+    let mut merged = load(left());
+    merged.append(&load(source)).unwrap();
+    let bytes = merged.verified_bytes().unwrap();
+    assert!(!bytes.windows(9).any(|part| part == b"different"));
+    let output = Document::load_mem(&bytes).unwrap();
+    let page = *output.get_pages().get(&2).unwrap();
+    assert_eq!(
+        output
+            .get_dictionary(page)
+            .unwrap()
+            .get(b"Metadata")
+            .unwrap(),
+        &Object::Null
+    );
 }
 
 #[test]
@@ -340,9 +308,9 @@ fn direct_shared_resources_and_nonascending_page_order_do_not_amplify() {
 #[test]
 fn aggregate_payload_is_refused_before_cloning_or_publishing() {
     let mut first = left();
-    first.add_object(Object::string_literal(vec![b'a'; 65 * 1024 * 1024]));
+    first.add_object(Stream::new(dictionary! {}, vec![b'a'; 65 * 1024 * 1024]));
     let mut second = right();
-    second.add_object(Object::string_literal(vec![b'b'; 65 * 1024 * 1024]));
+    second.add_object(Stream::new(dictionary! {}, vec![b'b'; 65 * 1024 * 1024]));
     let mut first = load(first);
     let second = load(second);
     let before = first.info().unwrap();
@@ -350,74 +318,6 @@ fn aggregate_payload_is_refused_before_cloning_or_publishing() {
     assert_eq!(first.info().unwrap().object_count, before.object_count);
     assert_eq!(first.page_count(), 1);
     assert!(first.extract_text(&[1]).unwrap().contains("ALPHA"));
-}
-
-#[test]
-fn object_streams_and_logical_xref_references_are_explicitly_refused() {
-    let source = right();
-    let root = source.trailer.get(b"Root").unwrap().as_reference().unwrap();
-    let mut input = bytes(source);
-    let previous = Document::load_mem(&input).unwrap().xref_start;
-    let offset = input.len();
-    input.extend_from_slice(
-        b"9000 0 obj\n<< /Type /ObjStm /N 0 /First 0 /Length 0 >>\nstream\n\nendstream\nendobj\n",
-    );
-    let xref = input.len();
-    input.extend_from_slice(format!("xref\n9000 1\n{offset:010} 00000 n \ntrailer\n<< /Size 9001 /Root {} {} R /Prev {previous} >>\nstartxref\n{xref}\n%%EOF\n", root.0, root.1).as_bytes());
-    assert!(
-        Document::load_mem(&input)
-            .unwrap()
-            .objects
-            .contains_key(&(9000, 0))
-    );
-    assert_unchanged_refusal(PdfDocument::from_bytes(&input, None).unwrap());
-
-    let mut source = right();
-    let witness = source.add_object(dictionary! {});
-    let next_xref = source.max_id + 1;
-    source
-        .get_dictionary_mut(witness)
-        .unwrap()
-        .set("Carrier", Object::Reference((next_xref, 0)));
-    assert_unchanged_refusal(load(source));
-}
-
-#[test]
-fn added_page_tree_level_overflow_rolls_back_after_candidate_construction() {
-    let mut source = left();
-    let root = source
-        .catalog()
-        .unwrap()
-        .get(b"Pages")
-        .unwrap()
-        .as_reference()
-        .unwrap();
-    let page = *source.get_pages().get(&1).unwrap();
-    let mut parent = root;
-    for _ in 0..127 {
-        let child =
-            source.add_object(dictionary! { "Type" => "Pages", "Parent" => parent, "Count" => 1 });
-        source
-            .get_dictionary_mut(parent)
-            .unwrap()
-            .set("Kids", vec![Object::Reference(child)]);
-        parent = child;
-    }
-    source
-        .get_dictionary_mut(parent)
-        .unwrap()
-        .set("Kids", vec![Object::Reference(page)]);
-    source
-        .get_dictionary_mut(page)
-        .unwrap()
-        .set("Parent", parent);
-    let mut primary = load(source);
-    let before = primary.to_bytes().unwrap();
-    assert!(matches!(
-        primary.append(&load(right())),
-        Err(Error::Limit(_))
-    ));
-    assert_eq!(primary.to_bytes().unwrap(), before);
 }
 
 #[test]

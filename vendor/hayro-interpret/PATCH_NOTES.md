@@ -4,8 +4,8 @@ This directory vendors only `hayro-interpret` 0.8.0. Its Rust source, examples,
 normalized/original manifests, bundled assets and license files were copied from
 the downloaded crates.io package. The unused package lockfile and Cargo installation
 marker were omitted. Local code changes are confined to `src/interpret/mod.rs`,
-the original `src/interpret/annotation_icon.rs` helper, and a bounded metric
-accessor in `src/font/standard_font.rs`.
+the original `src/interpret/annotation_icon.rs` helper, and the font accessors
+in `src/font/` described below.
 
 - Registry archive: [hayro-interpret-0.8.0.crate](https://static.crates.io/crates/hayro-interpret/hayro-interpret-0.8.0.crate).
 - Verified archive SHA-256: `ac9df074ff163a63864cec9b0bf640ccbff8abf4e44481df7369ce0ac172ffbe`, matching the original Cargo.lock checksum.
@@ -24,6 +24,17 @@ nonintegral/unbounded values. The tables, encodings, font programs and assets
 are unchanged. The editor obtains nominal standard14 advances through this
 accessor rather than copying AFM tables or adding a second metric source.
 Original MIT/Apache licensing and upstream commit provenance still apply.
+
+`PositionedGlyph::code` and `PositionedGlyph::advance` expose the character code, the
+number of string bytes it used and the resulting text movement. The text editor needs
+them to find the bytes of each visible glyph; painting is unchanged.
+
+`Type3Glyph::advance_width` exposes the width already used to advance the text
+cursor. Positioned text extraction needs it; painting is unchanged.
+
+`name_to_unicode` in `src/font/standard_font.rs` gives the symbols of Zapf Dingbats
+their Unicode characters. Upstream returns none, so check marks were missing from
+extracted text. Painting is unchanged.
 
 The local patch implements screen Hidden/NoView flags and conditional Invisible
 handling, implicit NoZoom/NoRotate for Text annotations, anchored quarter-turn
@@ -153,3 +164,18 @@ The mapping follows ISO 32000-1:2008 §9.7.4.2, and full `FontFile3 /OpenType`
 programs use the PDF 1.6 representation described by §9.9/Table 126. Original
 font files, programs, Unicode maps and charset data establish the mapping; a
 resource name or private provenance attachment does not.
+
+### Text of Type 3 fonts without a Unicode map
+
+`Type3::char_code_to_unicode` falls back to the glyph names of the encoding when
+the font has no `ToUnicode`: standard names, `uniXXXX`, and single-letter names
+whose number equals the character code (`/a65`), as bitmap font tools write
+them. Only printable ASCII is read from numbers. Drawing does not change.
+
+### Plain non-isolated transparency groups
+
+A form whose `Group` is neither isolated nor knockout, drawn with full opacity, no
+soft mask and the Normal blend mode, is painted without a separate layer. ISO
+32000-1 section 11.4 gives the same result for such a group, and blend modes inside it now
+see the page below. Text highlights of common editors use `Multiply` this way and
+hid the marked words before.

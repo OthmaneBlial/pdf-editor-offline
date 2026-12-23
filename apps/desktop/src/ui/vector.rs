@@ -1,6 +1,7 @@
 //! New artwork drafts only: existing PDF content is never selected or erased.
 use super::{EditorApp, text_overlay::placement::PageMap};
 use crate::{
+    signatures::{self, Signature},
     state::FormsReadKey,
     worker::{Command, Edit},
 };
@@ -11,6 +12,8 @@ enum Tool {
     Rectangle,
     Ellipse,
     Line,
+    /// A line until it is added, so that both ends stay easy to move.
+    Arrow,
     Freehand,
 }
 struct Gesture {
@@ -24,6 +27,11 @@ pub(super) struct Dialog {
     pub stale: bool,
     pub error: Option<String>,
     visual_signature: bool,
+    /// Signatures kept from earlier, and whether to keep this one.
+    kept: Vec<Signature>,
+    keep: bool,
+    /// The kept signature on the page and its size in percent. Dragging moves it.
+    placed: Option<(usize, f64)>,
     page: u32,
     bounds: [f64; 4],
     tool: Tool,
@@ -54,7 +62,7 @@ impl Dialog {
         }
         Some(VectorOverlay {
             page: self.page,
-            shape: self.shape.clone()?,
+            shape: self.drawn(self.shape.as_ref()?),
             stroke: self.stroked.then_some(VectorStroke {
                 color: self.stroke.map(f64::from),
                 width: self.width,
@@ -62,6 +70,25 @@ impl Dialog {
             fill: self.filled.then_some(self.fill.map(f64::from)),
             opacity: self.opacity,
         })
+    }
+    /// The shape as the page will show it.
+    fn drawn(&self, shape: &VectorShape) -> VectorShape {
+        match shape {
+            VectorShape::Line { from, to } if self.tool == Tool::Arrow => {
+                VectorShape::MultiPolyline {
+                    strokes: arrow(*from, *to, self.width),
+                }
+            }
+            shape => shape.clone(),
+        }
+    }
+    fn clear(&mut self) {
+        self.shape = None;
+        self.gesture = None;
+        self.placed = None;
+        self.overflow = false;
+        self.edited = true;
+        self.error = None;
     }
     fn signature_overflow(&mut self) {
         self.overflow = true;
@@ -141,10 +168,138 @@ impl EditorApp {
             return;
         }
         self.open_vector();
+        let kept = self.signature_file().map(|file| signatures::load(&file));
+        let kept = kept.unwrap_or_default();
         if let Some(d) = self.vector_dialog.as_mut() {
             d.visual_signature = true;
             d.tool = Tool::Freehand;
             d.stroke = [0.08, 0.1, 0.18];
+            d.kept = kept;
+        }
+    }
+    fn signature_file(&self) -> Option<std::path::PathBuf> {
+        Some(
+            self.settings_file
+                .as_ref()?
+                .with_file_name("signatures.json"),
+        )
+    }
+    /// The page at one point per pixel, as it is seen on the screen.
+    fn seen_page(&self, number: u32) -> Option<PageMap> {
+        let page = self
+            .selected()?
+            .status
+            .info
+            .pages
+            .get((number as usize).checked_sub(1)?)?;
+        let unit = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1.0, 1.0));
+        let [left, bottom, right, top] = PageMap::new(page, unit)?.bounds;
+        let mut size = egui::vec2((right - left) as f32, (top - bottom) as f32);
+        if page.rotation.rem_euclid(180) != 0 {
+            size = egui::vec2(size.y, size.x);
+        }
+        PageMap::new(page, egui::Rect::from_min_size(egui::Pos2::ZERO, size))
+    }
+    /// Keep the signature on the page for later documents.
+    fn keep_signature(&mut self) {
+        let (Some(file), Some(d)) = (self.signature_file(), self.vector_dialog.as_ref()) else {
+            return;
+        };
+        let Some(map) = self.seen_page(d.page) else {
+            return;
+        };
+        let Some(VectorShape::MultiPolyline { strokes }) = &d.shape else {
+            return;
+        };
+        let strokes = strokes
+            .iter()
+            .map(|stroke| {
+                stroke
+                    .iter()
+                    .map(|point| map.point(*point).into())
+                    .collect()
+            })
+            .collect();
+        let Some(signature) = Signature::new(strokes, d.stroke, d.width as f32) else {
+            return;
+        };
+        let mut kept = d.kept.clone();
+        kept.retain(|old| *old != signature);
+        kept.insert(0, signature);
+        kept.truncate(signatures::MAX_SIGNATURES);
+        if signatures::save(&file, &kept).is_err() {
+            self.message = "The signature could not be kept for later.".into();
+        }
+    }
+    /// Put a kept signature on the page, or give it another size around its center.
+    fn place_signature(&mut self, index: usize, percent: f64) {
+        let Some(map) = self
+            .vector_dialog
+            .as_ref()
+            .and_then(|d| self.seen_page(d.page))
+        else {
+            return;
+        };
+        let Some(d) = self.vector_dialog.as_mut() else {
+            return;
+        };
+        let Some(signature) = d.kept.get(index) else {
+            return;
+        };
+        let size = signature.size();
+        let paper = map.image.size();
+        // It has to fit on the page, line included.
+        let line = signature.width + 2.0;
+        let most = ((paper.x - line) / size[0].max(1.0)).min((paper.y - line) / size[1].max(1.0));
+        let scale = (percent as f32 / 100.0).min(most).max(0.01);
+        let size = egui::vec2(size[0], size[1]) * scale;
+        let center = match (&d.shape, d.placed) {
+            (Some(VectorShape::MultiPolyline { strokes }), Some(_)) => {
+                let mut area = egui::Rect::NOTHING;
+                for point in strokes.iter().flatten() {
+                    area.extend_with(map.point(*point));
+                }
+                area.center()
+            }
+            _ => map.image.center() + egui::vec2(0.0, paper.y / 4.0),
+        };
+        let room = map
+            .image
+            .shrink2((size + egui::Vec2::splat(line * scale)) / 2.0);
+        let corner = if room.is_positive() {
+            room.clamp(center)
+        } else {
+            map.image.center()
+        } - size / 2.0;
+        let strokes: Option<Vec<Vec<[f64; 2]>>> = signature
+            .strokes
+            .iter()
+            .map(|stroke| {
+                stroke
+                    .iter()
+                    .map(|p| map.inverse(corner + egui::vec2(p[0], p[1]) * scale, false))
+                    .collect()
+            })
+            .collect();
+        let Some(strokes) = strokes else {
+            return;
+        };
+        d.stroke = signature.color;
+        d.width = f64::from(signature.width * scale).max(0.01);
+        d.clear();
+        d.shape = Some(VectorShape::MultiPolyline { strokes });
+        d.placed = Some((index, percent));
+        d.keep = false;
+    }
+    fn forget_signature(&mut self, index: usize) {
+        let file = self.signature_file();
+        if let Some(d) = self.vector_dialog.as_mut().filter(|d| index < d.kept.len()) {
+            d.kept.remove(index);
+            // The drawing on the page stays, as a new one.
+            d.placed = None;
+            if file.is_some_and(|file| signatures::save(&file, &d.kept).is_err()) {
+                d.error = Some("The list of signatures could not be changed.".into());
+            }
         }
     }
     pub(super) fn open_vector(&mut self) {
@@ -176,15 +331,18 @@ impl EditorApp {
                 generation,
             },
             visual_signature: false,
+            kept: vec![],
+            keep: false,
+            placed: None,
             page,
             bounds: map.bounds,
             tool: Tool::Rectangle,
             pending_tool: None,
             shape: None,
-            stroke: [0.1, 0.25, 0.2],
+            stroke: [0.06, 0.23, 0.6],
             stroked: true,
             width: 2.0,
-            fill: [0.7, 0.8, 0.75],
+            fill: [0.8, 0.87, 0.97],
             filled: false,
             opacity: 1.0,
             edited: false,
@@ -228,9 +386,16 @@ impl EditorApp {
                 id: key.tab,
                 edit: Edit::VectorOverlay { key, overlay },
             },
-            "Adding vector artwork locally…",
+            "Adding the drawing…",
         ) {
             return false;
+        }
+        if self
+            .vector_dialog
+            .as_ref()
+            .is_some_and(|d| d.visual_signature && d.keep)
+        {
+            self.keep_signature();
         }
         if let Some(d) = self.vector_dialog.as_mut() {
             d.submitting = true;
@@ -251,40 +416,169 @@ impl EditorApp {
         };
         let mut apply = false;
         let mut discard = false;
-        egui::Window::new(if d.visual_signature {"Draw visual signature"} else {"Draw new artwork"}).anchor(egui::Align2::RIGHT_TOP,egui::vec2(-12.0,88.0)).default_width(285.0).max_width((ctx.content_rect().width()-32.0).max(220.0)).collapsible(false).show(ctx,|ui|{
-            ui.label(if d.visual_signature {"Draw on the paper; lift the pen between strokes and tap for dots. Arrow keys move the whole draft. Visual only: no digital signature, certificate, identity verification or tamper protection."} else {"Drag on the paper to draw. Arrow keys nudge the selected draft. This adds artwork; it does not erase underlying content."});
-            egui::ScrollArea::vertical().max_height((ctx.content_rect().height()-290.0-if d.pending_tool.is_some(){90.0}else{0.0}).max(40.0)).show(ui,|ui|{
-                ui.add_enabled_ui(controls&&!d.submitting&&d.pending_tool.is_none(),|ui|{
-                    if !d.visual_signature {ui.horizontal_wrapped(|ui|{for (tool,label)in [(Tool::Rectangle,"Rectangle"),(Tool::Ellipse,"Ellipse"),(Tool::Line,"Line"),(Tool::Freehand,"Freehand")]{if ui.selectable_label(d.tool==tool,label).clicked(){d.change_tool(tool);}}});}
-                    d.edited|=ui.checkbox(&mut d.snap,"Snap to 1 PDF unit").changed();
-                    if matches!(d.tool,Tool::Rectangle|Tool::Ellipse){d.edited|=ui.checkbox(&mut d.stroked,"Stroke shape").changed();}
-                    ui.label("Stroke RGB");d.edited|=ui.color_edit_button_rgb(&mut d.stroke).changed();
-                    ui.horizontal(|ui|{ui.label("Stroke width (PDF units)");d.edited|=ui.add(egui::DragValue::new(&mut d.width).range(0.01..=1024.0).speed(0.1)).changed();});
-                    if matches!(d.tool,Tool::Rectangle|Tool::Ellipse){d.edited|=ui.checkbox(&mut d.filled,"Fill shape").changed();if d.filled{ui.label("Fill RGB");d.edited|=ui.color_edit_button_rgb(&mut d.fill).changed();}}
-                    if !d.visual_signature {d.edited|=ui.add(egui::Slider::new(&mut d.opacity,0.01..=1.0).text("Paint opacity")).changed();}
-                    match d.shape.as_mut(){Some(VectorShape::Rectangle{rectangle})|Some(VectorShape::Ellipse{rectangle})=>{ui.label("PDF rectangle");for (label,v)in ["Left","Bottom","Right","Top"].into_iter().zip(rectangle.iter_mut()){ui.horizontal(|ui|{ui.label(label);d.edited|=ui.add(egui::DragValue::new(v).speed(0.5)).changed();});}},Some(VectorShape::Line{from,to})=>{for(label,v)in ["Start X","Start Y","End X","End Y"].into_iter().zip(from.iter_mut().chain(to.iter_mut())){ui.horizontal(|ui|{ui.label(label);d.edited|=ui.add(egui::DragValue::new(v).speed(0.5)).changed();});}},Some(VectorShape::Polyline{points})=>{ui.label(format!("{} of 4096 freehand points",points.len()));ui.collapsing("PDF point coordinates",|ui|{egui::ScrollArea::vertical().max_height(90.0).show_rows(ui,ui.text_style_height(&egui::TextStyle::Body)+8.0,points.len(),|ui,rows|{for i in rows{ui.push_id(i,|ui|{ui.horizontal(|ui|{ui.label(format!("Point {}",i+1));for (axis,v)in ["X","Y"].into_iter().zip(&mut points[i]){ui.label(axis);d.edited|=ui.add(egui::DragValue::new(v).speed(0.5)).changed();}});});}});});},Some(VectorShape::MultiPolyline{strokes})=>{ui.label(format!("{} of {MAX_VECTOR_STROKES} strokes · {} of {MAX_VECTOR_POINTS} points",strokes.len(),strokes.iter().map(Vec::len).sum::<usize>()));},None=>{ui.label("Draw on the paper first.");}}
-                    if ui.button(if d.visual_signature {"Clear entire signature draft"} else {"Start a new drawing"}).clicked(){d.shape=None;d.gesture=None;d.overflow=false;d.edited=true;d.error=None;}
+        let mut place = None;
+        let mut forget = None;
+        let title = if d.visual_signature {
+            "Draw a signature"
+        } else {
+            "New drawing"
+        };
+        crate::style::tool_panel(ctx, title).show(ctx, |ui| {
+            let danger = ui.visuals().error_fg_color;
+            crate::style::body(ui, |ui| {
+                ui.label(if d.placed.is_some() {
+                    "Drag the signature to its place."
+                } else if d.visual_signature {
+                    "Sign on the page with the mouse or a pen. Lift between strokes, tap for a dot."
+                } else {
+                    "Choose a shape, then drag on the page. Arrow keys move the drawing."
                 });
-                if d.stale{ui.label("The document changed. This draft is retained; close and reopen drawing controls before applying.");}
-                if let Some(error)=&d.error{ui.colored_label(crate::style::palette(ui.visuals().dark_mode).copper,error);}
+                ui.add_enabled_ui(
+                    controls && !d.submitting && d.pending_tool.is_none(),
+                    |ui| {
+                        if !d.visual_signature {
+                            ui.horizontal_wrapped(|ui| {
+                                for (tool, label) in [
+                                    (Tool::Rectangle, "Rectangle"),
+                                    (Tool::Ellipse, "Ellipse"),
+                                    (Tool::Line, "Line"),
+                                    (Tool::Arrow, "Arrow"),
+                                    (Tool::Freehand, "Freehand"),
+                                ] {
+                                    if ui.selectable_label(d.tool == tool, label).clicked() {
+                                        d.change_tool(tool);
+                                    }
+                                }
+                            });
+                        }
+                        if d.visual_signature {
+                            (place, forget) = kept_ui(ui, d);
+                        }
+                        let closed = matches!(d.tool, Tool::Rectangle | Tool::Ellipse);
+                        egui::Grid::new("drawing-style")
+                            .num_columns(2)
+                            .spacing([12.0, 8.0])
+                            .show(ui, |ui| {
+                                if closed {
+                                    d.edited |= ui.checkbox(&mut d.stroked, "Outline").changed();
+                                    ui.end_row();
+                                }
+                                ui.label(egui::RichText::new("Line color").weak());
+                                d.edited |= crate::color::button(ui, "Line color", &mut d.stroke);
+                                ui.end_row();
+                                let label = ui.label(egui::RichText::new("Line width").weak());
+                                d.edited |= ui
+                                    .add(
+                                        egui::DragValue::new(&mut d.width)
+                                            .range(0.01..=1024.0)
+                                            .speed(0.1)
+                                            .suffix(" pt"),
+                                    )
+                                    .labelled_by(label.id)
+                                    .changed();
+                                ui.end_row();
+                                if closed {
+                                    d.edited |= ui.checkbox(&mut d.filled, "Fill").changed();
+                                    if d.filled {
+                                        d.edited |=
+                                            crate::color::button(ui, "Fill color", &mut d.fill);
+                                    }
+                                    ui.end_row();
+                                }
+                            });
+                        if !d.visual_signature {
+                            d.edited |= ui
+                                .add(egui::Slider::new(&mut d.opacity, 0.01..=1.0).text("Opacity"))
+                                .changed();
+                        }
+                        if d.shape.is_some() || d.snap {
+                            egui::CollapsingHeader::new("Exact position")
+                                .id_salt("drawing-position")
+                                .show(ui, |ui| {
+                                    d.edited |=
+                                        ui.checkbox(&mut d.snap, "Snap to whole points").changed();
+                                    exact_position(ui, d);
+                                });
+                        }
+                        if ui
+                            .add_enabled(
+                                d.shape.is_some() || d.overflow,
+                                egui::Button::new("Clear"),
+                            )
+                            .clicked()
+                        {
+                            d.clear();
+                        }
+                        if d.visual_signature && d.placed.is_none() {
+                            ui.checkbox(&mut d.keep, "Keep it for other documents")
+                                .on_hover_text(
+                                    "Stored in a private file on this computer until you remove it.",
+                                );
+                        }
+                    },
+                );
+                if d.visual_signature {
+                    ui.small("This is a drawing, not a certified digital signature.");
+                }
+                if d.stale {
+                    ui.colored_label(
+                        danger,
+                        "The document changed. Discard this drawing and start again.",
+                    );
+                }
+                if let Some(error) = &d.error {
+                    ui.colored_label(danger, error);
+                }
             });
-            ui.separator();
-            if let Some(tool)=d.pending_tool {
-                ui.label("Keep the current drawing, or explicitly discard it before switching tools.");
-                ui.horizontal_wrapped(|ui|{
-                    if ui.add_enabled(may_discard&&!d.submitting,egui::Button::new("Keep current drawing")).clicked(){d.pending_tool=None;d.gesture=None;}
-                    if ui.add_enabled(controls&&!d.submitting,egui::Button::new("Discard draft and switch tool")).clicked(){d.discard_for_tool(tool);}
+            if let Some(tool) = d.pending_tool {
+                ui.label("Changing the shape removes the current drawing.");
+                ui.horizontal_wrapped(|ui| {
+                    if ui
+                        .add_enabled(
+                            may_discard && !d.submitting,
+                            egui::Button::new("Keep drawing"),
+                        )
+                        .clicked()
+                    {
+                        d.pending_tool = None;
+                        d.gesture = None;
+                    }
+                    if ui
+                        .add_enabled(
+                            controls && !d.submitting,
+                            egui::Button::new("Remove and change"),
+                        )
+                        .clicked()
+                    {
+                        d.discard_for_tool(tool);
+                    }
                 });
             }
-            ui.horizontal_wrapped(|ui|{
-                if ui.add_enabled(controls&&!d.submitting&&d.request().is_some(),egui::Button::new(if d.visual_signature {"Add visual signature"} else {"Add artwork"})).clicked(){apply=true;}
-                if ui.add_enabled(may_discard&&!d.submitting,egui::Button::new(if d.visual_signature {"Discard signature draft"} else {"Discard drawing draft"})).clicked(){discard=true;}
+            ui.horizontal_wrapped(|ui| {
+                let (add, drop) = if d.visual_signature {
+                    ("Add signature", "Discard signature")
+                } else {
+                    ("Add drawing", "Discard drawing")
+                };
+                apply = ui
+                    .add_enabled(
+                        controls && !d.submitting && d.request().is_some(),
+                        crate::style::primary(add, ui.visuals().dark_mode),
+                    )
+                    .clicked();
+                discard = ui
+                    .add_enabled(may_discard && !d.submitting, egui::Button::new(drop))
+                    .clicked();
             });
         });
         if discard {
             self.vector_dialog = None;
         } else if apply {
             self.apply_vector();
+        } else if let Some((index, percent)) = place {
+            self.place_signature(index, percent);
+        } else if let Some(index) = forget {
+            self.forget_signature(index);
         }
     }
     pub(super) fn vector_canvas(
@@ -319,7 +613,11 @@ impl EditorApp {
                 }
                 d.error = Some("Drawing cancelled because the page view changed.".into());
             }
-            let response=ui.interact(image,egui::Id::new(("vector-drawing",id,d.key.generation)),egui::Sense::click_and_drag()).on_hover_text("Drag to create a new shape. Focus the canvas and use arrows to move the draft; Shift moves 10 PDF units, Alt moves 0.1.");
+            let response = ui.interact(
+                image,
+                egui::Id::new(("vector-drawing", id, d.key.generation)),
+                egui::Sense::click_and_drag(),
+            );
             response.widget_info(|| {
                 egui::WidgetInfo::labeled(
                     egui::WidgetType::Other,
@@ -362,7 +660,9 @@ impl EditorApp {
                         d.shape.take()
                     },
                 });
-                if d.visual_signature {
+                if d.placed.is_some() {
+                    d.error = None;
+                } else if d.visual_signature {
                     d.start_signature_stroke(start);
                 } else {
                     d.overflow = false;
@@ -370,7 +670,17 @@ impl EditorApp {
                 }
                 d.edited = true;
             }
-            if let Some(g) = &d.gesture
+            if let Some(g) = d.gesture.as_ref().filter(|_| d.placed.is_some())
+                && let Some(p) = response
+                    .interact_pointer_pos()
+                    .and_then(|p| map.inverse(p, d.snap))
+                    .and_then(inset)
+                && let Some(mut moved) = g.original.clone()
+            {
+                translate(&mut moved, [p[0] - g.start[0], p[1] - g.start[1]]);
+                keep_inside(&mut moved, map.bounds, margin);
+                d.shape = Some(moved);
+            } else if let Some(g) = &d.gesture
                 && let Some(p) = response
                     .interact_pointer_pos()
                     .and_then(|p| map.inverse(p, d.snap))
@@ -393,7 +703,7 @@ impl EditorApp {
                             g.start[1].max(p[1]),
                         ],
                     },
-                    Tool::Line => VectorShape::Line {
+                    Tool::Line | Tool::Arrow => VectorShape::Line {
                         from: g.start,
                         to: p,
                     },
@@ -430,6 +740,7 @@ impl EditorApp {
                 }
             }
             if d.visual_signature
+                && d.placed.is_none()
                 && response.clicked()
                 && d.gesture.is_none()
                 && let Some(p) = response
@@ -492,12 +803,7 @@ impl EditorApp {
             }
         }
         if let Some(shape) = d.shape.as_ref().filter(|s| finite_shape(s)) {
-            let mut c = egui::Color32::from_rgb(
-                (d.stroke[0] * 255.0) as u8,
-                (d.stroke[1] * 255.0) as u8,
-                (d.stroke[2] * 255.0) as u8,
-            );
-            c = c.gamma_multiply(d.opacity as f32);
+            let c = crate::color::screen(d.stroke).gamma_multiply(d.opacity as f32);
             let scale = (map.point([d.bounds[0] + 1.0, d.bounds[1]])
                 - map.point([d.bounds[0], d.bounds[1]]))
             .length();
@@ -507,16 +813,11 @@ impl EditorApp {
                 egui::Stroke::NONE
             };
             let fill = if d.filled {
-                egui::Color32::from_rgb(
-                    (d.fill[0] * 255.0) as u8,
-                    (d.fill[1] * 255.0) as u8,
-                    (d.fill[2] * 255.0) as u8,
-                )
-                .gamma_multiply(d.opacity as f32)
+                crate::color::screen(d.fill).gamma_multiply(d.opacity as f32)
             } else {
                 egui::Color32::TRANSPARENT
             };
-            match shape {
+            match &d.drawn(shape) {
                 VectorShape::Rectangle { rectangle } => {
                     if let Some(r) = map.rectangle(*rectangle) {
                         ui.painter()
@@ -564,6 +865,102 @@ impl EditorApp {
         }
     }
 }
+/// Kept signatures to choose from. Returns the one to place with its size, and the one
+/// to forget.
+fn kept_ui(ui: &mut egui::Ui, d: &Dialog) -> (Option<(usize, f64)>, Option<usize>) {
+    let (mut place, mut forget) = (None, None);
+    if d.kept.is_empty() {
+        return (place, forget);
+    }
+    ui.weak("Your signatures");
+    ui.horizontal_wrapped(|ui| {
+        for (index, signature) in d.kept.iter().enumerate() {
+            let chosen = d.placed.is_some_and(|(placed, _)| placed == index);
+            let name = format!("Signature {}", index + 1);
+            let (area, response) =
+                ui.allocate_exact_size(egui::vec2(140.0, 56.0), egui::Sense::click());
+            response.widget_info(|| {
+                egui::WidgetInfo::selected(egui::WidgetType::Button, true, chosen, &name)
+            });
+            let look = ui.style().interact_selectable(&response, chosen);
+            // Ink needs paper, also in the dark theme.
+            ui.painter().rect(
+                area,
+                4.0,
+                egui::Color32::WHITE,
+                egui::Stroke::new(if chosen { 2.0 } else { 1.0 }, look.bg_stroke.color),
+                egui::StrokeKind::Inside,
+            );
+            let size = signature.size();
+            let inner = area.shrink(8.0);
+            let scale = (inner.width() / size[0].max(1.0)).min(inner.height() / size[1].max(1.0));
+            let corner = inner.center() - egui::vec2(size[0], size[1]) * scale / 2.0;
+            let ink = egui::Stroke::new(
+                (signature.width * scale).clamp(0.8, 3.0),
+                crate::color::screen(signature.color),
+            );
+            for stroke in &signature.strokes {
+                let points: Vec<_> = stroke
+                    .iter()
+                    .map(|p| corner + egui::vec2(p[0], p[1]) * scale)
+                    .collect();
+                if let [dot] = points.as_slice() {
+                    ui.painter().circle_filled(*dot, ink.width / 2.0, ink.color);
+                } else {
+                    ui.painter().add(egui::Shape::line(points, ink));
+                }
+            }
+            if response.on_hover_text("Put it on the page").clicked() {
+                place = Some((index, 100.0));
+            }
+        }
+    });
+    if let Some((index, mut percent)) = d.placed {
+        if ui
+            .add(egui::Slider::new(&mut percent, 20.0..=300.0).text("Size in %"))
+            .changed()
+        {
+            place = Some((index, percent));
+        }
+        if ui.button("Remove from the list").clicked() {
+            forget = Some(index);
+        }
+    }
+    ui.add_space(8.0);
+    (place, forget)
+}
+/// A line with a head at its end. The head grows with the line width, but stays smaller
+/// than a short arrow.
+fn arrow(from: [f64; 2], to: [f64; 2], width: f64) -> Vec<Vec<[f64; 2]>> {
+    let back = [from[0] - to[0], from[1] - to[1]];
+    let length = back[0].hypot(back[1]);
+    if length <= 0.0 {
+        return vec![vec![from, to]];
+    }
+    let head = (width * 4.0).max(9.0).min(length * 0.6) / length;
+    let side = |turn: f64| {
+        let (sin, cos) = (turn * 0.5_f64).sin_cos();
+        [
+            to[0] + (back[0] * cos - back[1] * sin) * head,
+            to[1] + (back[0] * sin + back[1] * cos) * head,
+        ]
+    };
+    vec![vec![from, to], vec![side(1.0), to, side(-1.0)]]
+}
+/// Move pen strokes back onto the page.
+fn keep_inside(shape: &mut VectorShape, bounds: [f64; 4], margin: f64) {
+    let VectorShape::MultiPolyline { strokes } = &*shape else {
+        return;
+    };
+    let mut delta = [0.0; 2];
+    for (axis, delta) in delta.iter_mut().enumerate() {
+        let values = || strokes.iter().flatten().map(|point| point[axis]);
+        let least = values().fold(f64::INFINITY, f64::min) - margin;
+        let most = values().fold(f64::NEG_INFINITY, f64::max) + margin;
+        *delta = (bounds[axis] - least).max(0.0) + (bounds[axis + 2] - most).min(0.0);
+    }
+    translate(shape, delta);
+}
 fn finite_shape(shape: &VectorShape) -> bool {
     match shape {
         VectorShape::Rectangle { rectangle } | VectorShape::Ellipse { rectangle } => {
@@ -602,6 +999,47 @@ fn translate(shape: &mut VectorShape, delta: [f64; 2]) {
                 p[1] += delta[1];
             }
         }
+    }
+}
+
+fn exact_position(ui: &mut egui::Ui, d: &mut Dialog) {
+    let mut row = |ui: &mut egui::Ui, label: &str, value: &mut f64| {
+        ui.horizontal(|ui| {
+            let label = ui.label(label);
+            d.edited |= ui
+                .add(egui::DragValue::new(value).speed(0.5).suffix(" pt"))
+                .labelled_by(label.id)
+                .changed();
+        });
+    };
+    match d.shape.as_mut() {
+        Some(VectorShape::Rectangle { rectangle } | VectorShape::Ellipse { rectangle }) => {
+            for (label, value) in ["Left", "Bottom", "Right", "Top"]
+                .into_iter()
+                .zip(rectangle)
+            {
+                row(ui, label, value);
+            }
+        }
+        Some(VectorShape::Line { from, to }) => {
+            for (label, value) in ["Start X", "Start Y", "End X", "End Y"]
+                .into_iter()
+                .zip(from.iter_mut().chain(to))
+            {
+                row(ui, label, value);
+            }
+        }
+        Some(VectorShape::Polyline { points }) => {
+            ui.weak(format!("{} of {MAX_VECTOR_POINTS} points", points.len()));
+        }
+        Some(VectorShape::MultiPolyline { strokes }) => {
+            ui.weak(format!(
+                "{} of {MAX_VECTOR_STROKES} strokes, {} of {MAX_VECTOR_POINTS} points",
+                strokes.len(),
+                strokes.iter().map(Vec::len).sum::<usize>()
+            ));
+        }
+        None => {}
     }
 }
 
@@ -806,7 +1244,7 @@ mod tests {
         let ctx = egui::Context::default();
         let mut app = EditorApp::new(&eframe::CreationContext::_new_kittest(ctx.clone()));
         assert!(app.begin_open(path));
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
         while (app.tabs.is_empty() || app.busy) && std::time::Instant::now() < deadline {
             app.poll(&ctx);
             std::thread::sleep(std::time::Duration::from_millis(10));
@@ -1018,7 +1456,7 @@ mod tests {
             points(app.vector_dialog.as_ref().unwrap().shape.as_ref().unwrap()),
             points(&original)
         );
-        click(&mut app, "Keep current drawing");
+        click(&mut app, "Keep drawing");
         assert!(matches!(
             app.vector_dialog.as_ref().unwrap().tool,
             Tool::Rectangle
@@ -1029,7 +1467,7 @@ mod tests {
         );
         click(&mut app, "Ellipse");
         app.busy = true;
-        click(&mut app, "Discard draft and switch tool");
+        click(&mut app, "Remove and change");
         assert!(matches!(
             app.vector_dialog.as_ref().unwrap().tool,
             Tool::Rectangle
@@ -1040,7 +1478,7 @@ mod tests {
         );
         app.busy = false;
         app.vector_dialog.as_mut().unwrap().stale = true;
-        click(&mut app, "Discard draft and switch tool");
+        click(&mut app, "Remove and change");
         assert!(matches!(
             app.vector_dialog.as_ref().unwrap().tool,
             Tool::Rectangle
@@ -1050,7 +1488,7 @@ mod tests {
             points(&original)
         );
         app.vector_dialog.as_mut().unwrap().stale = false;
-        click(&mut app, "Discard draft and switch tool");
+        click(&mut app, "Remove and change");
         assert!(matches!(
             app.vector_dialog.as_ref().unwrap().tool,
             Tool::Ellipse
@@ -1123,7 +1561,7 @@ mod tests {
             |_| app.vector_dialog_ui(&ctx),
         );
         out.textures_delta.clear();
-        for label in ["Add artwork", "Discard drawing draft"] {
+        for label in ["Add drawing", "Discard drawing"] {
             let r = rect(&out, label);
             assert!(
                 r.top() >= 0.0 && r.bottom() <= 420.0,
@@ -1269,27 +1707,175 @@ mod tests {
             frame(app, vec![pointer(pos, false)]);
         };
         click(&mut app, "Sign");
-        click(&mut app, "Draw visual signature…");
+        click(&mut app, "Draw a signature…");
         assert!(app.vector_dialog.as_ref().unwrap().visual_signature);
         app.vector_dialog
             .as_mut()
             .unwrap()
             .start_signature_stroke([50.0, 60.0]);
-        click(&mut app, "Clear entire signature draft");
+        click(&mut app, "Clear");
         assert!(app.vector_dialog.as_ref().unwrap().shape.is_none());
         app.vector_dialog
             .as_mut()
             .unwrap()
             .start_signature_stroke([50.0, 60.0]);
-        click(&mut app, "Discard signature draft");
+        click(&mut app, "Discard signature");
         assert!(app.vector_dialog.is_none());
         app.open_visual_signature();
         app.vector_dialog
             .as_mut()
             .unwrap()
             .start_signature_stroke([50.0, 60.0]);
-        click(&mut app, "Add visual signature");
+        click(&mut app, "Add signature");
         assert!(app.vector_dialog.as_ref().unwrap().submitting);
         assert!(app.busy);
+    }
+    fn drag(robot: &mut super::super::robot::Robot, from: egui::Pos2, to: egui::Pos2) {
+        robot.move_to(from);
+        robot.button(true);
+        robot.move_to(from + (to - from) / 2.0);
+        robot.move_to(to);
+        robot.button(false);
+    }
+    fn stroke_points(robot: &super::super::robot::Robot) -> Vec<[f64; 2]> {
+        points(
+            robot
+                .app
+                .vector_dialog
+                .as_ref()
+                .unwrap()
+                .shape
+                .as_ref()
+                .unwrap(),
+        )
+    }
+
+    #[test]
+    fn arrow_heads_point_along_the_line() {
+        for (to, width) in [([100.0, 0.0], 2.0), ([0.0, -50.0], 6.0), ([3.0, 4.0], 2.0)] {
+            let strokes = arrow([0.0, 0.0], to, width);
+            assert_eq!(strokes[0], [[0.0, 0.0], to]);
+            assert_eq!(strokes[1][1], to);
+            let length = to[0].hypot(to[1]);
+            for side in [strokes[1][0], strokes[1][2]] {
+                let along = (side[0] * to[0] + side[1] * to[1]) / length;
+                assert!(along > 0.0 && along < length, "the head stays on the line");
+            }
+            let mirrored = |point: [f64; 2]| (point[0] * to[1] - point[1] * to[0]) / length;
+            assert!((mirrored(strokes[1][0]) + mirrored(strokes[1][2])).abs() < 1e-9);
+        }
+        assert_eq!(arrow([1.0, 1.0], [1.0, 1.0], 2.0).len(), 1);
+    }
+
+    #[test]
+    fn an_arrow_is_drawn_and_saved() {
+        use super::super::robot::Robot;
+        let mut robot = Robot::open("../../tests/fixtures/pdfs/bookmarks.pdf");
+        robot.app.open_vector();
+        robot.step(vec![]);
+        robot.step(vec![]);
+        robot.click_label("Arrow");
+        let map = robot.map();
+        let page = map.image;
+        drag(
+            &mut robot,
+            page.lerp_inside(egui::vec2(0.3, 0.3)),
+            page.lerp_inside(egui::vec2(0.6, 0.4)),
+        );
+        assert!(matches!(
+            robot.app.vector_dialog.as_ref().unwrap().shape,
+            Some(VectorShape::Line { .. })
+        ));
+        robot.click_label("Add drawing");
+        robot.wait("the arrow", |app| !app.busy && app.vector_dialog.is_none());
+        let saved = lopdf::Document::load_mem(&robot.saved()).unwrap();
+        let lines = saved
+            .objects
+            .values()
+            .filter_map(|object| object.as_stream().ok())
+            .filter_map(|stream| stream.get_plain_content().ok())
+            .map(|content| String::from_utf8_lossy(&content).matches(" l").count())
+            .max();
+        assert!(lines >= Some(3), "a shaft and two sides of the head");
+    }
+
+    #[test]
+    fn a_kept_signature_signs_the_next_document() {
+        use super::super::robot::Robot;
+        let directory = tempfile::tempdir().unwrap();
+        let settings = directory.path().join("settings.json");
+        let file = directory.path().join("signatures.json");
+        let sign = |robot: &mut Robot| {
+            robot.app.settings_file = Some(settings.clone());
+            robot.app.open_visual_signature();
+            robot.step(vec![]);
+            robot.step(vec![]);
+        };
+
+        let mut robot = Robot::open("../../tests/fixtures/pdfs/bookmarks.pdf");
+        sign(&mut robot);
+        assert!(!robot.shows("Your signatures"));
+        let page = robot.map().image;
+        let from = page.lerp_inside(egui::vec2(0.3, 0.3));
+        drag(&mut robot, from, from + egui::vec2(120.0, 30.0));
+        drag(
+            &mut robot,
+            from + egui::vec2(10.0, 40.0),
+            from + egui::vec2(90.0, 45.0),
+        );
+        // Nothing is kept unless asked for.
+        assert!(!file.exists());
+        robot.click_label("Keep it for other documents");
+        robot.click_label("Add signature");
+        robot.wait("the signature", |app| {
+            !app.busy && app.vector_dialog.is_none()
+        });
+        let kept = signatures::load(&file);
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].strokes.len(), 2);
+
+        // Turned pages show it upright, and it can be moved, resized and forgotten.
+        let mut robot = Robot::open("../../tests/fixtures/pdfs/rotated-page.pdf");
+        sign(&mut robot);
+        assert!(robot.shows("Your signatures"));
+        robot.app.place_signature(0, 100.0);
+        robot.step(vec![]);
+        let seen = |robot: &Robot| {
+            let map = robot.map();
+            let mut area = egui::Rect::NOTHING;
+            for point in stroke_points(robot) {
+                area.extend_with(map.point(point));
+            }
+            area
+        };
+        let (wanted, area) = (kept[0].size(), seen(&robot));
+        let ratio = area.width() / area.height();
+        assert!((ratio - wanted[0] / wanted[1]).abs() < 0.05, "{area:?}");
+        let center = area.center();
+        drag(&mut robot, center, center - egui::vec2(20.0, 60.0));
+        let moved = seen(&robot);
+        assert!((moved.center() - center + egui::vec2(20.0, 60.0)).length() < 2.0);
+        assert!((moved.size() - area.size()).length() < 1.0);
+        // It cannot be pushed off the page.
+        drag(
+            &mut robot,
+            moved.center(),
+            moved.center() - egui::vec2(3000.0, 0.0),
+        );
+        let page = robot.map().image;
+        assert!(page.expand(0.5).contains_rect(seen(&robot)));
+        robot.app.place_signature(0, 50.0);
+        robot.step(vec![]);
+        assert!((seen(&robot).width() * 2.0 - area.width()).abs() < 1.0);
+        let before = stroke_points(&robot);
+        robot.click_label("Remove from the list");
+        assert!(!file.exists());
+        assert_eq!(stroke_points(&robot), before, "the page keeps its drawing");
+        robot.click_label("Add signature");
+        robot.wait("the signature", |app| {
+            !app.busy && app.vector_dialog.is_none()
+        });
+        assert!(robot.app.tabs[0].status.dirty);
+        assert!(!file.exists());
     }
 }

@@ -5,11 +5,11 @@ use std::collections::BTreeSet;
 
 pub const MAX_NOTE_CONTENT_BYTES: usize = 64 * 1024;
 pub const MAX_NOTE_AUTHOR_BYTES: usize = 1024;
-const MAX_ANNOTATIONS_PER_PAGE: usize = 10_000;
+pub(crate) const MAX_ANNOTATIONS_PER_PAGE: usize = 10_000;
 const MAX_LIST_ANNOTATIONS: usize = 100_000;
 const MAX_LIST_TEXT_BYTES: usize = 16 * 1024 * 1024;
 
-/// A PDF Text annotation. Rectangle coordinates are unrotated PDF user-space points.
+/// A sticky note or a text markup. Rectangle coordinates are unrotated PDF user-space points.
 /// Direct annotations have no object ID. Contents are comment metadata, not page text.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -22,6 +22,11 @@ pub struct Note {
     pub contents: String,
     pub author: String,
     pub flags: i64,
+    #[serde(default)]
+    pub kind: crate::NoteKind,
+    /// Red, green and blue from 0 to 1, when the annotation names them.
+    #[serde(default)]
+    pub color: Option<[f32; 3]>,
 }
 
 impl PdfDocument {
@@ -107,12 +112,14 @@ impl PdfDocument {
             contents: contents.to_owned(),
             author: author.to_owned(),
             flags: 4,
+            kind: crate::NoteKind::Text,
+            color: Some([1.0, 0.88, 0.25]),
         };
         *self = candidate;
         Ok(note)
     }
 
-    /// List every Text annotation on selected pages, including hidden notes; flags are retained.
+    /// List every sticky note and text markup on selected pages, including hidden notes; flags are retained.
     /// Read-only: signed inputs and successfully decrypted inputs may be inspected.
     pub fn list_notes(&self, pages: &[u32]) -> Result<Vec<Note>> {
         self.validate_selection(pages)?;
@@ -134,13 +141,12 @@ impl PdfDocument {
                     return Err(Error::Limit("more than 100000 selected annotations"));
                 }
                 let (id, dictionary) = annotation(&self.document, entry)?;
-                if resolve(&self.document, dictionary.get(b"Subtype")?)?
+                let subtype = resolve(&self.document, dictionary.get(b"Subtype")?)?
                     .1
-                    .as_name()?
-                    != b"Text"
-                {
+                    .as_name()?;
+                let Some(kind) = crate::NoteKind::from_name(subtype) else {
                     continue;
-                }
+                };
                 let rect = resolve(&self.document, dictionary.get(b"Rect")?)?
                     .1
                     .as_array()?;
@@ -181,10 +187,26 @@ impl PdfDocument {
                     contents,
                     author,
                     flags,
+                    kind,
+                    color: color(&self.document, dictionary),
                 });
             }
         }
         Ok(notes)
+    }
+}
+
+/// The color of an annotation; anything unusual counts as none.
+fn color(document: &Document, dictionary: &Dictionary) -> Option<[f32; 3]> {
+    let values = resolve(document, dictionary.get(b"C").ok()?).ok()?.1;
+    let part = |value: &Object| {
+        let value = resolve(document, value).ok()?.1.as_float().ok()?;
+        (0.0..=1.0).contains(&value).then_some(value)
+    };
+    match values.as_array().ok()?.as_slice() {
+        [gray] => Some([part(gray)?; 3]),
+        [red, green, blue] => Some([part(red)?, part(green)?, part(blue)?]),
+        _ => None,
     }
 }
 

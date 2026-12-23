@@ -1,99 +1,107 @@
 # PDF Editor Offline
 
-**소스의 새 기능:** 기존 페이지에 PNG/JPEG를 삽입하고 이동, 크기 조절, 90도 단위 회전과 실행 취소·다시 실행을 지원합니다. [이미지 가이드](../IMAGE_OVERLAYS_RUST.md)(영문). 배포된 CLI `4.0.0-preview.3`에는 포함되지 않으며 기존 이미지 교체는 아직 구현되지 않았습니다.
-
-**개발 진행 상황:** [최근 변경 사항](https://github.com/OthmaneBlial/pdf-editor-offline/commits/main/) · [네이티브 테스트](https://github.com/OthmaneBlial/pdf-editor-offline/actions/workflows/rust.yml) · [로드맵](../../ROADMAP.md). 작업 흐름을 사용해 보고 개인정보가 없는 예제 PDF로 개선에 참여해 주세요. 유용한 도구라면 [프로젝트에 별을 주세요](https://github.com/OthmaneBlial/pdf-editor-offline).
-
-**소스 코드의 새 기능:** 드래그와 크기 조절 핸들로 새 텍스트 배치, PDF를 새 탭으로 분할, 비밀번호 대화상자로 보호된 문서 열기. 암호화된 문서는 읽기 전용이며 복구 기록에 복호화된 내용이나 비밀번호를 저장하지 않습니다. 배포된 CLI는 여전히 `4.0.0-preview.3`입니다.
-
-[Encrypted viewing](../ENCRYPTED_VIEWING_RUST.md) · [Canvas text placement](../TEXT_OVERLAYS_RUST.md) · [Split workflow](../../apps/desktop/README.md)
-
-**Rust로 만든 오프라인 PDF 편집기. 파일은 내 컴퓨터에 그대로 남습니다.**
+**내 컴퓨터에서 실행되는 무료 PDF 편집기입니다. 계정이 필요 없고 파일을 어디에도 보내지 않습니다.**
 
 [English](../../README.md) · [Français](fr.md) · [العربية](ar.md) · [Español](es.md) · [Português](pt-BR.md) · [Deutsch](de.md) · [简体中文](zh-CN.md) · [日本語](ja.md) · [한국어](ko.md)
 
-[![Native Rust CI](https://github.com/OthmaneBlial/pdf-editor-offline/actions/workflows/rust.yml/badge.svg)](https://github.com/OthmaneBlial/pdf-editor-offline/actions/workflows/rust.yml) · [MIT](../../LICENSE)
+![PDF의 문단을 클릭하고 새 문장을 입력하는 모습. 줄이 자동으로 바뀌고 양쪽 맞춤이 유지됩니다](../assets/edit-text-2026-12-23.gif)
 
-**현재 소스의 새 기능:** 지원되는 PDF를 새 복사본으로 합치고, 페이지에 Unicode 텍스트를 추가하고, 기본 메모를 관리할 수 있습니다. 실행 취소와 다시 실행도 지원합니다. 사용하려면 소스에서 빌드하세요. 공개된 CLI는 아직 `4.0.0-preview.3`입니다. [텍스트 예제](../TEXT_OVERLAYS_RUST.md) · [메모 안내](../NOTES_RUST.md) (영문 가이드). 텍스트 추가나 일반적인 메모 삭제는 민감한 데이터를 안전하게 지우지 않습니다.
+문단을 클릭하고 바로 입력하세요. 줄바꿈과 정렬은 원래대로 유지되고 문서의 글꼴이 사용됩니다. 원본 파일은 바뀌지 않으며, 항상 새 사본으로 저장합니다.
 
-PDF를 열고 필요한 페이지를 찾은 뒤 문서를 정리하고 새 복사본으로 저장하세요. PDF Editor Offline은 무료 오픈 소스 데스크톱 앱과 명령줄 도구입니다. 계정, 구독, 문서 업로드가 필요하지 않습니다.
+## 주요 기능
 
-현재는 네이티브 Rust 미리보기 버전입니다. 데스크톱 앱을 사용하려면 소스에서 빌드하세요. 대상 플랫폼은 macOS, Windows, Linux이며 실제 데스크톱 조작 검증은 주로 macOS에서 진행했습니다. 데스크톱 설치 프로그램과 완전한 PDF 편집 기능은 개발 중입니다. [네이티브 CLI 사전 릴리스 4.0.0-preview.3](https://github.com/OthmaneBlial/pdf-editor-offline/releases/tag/v4.0.0-preview.3)이 공개되어 있으며, [이전 데스크톱 릴리스 모음](https://github.com/OthmaneBlial/pdf-editor-offline/releases)은 과거 빌드입니다.
-
-![macOS에서 실행 중인 실제 네이티브 앱: 로컬 검색, PDF 페이지, 문서 속성](../assets/screenshots/native/editorial-light-2026-10-12.png)
-
-## 현재 가능한 작업
-
-| 작업 | 지원 범위 |
+| | |
 | --- | --- |
-| 읽기와 검색 | 탭, 확대·축소, 보이는 페이지의 미리보기, 텍스트 보기, 문자열 검색, 밝은/어두운 테마. CLI에서는 문서 정보, 텍스트 추출, 제한적인 텍스트·크기 비교. |
-| 페이지 정리 | 앱에서 이동, 순서 뒤집기, 회전, 빈 페이지 추가, 자르기, 실행 취소/다시 실행. CLI에서 제한된 추출·삭제 및 단순한 카탈로그 구조의 병합. |
-| 문서 속성 | Unicode를 지원하는 표준 필드 6개 읽기·수정: Title, Author, Subject, Keywords, Creator, Producer. |
-| 이미지와 주석 | 지원하는 PNG/JPEG로 PDF 페이지 생성. CLI에서 한 페이지를 PNG로 내보내고 Text 메모 추가·조회·제한적 수정·삭제. |
-| 검사와 저장 | CLI에서 동작, 첨부, 양식, 레이어 표시를 읽기 전용으로 검사. 무손실 스트림 압축 및 검증된 새 복사본 저장, 기존 파일 덮어쓰기 방지. |
+| **텍스트 편집** | 문단, 제목, 표의 칸을 바꾸고, 서식을 지정하고, 옮기거나 삭제합니다. 문서 전체에서 단어를 바꿉니다. |
+| **추가** | 텍스트, 그림, 이미지, 직접 그리거나 입력한 서명, 쪽 번호, 머리글과 바닥글, 워터마크. |
+| **주석** | 단어에 형광펜, 밑줄, 취소선을 넣고, 메모를 붙이고, 모든 주석을 한 목록에서 봅니다. |
+| **페이지 정리** | 끌어서 옮기기, 회전, 복제, 삭제, 추출, 자르기, 다른 PDF의 페이지 삽입, 병합과 분할. 책갈피, 링크, 양식 필드는 해당 페이지를 따라갑니다. |
+| **양식 작성** | 페이지에서 필드를 클릭해 입력: 텍스트, 확인란, 목록. 작성한 양식은 페이지 내용으로 고정할 수 있습니다. |
+| **가리기** | 이름, 이메일 주소 또는 영역을 영구적으로 가립니다. 검은 상자 아래에는 아무것도 남지 않으며, 완성된 사본을 다시 검사합니다. |
+| **보호** | 암호가 있는 사본(AES-256)을 저장합니다. 암호를 알고 있으면 암호 없는 사본도 저장할 수 있습니다. 숨은 데이터를 제거합니다. |
+| **스캔 문서 읽기** | 내 컴퓨터에서 [Tesseract](https://github.com/tesseract-ocr/tesseract)를 사용해 스캔한 페이지를 검색할 수 있게 합니다. |
+| **내보내기** | 페이지를 PNG나 JPEG로, 파일 속 이미지를, 텍스트를 마크다운이나 일반 텍스트로 내보냅니다. 이미지로 PDF를 만듭니다. 파일 크기를 줄이고 전후 크기를 비교합니다. |
+| **찾아보기** | 검색, 책갈피, 링크, 연속 페이지, 탭, <kbd>Ctrl</kbd>+<kbd>K</kbd> 명령 검색, 밝은 테마와 어두운 테마. |
 
-병합, 페이지 부분 선택, 메모 수정, 이미지 변환에는 명확한 제한이 있습니다. 지원하지 않는 구조는 거부합니다. [CLI 안내](../../apps/cli/README.md)를 참고하세요. 압축해도 파일이 작아진다는 보장은 없습니다. 자르기는 내용을 숨길 뿐이며 메타데이터나 메모를 제거해도 이전 값이 남을 수 있습니다. 안전한 데이터 삭제가 아닙니다. OCR, 고급 텍스트 필드(글자별 칸 또는 서식 있는 텍스트) 입력, 디지털 서명, 자유로운 본문 편집, 일반적인 문서 변환은 구현되지 않았습니다. 지원하지 않는 내용이 렌더링에서 빠질 수 있으므로 내보낸 문서를 확인하세요. 서명된 파일과 정상적으로 복호화한 입력은 읽기 전용입니다.
+모든 변경은 되돌릴 수 있습니다. 손상된 파일은 가능하면 메모리에서 복구하고, 프로그램이 갑자기 종료되어도 저장하지 않은 작업을 되살릴 수 있습니다.
 
-현재 소스는 AcroForm 필드를 검색하고 기존 모양을 유지하면서 지원되는 체크박스와 라디오 버튼을 변경합니다. [사용 예와 제한](../FORMS_RUST.md)을 참고하세요. 공개된 npm CLI `4.0.0-preview.3`에서는 이러한 버튼 필드를 변경할 수 있습니다.
+<table>
+<tr>
+<td width="50%"><img src="../assets/screenshots/native/2026-12-23-redact.png" alt="이름이 적힌 모든 곳을 가리기"><br>이름이 적힌 모든 곳을 가리기</td>
+<td width="50%"><img src="../assets/screenshots/native/2026-12-23-arrange-pages.png" alt="한눈에 보며 페이지 정리하기"><br>한눈에 보며 페이지 정리하기</td>
+</tr>
+<tr>
+<td width="50%"><img src="../assets/screenshots/native/2026-12-23-read-scans.png" alt="스캔 문서의 텍스트를 검색하고 복사하기"><br>스캔 문서의 텍스트를 검색하고 복사하기</td>
+<td width="50%"><img src="../assets/screenshots/native/2026-12-23-dark.png" alt="어두운 테마"><br>어두운 테마</td>
+</tr>
+</table>
 
-현재 소스에서만 지원되는 한 줄 및 여러 줄 텍스트 필드에 Unicode 텍스트를 입력할 수 있습니다. 전체 값을 표현할 수 있는 TrueType 또는 CID CFF1 글꼴을 직접 선택해야 합니다. 여러 줄 필드는 명시적인 줄바꿈을 유지하며 필드 너비에 맞춰 줄을 나눕니다. 크기 조정에는 제한이 있으며, 넘치는 텍스트, 누락된 글리프, 지원하지 않는 레이아웃은 텍스트를 잘라내지 않고 거부합니다.
+이 그림은 Linux에서 실행한 실제 프로그램이며, 이 저장소의 [예제 문서](../../examples/sample_pdfs)를 사용했습니다. 프로그램 화면은 영어입니다.
 
-현재 소스에서는 지원되는 드롭다운과 단일·다중 선택 목록을 0부터 시작하는 옵션 인덱스와 직접 선택한 글꼴로 입력할 수 있습니다. 텍스트 및 선택 필드 입력은 공개된 CLI `4.0.0-preview.3`에 포함되지 않습니다. 자유 입력 드롭다운과 지원하지 않는 레이아웃은 거부합니다.
+## 설치
 
-현재 UI는 영어입니다. 이 문서 번역이 GUI 현지화나 완전한 오른쪽에서 왼쪽 방향 레이아웃 지원을 뜻하지는 않습니다. 오프라인 글꼴에는 검증된 중국어·일본어·한국어 글리프가 포함되지만 모든 문자 체계를 지원하지는 않습니다.
+**데스크톱 프로그램.** 아직 다운로드로 제공하지 않습니다. 명령 하나로 [직접 빌드](#build)하거나 [패키지를 만들 수](../../packaging/README.md) 있습니다. Linux는 `.deb` 또는 AppImage, Windows는 `.msi` 또는 `.zip`, macOS는 `.dmg`입니다.
 
-## 네이티브 CLI 설치 (선택)
-
-npm 설치와 런처에는 Node.js 22 이상이 필요합니다. 독립적인 CLI 실행 파일은 Node.js가 필요하지 않습니다. 데스크톱 앱은 계속 Rust 소스에서 빌드해야 합니다.
+**명령줄.** 4.0.0-preview.4 버전이 macOS, Windows, Linux용으로 공개되어 있습니다.
 
 ```sh
 npm install --global pdf-editor-offline
-pdf-editor-offline --help
 ```
 
-### 내 PDF로 사용해 보기
+설치에는 Node.js 22 이상이 필요합니다. [프로그램만 내려받으면](https://github.com/OthmaneBlial/pdf-editor-offline/releases/tag/v4.0.0-preview.4) Node.js 없이 실행할 수 있습니다. 공개된 버전은 이 저장소의 소스보다 오래되었습니다. 새로운 내용은 [변경 기록](../../CHANGELOG.md)에 있습니다.
 
-`input.pdf`를 로컬 파일로 바꾸세요. 첫 번째 명령은 정보를 읽고, 두 번째는 파일을 쓰지 않고 회전을 검증하며, 세 번째는 새 복사본을 만듭니다. 출력 파일에는 아직 존재하지 않는 이름을 지정하세요.
+## 명령줄 사용하기
+
+다음 명령은 이 저장소의 소스에서 사용할 수 있습니다.
 
 ```sh
-pdf-editor-offline info input.pdf --json
-pdf-editor-offline rotate input.pdf --pages 1 --degrees 90 -o rotated.pdf --dry-run --json
-pdf-editor-offline rotate input.pdf --pages 1 --degrees 90 -o rotated.pdf --json
+pdf-editor-offline replace-text report.pdf --find 2025 --replace 2026 -o updated.pdf
+pdf-editor-offline merge cover.pdf report.pdf -o complete.pdf
+pdf-editor-offline redact-areas letter.pdf --find "Alex Morgan" --emails -o public.pdf
+pdf-editor-offline ocr scan.pdf --languages eng+fra -o searchable.pdf
+pdf-editor-offline export-pages report.pdf --format jpeg --output-dir pictures
 ```
 
-## 빌드와 실행
+명령은 새 파일을 만들며 기존 파일을 절대 덮어쓰지 않습니다. `--dry-run`을 붙이면 저장하지 않고 확인만 합니다. [모든 명령](../../apps/cli/README.md)(영어)
 
-Rust 1.95 이상과 플랫폼의 네이티브 빌드 라이브러리를 설치하세요. 의존성을 처음 내려받을 때는 인터넷 연결이 필요합니다. Linux 시스템 패키지는 [네이티브 CI 설정](../../.github/workflows/rust.yml)을 참고하세요.
+## 제한 사항
+
+미리보기 버전입니다. 사본을 저장하고, 사용하기 전에 결과를 확인하세요.
+
+- 오른쪽에서 왼쪽으로 쓰는 텍스트와 세로쓰기 텍스트는 편집할 수 없습니다. 스캔 문서의 텍스트는 읽을 수만 있고 편집할 수 없습니다.
+- 문단이 길어져도 아래 텍스트는 내려가지 않습니다.
+- 서명은 그림입니다. 인증서가 아니며 누가 서명했는지 증명하지 않습니다.
+- 서명된 문서는 읽기 전용으로 열립니다.
+- 가린 페이지는 이미지가 됩니다. 텍스트를 검색할 수는 있지만 편집할 수는 없습니다.
+- 패키지에 개발자 서명이 없어서 처음 실행할 때 Windows와 macOS가 경고를 표시합니다.
+
+[알려진 모든 제한 사항](../KNOWN_LIMITATIONS.md)(영어)
+
+<a id="build"></a>
+
+## 빌드 및 실행
+
+Rust 1.95 이상이 필요합니다. Linux에서는 먼저 빌드 파일에 적힌 [시스템 라이브러리](../../.github/workflows/rust.yml)를 설치하세요.
 
 ```sh
 git clone https://github.com/OthmaneBlial/pdf-editor-offline.git
 cd pdf-editor-offline
-cargo build --release --locked -p pdf-editor-offline-native -p pdf-editor-offline-cli
-./target/release/pdf-editor-offline-native
+cargo run --release --locked -p pdf-editor-offline-native
 ```
 
-```sh
-./target/release/pdf-editor-offline info examples/sample_pdfs/demo-basic.pdf --json
-./target/release/pdf-editor-offline rotate examples/sample_pdfs/demo-basic.pdf --pages 1 --degrees 90 -o rotated.pdf --dry-run --json
-./target/release/pdf-editor-offline rotate examples/sample_pdfs/demo-basic.pdf --pages 1 --degrees 90 -o rotated.pdf --json
-./target/release/pdf-editor-offline capabilities --json
-```
+`cargo build --release --locked -p pdf-editor-offline-cli`는 명령줄 프로그램을 빌드합니다.
 
-Windows에서는 `target\release\pdf-editor-offline-native.exe`를 실행합니다. 페이지 번호는 1부터 시작합니다. `--dry-run`은 파일을 쓰지 않고 검증합니다. 기존 파일과 심볼릭 링크를 덮어쓰지 않으므로 새 출력 경로를 선택하세요.
+## 개인정보와 안전
 
-## 로컬 처리와 확인 가능한 결과
+- 문서는 내 컴퓨터에서 열리고, 수정되고, 저장됩니다. 업로드, 계정, 사용 통계가 없습니다. [개인정보](../PRIVACY.md)
+- 각 단계는 시간과 메모리가 제한된 별도 프로세스에서 실행됩니다. [위협 모델](../THREAT_MODEL.md)
+- 복구 사본은 삭제할 때까지 디스크의 비공개 폴더에 남습니다. [복구](../DESKTOP_RECOVERY.md)
 
-PDF 작업은 내 컴퓨터에서 수행되며 원격 렌더링이나 클라우드 변환 서비스를 쓰지 않습니다. 그렇다고 모든 PDF의 안전성이나 숨은 정보의 완전한 제거를 증명하지는 않습니다. [CLI 검증 기록](../RUST_BENCHMARKS.md)은 qpdf/Poppler를 사용한 44개 작업 검사, 실제 프로세스 시간, 해시를 담고 있으며 생성한 1,000페이지 PDF도 포함합니다. 모든 문서의 재현 정확도, 데스크톱 응답성, 보편적인 속도 향상을 입증하는 결과는 아닙니다.
+저장된 파일은 독립적인 PDF 프로그램인 qpdf와 Poppler로도 검사합니다. [상태와 근거](../RUST_STATUS.md)
 
-합성 PDF로 재현 가능한 문제, 렌더링 비교, 접근성 테스트, 번역 수정, 작은 Rust 변경을 환영합니다. 공개 보고에는 개인 문서를 첨부하지 마세요.
+## 참여하기
 
-```sh
-cargo test --workspace --locked
-cargo clippy --workspace --all-targets --locked -- -D warnings
-```
+작동하지 않는 파일이 있나요? 꾸며낸 작은 문서와 함께 [이슈를 등록해 주세요](https://github.com/OthmaneBlial/pdf-editor-offline/issues/new/choose). 개인 문서는 올리지 마세요.
+번역 수정과 작은 변경도 환영합니다. [기여 안내](../../.github/CONTRIBUTING.md)와 [로드맵](../../ROADMAP.md)을 참고하세요.
 
-[Status](../RUST_STATUS.md) · [Desktop](../../apps/desktop/README.md) · [CLI](../../apps/cli/README.md) · [Security](../SECURITY_INSPECTION_RUST.md) · [Screenshots](../assets/screenshots/native/)
-
-로컬 PDF 편집기가 유용하다면 저장소에 별표를 눌러 다른 사람이 찾는 데 도움을 주세요.
-
-MIT 라이선스이며 글꼴과 의존성은 각자의 고지 사항을 유지합니다.
+[MIT 라이선스](../../LICENSE). 포함된 글꼴과 라이브러리에는 각각의 고지가 적용됩니다.

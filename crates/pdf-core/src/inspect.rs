@@ -381,14 +381,14 @@ pub(crate) fn reachable_objects(document: &Document) -> Result<BTreeSet<ObjectId
             return Err(Error::Limit("inspection reachability budget exceeded"));
         }
         match object {
-            Object::Reference(id) if reachable.insert(*id) => {
-                pending.push((
-                    document
-                        .objects
-                        .get(id)
-                        .ok_or(lopdf::Error::ObjectNotFound(*id))?,
-                    depth + 1,
-                ));
+            // A reference to a missing object means null, as the standard says.
+            Object::Reference(id) => {
+                if let Some(object) = document.objects.get(id)
+                    && reachable.insert(*id)
+                {
+                    // Only nesting inside one object counts: bookmarks are long chains.
+                    pending.push((object, 1));
+                }
             }
             Object::Dictionary(dictionary) => {
                 pending.extend(dictionary.iter().map(|(_, value)| (value, depth + 1)))

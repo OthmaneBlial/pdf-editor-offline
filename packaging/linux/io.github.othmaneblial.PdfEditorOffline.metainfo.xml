@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.othmaneblial.PdfEditorOffline</id>
+  <metadata_license>MIT</metadata_license>
+  <project_license>MIT</project_license>
+  <name>PDF Editor Offline</name>
+  <summary>Edit PDF documents on your own computer</summary>
+  <description>
+    <p>PDF Editor Offline changes the text of existing documents, arranges pages, fills in forms, adds notes and signatures, and removes private data. It never goes online: documents stay on your computer, and the original file is never overwritten.</p>
+    <ul>
+      <li>Click a paragraph and type, lines wrap as before</li>
+      <li>Drag, rotate, copy, delete, merge and split pages</li>
+      <li>Highlight words, add notes, drawings, images and watermarks</li>
+      <li>Protect a copy with a password, redact text and images</li>
+    </ul>
+  </description>
+  <developer id="io.github.othmaneblial"><name>Othmane BLIAL</name></developer>
+  <launchable type="desktop-id">io.github.othmaneblial.PdfEditorOffline.desktop</launchable>
+  <url type="homepage">https://github.com/OthmaneBlial/pdf-editor-offline</url>
+  <url type="bugtracker">https://github.com/OthmaneBlial/pdf-editor-offline/issues</url>
+  <provides><binary>pdf-editor-offline-native</binary><mediatype>application/pdf</mediatype></provides>
+  <content_rating type="oars-1.1"/>
+</component>

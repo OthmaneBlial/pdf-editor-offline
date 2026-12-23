@@ -96,10 +96,33 @@ impl<'a> Type3<'a> {
     }
 
     pub(crate) fn char_code_to_unicode(&self, char_code: u32) -> Option<BfString> {
-        // Type3 fonts can only provide Unicode via ToUnicode CMap.
         self.to_unicode
             .as_ref()
             .and_then(|t| t.lookup_bf_string(char_code))
+            .or_else(|| self.named_character(char_code).map(BfString::Char))
+    }
+
+    /// Without a map, names still tell: `/A`, `/eacute`, or `/a65` as written by
+    /// bitmap font tools that number the glyphs by their code.
+    fn named_character(&self, char_code: u32) -> Option<char> {
+        let code = u8::try_from(char_code).ok()?;
+        let name = self
+            .encodings
+            .get(&code)
+            .map(String::as_str)
+            .or_else(|| self.encoding.map_code(code))?;
+        if !self.char_procs.contains_key(name) {
+            return None;
+        }
+        super::glyph_names::get(name)
+            .and_then(|text| text.chars().next())
+            .or_else(|| super::unicode_from_name(name))
+            .or_else(|| {
+                let digits = name.trim_start_matches(|c: char| c.is_ascii_alphabetic());
+                (name.len() - digits.len() <= 1 && digits.parse() == Ok(char_code))
+                    .then(|| char::from(code))
+                    .filter(char::is_ascii_graphic)
+            })
     }
 
     pub(crate) fn render_glyph(

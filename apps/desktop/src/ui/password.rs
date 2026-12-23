@@ -41,7 +41,7 @@ impl EditorApp {
             path: path.clone(),
             active: self.active,
         };
-        if self.send(Command::Load { id, path }, "Opening and validating PDF…") {
+        if self.send(Command::Load { id, path }, "Opening the document…") {
             self.next_id += 1;
             self.pending_open = Some(opening);
             true
@@ -81,8 +81,7 @@ impl EditorApp {
                 dialog.password.clear();
                 dialog.focus = true;
                 dialog.error = Some("Password was not accepted. Try again. Unsupported encryption may also be refused.".into());
-                self.message =
-                    "Encrypted PDF remains closed. Enter the password again or cancel.".into();
+                self.message = "".into();
                 return;
             }
         } else if let Some(opening) = self.pending_open.take().filter(|opening| {
@@ -102,10 +101,10 @@ impl EditorApp {
                 error: None,
                 focus: true,
             });
-            self.message = "This encrypted PDF needs explicit session-only opening.".into();
+            self.message = "".into();
             return;
         }
-        self.message = "Stale password request ignored. Existing PDFs retained.".into();
+        self.message = "".into();
     }
 
     fn apply_password(&mut self) -> bool {
@@ -129,10 +128,7 @@ impl EditorApp {
             fingerprint: dialog.fingerprint,
             password: std::mem::take(&mut dialog.password),
         };
-        if self.send(
-            command,
-            "Opening encrypted PDF read-only in a bounded worker…",
-        ) {
+        if self.send(command, "Opening the document…") {
             if let Some(dialog) = self.password_dialog.as_mut() {
                 dialog.submitting = true;
                 dialog.error = None;
@@ -169,15 +165,15 @@ impl EditorApp {
             tab.set_device_ratio(context.pixels_per_point());
             self.tabs.push(tab);
             self.active = Some(id);
-            self.message = "Encrypted PDF opened read-only for this session. Password and decrypted content are not saved in recovery.".into();
+            self.message = "Opened for reading only.".into();
         } else {
             self.cancel_password();
             // A completed child may have opened an actor document before the user
             // changed tabs. Retire that orphan so its transient credential is dropped.
             if id != 0 && id != u64::MAX && !self.tabs.iter().any(|tab| tab.id == id) {
-                self.send(Command::Close(id), "Retiring stale password opening…");
+                self.send(Command::Close(id), "Closing the document…");
             }
-            self.message = "Stale password opening ignored. Existing PDFs retained.".into();
+            self.message = "".into();
         }
     }
 
@@ -191,9 +187,7 @@ impl EditorApp {
             dialog.password.clear();
             dialog.error = Some(message.to_owned());
             dialog.focus = true;
-            self.message =
-                "Password opening failed. Source ciphertext and existing documents retained."
-                    .into();
+            self.message = "The document could not be opened with this password.".into();
             true
         } else {
             false
@@ -212,32 +206,61 @@ impl EditorApp {
         };
         let mut apply = false;
         let mut cancel = false;
-        egui::Window::new("Open encrypted PDF")
-            .collapsible(false).resizable(false).default_width(520.0).anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
-            .show(context, |ui| {
-                ui.label("Read-only, session-only viewing");
-                ui.label("The original stays encrypted. Passwords and decrypted PDF content are not saved in recovery. After a restart, reopen this file and enter its password again.");
-                ui.label("Editing, Save As, encrypted export and protection changes are unavailable.");
-                if !current { ui.colored_label(egui::Color32::YELLOW, "This opening is stale or a save needs attention. Cancel and open again."); }
-                ui.add_enabled_ui(current && !self.busy && !dialog.submitting, |ui| {
-                    ui.label("Password (an empty password is allowed)");
+        let dismissed = crate::style::modal(context, "This PDF has a password", 460.0, |ui| {
+            let danger = ui.visuals().error_fg_color;
+            if !current {
+                ui.colored_label(
+                    danger,
+                    "This request is out of date. Cancel and open the file again.",
+                );
+            }
+            ui.add_enabled_ui(current && !self.busy && !dialog.submitting, |ui| {
+                crate::style::field(ui, "Password", |ui| {
                     // Keep one over-limit character so an oversized paste is refused,
                     // never silently used as a valid truncated password.
                     let mut output = egui::TextEdit::singleline(&mut dialog.password)
                         .id(egui::Id::new(("pdf-password", dialog.opening.id)))
-                        .password(true).hint_text("PDF password").char_limit(4097).show(ui);
+                        .password(true)
+                        .desired_width(f32::INFINITY)
+                        .margin(crate::style::FIELD)
+                        .char_limit(4097)
+                        .show(ui);
                     // Egui normally retains text undo history, even for masked edits.
                     // A password must not survive cancellation in that history.
                     output.state.clear_undoer();
                     output.state.store(ui.ctx(), output.response.id);
-                    let input = output.response;
-                    if std::mem::take(&mut dialog.focus) { input.request_focus(); }
-                    let enter = input.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
-                    apply = ui.button("Open read-only for this session").clicked() || enter;
+                    let input = output.response.response;
+                    if std::mem::take(&mut dialog.focus) {
+                        input.request_focus();
+                    }
+                    apply =
+                        input.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
+                    input
                 });
-                if let Some(error) = &dialog.error { ui.colored_label(egui::Color32::LIGHT_RED, error); }
-                cancel = ui.add_enabled(!dialog.submitting && !self.busy, egui::Button::new("Cancel")).clicked();
             });
+            if let Some(error) = &dialog.error {
+                ui.colored_label(danger, error);
+            }
+            ui.add_space(4.0);
+            ui.weak("Opens for reading only. The file stays encrypted, and neither the password nor the content is written to disk.");
+            ui.add_space(14.0);
+            ui.horizontal(|ui| {
+                let ready = current && !self.busy && !dialog.submitting;
+                apply |= ui
+                    .add_enabled(
+                        ready,
+                        crate::style::primary("Open to read", ui.visuals().dark_mode),
+                    )
+                    .clicked();
+                cancel = ui
+                    .add_enabled(
+                        !dialog.submitting && !self.busy,
+                        egui::Button::new("Cancel"),
+                    )
+                    .clicked();
+            });
+        });
+        cancel |= dismissed && !dialog.submitting && !self.busy;
         if cancel {
             self.cancel_password();
         }
@@ -361,7 +384,7 @@ mod tests {
             egui::text::CCursorRange::one(egui::text::CCursor::new(0)),
             String::new()
         )));
-        click(&mut app, &context, "Open read-only for this session");
+        click(&mut app, &context, "Open to read");
         assert!(app.password_dialog.as_ref().unwrap().password.is_empty());
         wait(&mut app, &context, |app| {
             app.password_dialog
@@ -376,9 +399,9 @@ mod tests {
             &context,
             vec![egui::Event::Paste("synthetic-reader".into())],
         );
-        click(&mut app, &context, "Open read-only for this session");
+        click(&mut app, &context, "Open to read");
         wait(&mut app, &context, |app| {
-            app.tabs.len() == 1 && app.tabs[0].texture.is_some()
+            app.tabs.len() == 1 && app.page_preview(&app.tabs[0]).is_some()
         });
         assert!(app.password_dialog.is_none() && app.pending_open.is_none());
         assert!(app.tabs[0].status.info.encrypted && !app.tabs[0].editable());
@@ -410,7 +433,7 @@ mod tests {
         );
         assert!(app.busy && app.password_dialog.as_ref().unwrap().submitting);
         wait(&mut app, &context, |app| {
-            app.tabs.len() == 1 && app.tabs[0].texture.is_some()
+            app.tabs.len() == 1 && app.page_preview(&app.tabs[0]).is_some()
         });
         assert!(app.tabs[0].status.info.encrypted && !app.tabs[0].editable());
         assert!(app.password_dialog.is_none());
@@ -447,7 +470,7 @@ mod tests {
             .unwrap()
             .info()
             .unwrap();
-        let mut previous = Tab::new(
+        let previous = Tab::new(
             99,
             "existing.pdf".into(),
             DocumentStatus {
@@ -458,7 +481,6 @@ mod tests {
                 can_redo: false,
             },
         );
-        previous.needs_render = false;
         app.tabs.push(previous);
         app.active = Some(99);
         wait(&mut app, &context, |app| app.password_dialog.is_none());

@@ -2,6 +2,76 @@
 
 ## Unreleased — current Rust source
 
+- Edit the text of existing PDFs in place: click a paragraph, title or table cell on
+  the page and type. Lines wrap, justify and align as before, and the preview shows
+  the lines the page will have. Font, size, color, bold, italic and position can
+  change. Fonts without the needed letters fall back to bundled Liberation fonts.
+  Replace a word in the whole document. Same features in the CLI: `list-text`,
+  `edit-text` and `replace-text`. Right-to-left, vertical and scanned text is refused.
+- Redesign the desktop app: tools beside the page, continuous pages, light theme by
+  default with a dark one, command search, a simple color picker.
+- Add text, drawings, images and page numbers to tagged PDFs (most Word exports) and
+  to pages that leave graphics states open. Both were refused before.
+- Open damaged PDFs: files cut short, with a wrong or missing cross-reference table, or
+  with references to missing objects. The app says so, and the original stays unchanged.
+- Add text in the bundled Sans, Serif and Mono fonts, upright on turned pages, in a
+  frame that grows with the text. A click on the page moves the frame there.
+- Select words on the page with the mouse, by word, by line or all of them, then copy,
+  highlight, underline or strike them out. The marks are ordinary PDF annotations. A
+  marker mode highlights each text you drag over. New CLI command: `mark-text`.
+- Make files smaller: store photos and scans with a chosen quality and resolution, and see
+  the size before and after. Text, drawings and masks stay exact, and pictures that would
+  not get clearly smaller stay as they are. In the CLI: `compress --image-quality 75
+  --image-dpi 150`.
+- Keep drawn signatures for other documents, if you ask for it: click one, then drag it to
+  its place. They stay in a private file on your computer.
+- Draw arrows.
+- Read check marks and other symbols of the Zapf Dingbats font as text, for search, copying
+  and export.
+- Show every search result on the page and scroll to it. Place notes with a click, and
+  choose notes and marks on the page or in the list.
+- Arrange pages in an overview: select several, drag them, rotate, duplicate, extract or
+  delete them, and insert another PDF. New CLI command: `insert-pages`.
+- Merge, split, extract, delete, duplicate and reorder real documents. Bookmarks, links,
+  named places, form fields, layers, tags and page labels follow their pages; before,
+  such files were refused. Extracted files no longer carry objects of other pages.
+- Protect a copy with a password (AES-256), with optional limits on printing, copying and
+  changes. Open a copy of a protected document without its password, to edit it. New CLI
+  commands: `protect` and `unprotect`.
+- Export pages as PNG or JPEG, the pictures inside a document as PNG, and its text as
+  Markdown or plain text, for all or some pages. New CLI commands: `export-pages`,
+  `extract-images` and `export-text`.
+- Redact any page: draw black boxes, or cover every place where some words, all email
+  addresses or all long numbers are written, also with spaced letters and words broken at
+  the end of a line. The page becomes a picture, nothing stays under the boxes, and the other
+  words can still be searched. The finished copy is opened and checked before you get it. New
+  CLI command: `redact-areas`.
+- Read the text in scanned pages, so that you can search, select and copy it. This uses an
+  installed Tesseract on your own computer, in the languages it has. New CLI command: `ocr`.
+- Search finds phrases with the spaces you see on the page, also across lines. Before, many
+  documents gave words run together, and some could not be searched at all. `extract-text`
+  and `search` in the CLI use the same text.
+- Write headers and footers with your own words, page numbers and the page count, and put
+  a watermark such as DRAFT over or behind the pages. New CLI command: `watermark`, and
+  `number-pages --text`.
+- Read, add, rename, move and delete bookmarks, list every note and mark of the document,
+  and follow links by clicking them. Web addresses are copied, never opened. New CLI
+  commands: `list-bookmarks` and `set-bookmarks`.
+- Fill in forms on the page: click a field, type, and press Tab for the next one. Fields that
+  other programs left without a usable picture now work, as do fields with one box per
+  letter, lists that accept an answer of their own, formatted text, and forms with scripts
+  or an XFA copy. Scripts do not run. Long answers are written smaller, or refused when
+  they would be hard to read. Before, most real forms were refused.
+- Flatten a form, so the answers become ordinary page content, or flatten marks. New CLI
+  command: `flatten`.
+- Desktop packages: `.deb` and AppImage for Linux, `.msi` and `.zip` for Windows, `.dmg`
+  for macOS, with an application icon. On Linux and Windows the program is offered under
+  "Open with" for PDF files. The packages have no developer signature.
+- Delete, extract and reorder pages of documents with more than about 120 bookmarks in a
+  row. This was refused by mistake.
+- Show highlights of other programs without hiding the marked words.
+- Show file names and ages when unsaved work can be recovered.
+
 - Add native typed and image visual signature modes through the existing overlay
   workflows, retaining active font/redaction drafts and guarded durable history.
   These add artwork, without certificate signing or personal asset storage.

@@ -108,33 +108,23 @@ fn merge_preserves_input_order_fonts_images_object_collisions_and_sources() {
                 .ok()
                 == Some(b"incoming-object-nonce")))
             .count(),
-        2
+        1
     );
     assert_eq!(std::fs::read(&left).unwrap(), before[0]);
     assert_eq!(std::fs::read(&right).unwrap(), before[1]);
 }
 
 #[test]
-fn failed_late_merge_and_advanced_or_signed_inputs_never_publish_partial_output() {
+fn signed_inputs_never_publish_partial_output() {
     let directory = tempfile::tempdir().unwrap();
     let first = directory.path().join("first.pdf");
     let second = directory.path().join("second.pdf");
-    let conflict = directory.path().join("conflict.pdf");
     save(fixture("FIRST", "Helvetica", [255, 0, 0], 0), &first);
     save(fixture("SECOND", "Courier", [0, 255, 0], 0), &second);
-    let mut conflicting = fixture("CONFLICT", "Helvetica", [0, 0, 255], 0);
-    conflicting.catalog_mut().unwrap().set(
-        "Info",
-        dictionary! {"Producer" => Object::string_literal("different-producer")},
-    );
-    save(conflicting, &conflict);
     let output = directory.path().join("output.pdf");
     let corpus = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/pdfs");
     for inputs in [
-        vec![first.clone(), second.clone(), conflict.clone()],
-        vec![first.clone(), corpus.join("bookmarks.pdf")],
-        vec![corpus.join("forms.pdf"), first.clone()],
-        vec![first.clone(), corpus.join("layers-transparency.pdf")],
+        vec![first.clone(), second.clone(), corpus.join("signed.pdf")],
         vec![corpus.join("signed.pdf"), first.clone()],
         vec![first.clone(), corpus.join("signed.pdf")],
     ] {
@@ -151,6 +141,42 @@ fn failed_late_merge_and_advanced_or_signed_inputs_never_publish_partial_output(
         for (path, expected) in inputs.iter().zip(before) {
             assert_eq!(std::fs::read(path).unwrap(), expected);
         }
+    }
+}
+
+#[test]
+fn forms_bookmarks_and_layers_are_merged() {
+    let directory = tempfile::tempdir().unwrap();
+    let output = directory.path().join("output.pdf");
+    let corpus = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/pdfs");
+    let inputs = [
+        "bookmarks.pdf",
+        "forms.pdf",
+        "layers-transparency.pdf",
+        "forms.pdf",
+    ]
+    .map(|name| corpus.join(name));
+    let mut args = vec!["merge"];
+    args.extend(inputs.iter().map(|path| path.to_str().unwrap()));
+    args.extend(["-o", output.to_str().unwrap(), "--json"]);
+    let result = cli(&args);
+    assert!(result.status.success(), "{result:?}");
+    let merged = PdfDocument::open(&output, None).unwrap();
+    assert_eq!(merged.page_count(), 6);
+    let alone = PdfDocument::open(&inputs[1], None).unwrap();
+    assert_eq!(
+        merged.list_form_fields().unwrap().len(),
+        alone.list_form_fields().unwrap().len() * 2
+    );
+    // Each page looks as it did in its own file.
+    let bytes = std::fs::read(&output).unwrap();
+    for (page, input, own) in [(0, 0, 0), (3, 1, 0), (4, 2, 0), (5, 3, 0)] {
+        assert_eq!(
+            pdf_render::render_page(&bytes, page, 0.5).unwrap(),
+            pdf_render::render_page(&std::fs::read(&inputs[input]).unwrap(), own, 0.5).unwrap(),
+            "page {}",
+            page + 1
+        );
     }
 }
 

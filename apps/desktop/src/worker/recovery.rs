@@ -15,9 +15,14 @@ mod tests;
 pub struct RecoverySession {
     pub id: String,
     pub documents: usize,
+    /// Edits that exist nowhere else, or a save whose outcome is unknown.
+    pub unsaved: bool,
     pub bytes: usize,
     pub busy: bool,
     pub error: Option<String>,
+    /// Files the copies belong to, unsaved ones first.
+    pub paths: Vec<PathBuf>,
+    pub modified: Option<SystemTime>,
 }
 
 pub struct RecoveredDocument {
@@ -53,6 +58,16 @@ impl Recovery {
 
     pub fn at(root: &Path) -> Result<Self, String> {
         let store = SessionStore::open(root).map_err(|error| error.to_string())?;
+        // A session killed without any document has nothing to recover. Without this
+        // cleanup they add up until discovery refuses the directory.
+        for candidate in store.discover().unwrap_or_default() {
+            if matches!(&candidate.state, SessionState::Available(summary)
+                if summary.document_count == 0 && summary.save_intents == 0)
+            {
+                // A refusal leaves it listed, where it can be discarded by hand.
+                let _ = store.discard_session(&candidate.path);
+            }
+        }
         let (journal, initial_error) = match store.create() {
             Ok(journal) => (Some(journal), None),
             Err(error) => (
@@ -102,51 +117,30 @@ impl Recovery {
                 .and_then(|name| name.to_str())
                 .ok_or("Invalid recovery session name")?
                 .to_owned();
-            let expired = candidate.modified.is_some_and(|modified| {
-                SystemTime::now()
-                    .duration_since(modified)
-                    .is_ok_and(|age| age > Duration::from_secs(7 * 24 * 60 * 60))
-            });
-            let (documents, busy, mut error) = match candidate.state {
+            let unsaved = matches!(&candidate.state, SessionState::Available(summary) if summary.unsaved_documents > 0 || summary.save_intents > 0);
+            let (documents, busy, error, paths) = match candidate.state {
                 SessionState::Available(summary) => (
                     summary.document_count,
                     false,
-                    if summary.save_intents > 0 {
-                        Some(format!(
-                            "{} save acknowledgement(s) remain unresolved. Recovery preserves their artifacts and destinations.",
-                            summary.save_intents
-                        ))
-                    } else {
-                        None
-                    },
+                    (summary.save_intents > 0).then(|| {
+                        "A save was interrupted. Restore the work to finish that save.".into()
+                    }),
+                    summary.paths,
                 ),
-                SessionState::Active => (
-                    0,
-                    true,
-                    Some("Another application instance holds this session lock.".into()),
-                ),
-                SessionState::Invalid(reason) => (0, false, Some(reason)),
+                SessionState::Active => (0, true, None, vec![]),
+                SessionState::Invalid(reason) => (0, false, Some(reason), vec![]),
             };
-            if expired && !busy {
-                error = Some(format!(
-                    "Older than seven days; retained until explicit discard. {}",
-                    error.unwrap_or_default()
-                ));
-            }
-            if candidate.disk_bytes.is_none() {
-                error = Some(format!(
-                    "Disk usage could not be inspected. {}",
-                    error.unwrap_or_default()
-                ));
-            }
             let bytes = usize::try_from(candidate.disk_bytes.unwrap_or(0))
                 .map_err(|_| "Recovery disk usage exceeds the platform size range")?;
             sessions.push(RecoverySession {
                 id,
                 documents,
+                unsaved,
                 bytes,
                 busy,
                 error,
+                paths,
+                modified: candidate.modified,
             });
         }
         Ok(Event::RecoveryListed { sessions })
@@ -226,7 +220,7 @@ impl Recovery {
             remap.insert(state.id, next_id.to_string());
             let snapshot = |entry: pdf_worker::journal::Snapshot| Snapshot {
                 revision: entry.revision,
-                bytes: entry.bytes,
+                bytes: entry.bytes.into(),
                 info: entry.info,
             };
             let working = WorkingDocument {
@@ -236,6 +230,8 @@ impl Recovery {
                 saved_revision: state.saved_revision,
                 next_revision: state.next_revision,
                 path: state.path,
+                replaced: None,
+                shrunk: None,
                 password: None,
             };
             incoming.push((next_id, working));
@@ -303,15 +299,16 @@ impl Recovery {
     }
 
     pub fn finish(mut self, documents: &HashMap<u64, WorkingDocument>) {
-        if documents.values().all(WorkingDocument::session_only)
-            && self
-                .journal
-                .as_ref()
-                .is_some_and(|journal| journal.summary().document_count == 0)
-            && self
-                .journal
-                .as_ref()
-                .is_some_and(|journal| journal.save_intents().is_empty())
+        // Unsaved work stays for the next start. A session where everything was
+        // saved, or never changed, has nothing to recover.
+        let settled = |document: &WorkingDocument| {
+            document.session_only() || document.status().is_ok_and(|status| !status.dirty)
+        };
+        if documents.values().all(settled)
+            && self.journal.as_ref().is_some_and(|journal| {
+                let summary = journal.summary();
+                summary.unsaved_documents == 0 && summary.save_intents == 0
+            })
             && let Some(journal) = self.journal.take()
         {
             let _ = journal.discard();

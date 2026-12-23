@@ -70,7 +70,7 @@ impl EditorApp {
                 every: dialog.every,
                 new_ids: ids.clone(),
             },
-            "Creating verified split tabs…",
+            "Splitting the document…",
         ) {
             self.next_id = next;
             if let Some(dialog) = self.split_dialog.as_mut() {
@@ -114,7 +114,7 @@ impl EditorApp {
                     && document.status.revision == 0
             });
         if !valid {
-            self.message = "Unexpected split result ignored; existing tabs retained.".into();
+            self.message = "The document could not be split. Your documents are unchanged.".into();
             if let Some(dialog) = self.split_dialog.as_mut() {
                 dialog.expected = None;
                 dialog.error = Some(self.message.clone());
@@ -130,7 +130,7 @@ impl EditorApp {
         }
         self.active = Some(first);
         self.split_dialog = None;
-        self.message="Split tabs created and journaled together. Source unchanged. Save each copy as a new file; other pages' unreachable data may remain.".into();
+        self.message = "The parts are in new tabs. Save each one to keep it.".into();
     }
     pub(super) fn split_dialog_ui(&mut self, context: &egui::Context) {
         if self.split_dialog.is_none() || self.close_target.is_some() {
@@ -144,32 +144,35 @@ impl EditorApp {
         let Some(dialog) = self.split_dialog.as_mut() else {
             return;
         };
-        egui::Window::new("Split into new unsaved tabs")
-            .collapsible(false)
-            .resizable(false)
-            .default_width(470.0)
-            .max_width((context.content_rect().width() - 32.0).max(240.0))
-            .show(context, |ui| {
-            ui.label("Consecutive pages are copied into separate tabs. The source and its history remain unchanged; the entire new batch is journaled before success.");
-            ui.label("Guarded subsets refuse structures requiring remapping, including bookmarks, forms, annotations and tags. Signed/encrypted inputs are readonly. Serialized results total at most 128 MiB; conservative copy limits apply.");
-            ui.label("Splitting is not privacy cleanup or secure redaction: other pages' unreachable objects may remain in each PDF. Save As publishes each tab separately; there is no atomic multi-file save.");
+        crate::style::tool_panel(context, "Split into new tabs").show(context, |ui| {
+            let mut count = 0;
+            crate::style::body(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.label("Pages per tab");
-                ui.add_enabled(dialog.expected.is_none(), egui::DragValue::new(&mut dialog.every).range(1..=pages.max(1) as u32));
+                let label = ui.label(egui::RichText::new("Pages in each part").weak());
+                ui.add_enabled(
+                    dialog.expected.is_none(),
+                    egui::DragValue::new(&mut dialog.every).range(1..=pages.max(1) as u32),
+                )
+                .labelled_by(label.id);
             });
-            let count = pages.div_ceil(dialog.every.max(1) as usize);
-            ui.label(format!("{count} new tabs · {available} available slots"));
+            count = pages.div_ceil(dialog.every.max(1) as usize);
+            ui.label(format!(
+                "Opens {}. Save each one where you want it. This document stays unchanged.",
+                crate::style::count(count, "new tab")
+            ));
+            crate::style::limits(ui, "Bookmarks and links that lead to another part are left out. Signed and encrypted documents are refused. The parts together must stay under 128 MiB. Pages can share data, so a part can still carry some of another: splitting is not redaction.");
             if !current {
-                ui.colored_label(egui::Color32::YELLOW, "Source changed. Cancel and review the current document.");
+                ui.colored_label(ui.visuals().error_fg_color, "The document changed. Cancel and start again.");
             }
             if count > available {
-                ui.label("Increase pages per tab or close existing tabs first.");
+                ui.colored_label(ui.visuals().error_fg_color, format!("Only {available} more tabs can be open. Put more pages in each part, or close some tabs."));
             }
             if let Some(error) = &dialog.error {
-                ui.colored_label(egui::Color32::LIGHT_RED, error);
+                ui.colored_label(ui.visuals().error_fg_color, error);
             }
+            });
             ui.horizontal(|ui| {
-                if ui.add_enabled(current && !self.busy && self.pending_saves.is_empty() && dialog.expected.is_none() && count <= available, egui::Button::new("Create split tabs")).clicked() {
+                if ui.add_enabled(current && !self.busy && self.pending_saves.is_empty() && dialog.expected.is_none() && count <= available, crate::style::primary("Split document", ui.visuals().dark_mode)).clicked() {
                     apply = true;
                 }
                 if ui.add_enabled(dialog.expected.is_none(), egui::Button::new("Cancel")).clicked() {
@@ -271,7 +274,7 @@ mod tests {
         let mut app = editor();
         app.open_split();
         let context = egui::Context::default();
-        click(&mut app, &context, "Create split tabs");
+        click(&mut app, &context, "Split document");
         assert_eq!(
             app.split_dialog.as_ref().unwrap().expected,
             Some(vec![2, 3, 4])

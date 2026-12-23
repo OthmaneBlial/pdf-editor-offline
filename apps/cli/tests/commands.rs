@@ -197,7 +197,7 @@ fn duplicate_pages_preserves_original_order_and_refuses_clobber() {
 }
 
 #[test]
-fn duplicate_pages_refuses_invalid_selections_and_complex_inputs_without_output() {
+fn duplicate_pages_refuses_invalid_selections_and_signed_inputs_without_output() {
     let directory = tempfile::tempdir().unwrap();
     let input = directory.path().join("source.pdf");
     let output = directory.path().join("copies.pdf");
@@ -216,8 +216,8 @@ fn duplicate_pages_refuses_invalid_selections_and_complex_inputs_without_output(
         assert_eq!(refused.status.code(), Some(1), "{refused:?}");
         assert!(!output.exists());
     }
-    for name in ["signed.pdf", "forms.pdf", "bookmarks.pdf"] {
-        let input = fixture(name);
+    {
+        let input = fixture("signed.pdf");
         let before = std::fs::read(&input).unwrap();
         let refused = cli(&[
             "duplicate-pages",
@@ -411,11 +411,77 @@ fn crop_and_organization_dry_runs_and_no_clobber_are_consistent() {
 }
 
 #[test]
-fn unsafe_subset_and_signed_organization_are_refused_without_output() {
+fn bookmarked_form_and_layer_files_can_be_organized() {
+    let directory = tempfile::tempdir().unwrap();
+    for (index, (operation, input, options, pages)) in [
+        ("extract-pages", "bookmarks.pdf", vec!["--pages", "2"], 1),
+        ("delete-pages", "bookmarks.pdf", vec!["--pages", "1"], 2),
+        ("duplicate-pages", "bookmarks.pdf", vec!["--pages", "1"], 4),
+        ("duplicate-pages", "forms.pdf", vec!["--pages", "1"], 2),
+        (
+            "duplicate-pages",
+            "layers-transparency.pdf",
+            vec!["--pages", "1"],
+            2,
+        ),
+        ("extract-pages", "attachment.pdf", vec!["--pages", "1"], 1),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let input = fixture(input);
+        let output = directory.path().join(format!("{index}.pdf"));
+        let mut args = vec![operation, input.to_str().unwrap()];
+        args.extend(options);
+        args.extend(["-o", output.to_str().unwrap(), "--json"]);
+        let result = cli(&args);
+        assert!(result.status.success(), "{operation}: {result:?}");
+        let saved = pdf_core::PdfDocument::open(&output, None).unwrap();
+        assert_eq!(saved.page_count(), pages, "{operation}");
+    }
+}
+
+#[test]
+fn pages_of_another_file_are_inserted_in_the_wanted_order() {
+    let directory = tempfile::tempdir().unwrap();
+    let input = directory.path().join("three.pdf");
+    let output = directory.path().join("out.pdf");
+    plain_three_pages(&input);
+    let from = fixture("bookmarks.pdf");
+    let args = |position: &'static str| {
+        cli(&[
+            "insert-pages",
+            input.to_str().unwrap(),
+            "--from",
+            from.to_str().unwrap(),
+            "--pages",
+            "3,1",
+            "--position",
+            position,
+            "-o",
+            output.to_str().unwrap(),
+            "--json",
+        ])
+    };
+    assert!(!args("5").status.success());
+    assert!(!output.exists());
+    let result = args("2");
+    assert!(result.status.success(), "{result:?}");
+    let saved = pdf_core::PdfDocument::open(&output, None).unwrap();
+    let own = pdf_core::PdfDocument::open(&from, None).unwrap();
+    assert_eq!(saved.page_count(), 5);
+    for (page, old) in [(2, 3), (3, 1)] {
+        assert_eq!(
+            saved.extract_text(&[page]).unwrap(),
+            own.extract_text(&[old]).unwrap()
+        );
+    }
+}
+
+#[test]
+fn signed_organization_is_refused_without_output() {
     let directory = tempfile::tempdir().unwrap();
     for (operation, input, options) in [
-        ("extract-pages", "bookmarks.pdf", vec!["--pages", "1"]),
-        ("delete-pages", "bookmarks.pdf", vec!["--pages", "1"]),
         ("reverse", "signed.pdf", vec![]),
         ("reorder", "signed.pdf", vec!["--order", "1"]),
         (

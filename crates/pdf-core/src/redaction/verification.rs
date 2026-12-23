@@ -8,7 +8,7 @@ pub fn verify_redaction_bytes(
     values: &[String],
 ) -> Result<()> {
     let _ = targets(values)?;
-    let pdf = PdfDocument::from_bytes(bytes, password)?;
+    let pdf = PdfDocument::load(bytes, password)?;
     pdf.ensure_editable()?;
     // The outer PDF can carry escaped/encoded secrets which a logical parser
     // ignores. Certify only our exact full rewrite, not arbitrary ignored bytes.

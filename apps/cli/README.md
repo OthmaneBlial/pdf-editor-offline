@@ -85,12 +85,11 @@ Keep the results and choose a fresh directory for retry. A crash or failed worke
 reply can leave files without a final report; inspect the directory rather than
 assuming nothing was written. This does not promise atomic power-loss recovery.
 
-The guarded subset engine refuses structures that still require remapping, such
-as bookmarks, forms, page annotations, tags and some external page references.
-Signed/decrypted inputs are read only. Limits are 1,024 chunks, 128 MiB total
-serialized output and logical-copy payload, and a conservative two-million-value
-aggregate copy estimate. Splitting organizes visible pages; unreachable objects
-from other pages can remain in each chunk. **This is not privacy cleanup or
+Bookmarks, links, form fields and tags stay with their pages; those that lead to
+another chunk are left out. Signed/decrypted inputs are read only. Limits are 1,024
+chunks, 128 MiB total serialized output and logical-copy payload, and a conservative
+two-million-value aggregate copy estimate. Objects only other pages use are left out,
+but shared resources can still hold their data. **This is not privacy cleanup or
 secure redaction.** The input file is retained unchanged.
 
 The independent development gate checks every published chunk with qpdf 12.4.2,
@@ -113,12 +112,8 @@ describe password stdin, native paths, output budgets and interrupted writes.
 Use an explicit current-source binary for the features below; installed releases
 can differ.
 
-Current source also provides `list-forms` and guarded `fill-button` for existing
-checkbox/radio appearances. Select a full field name and `--off` or a discovered
-`--widget OBJECT GENERATION`; dry-run and verified new-copy saving are supported.
-Supported text filling uses an explicit covering, editable font and real appearances;
-complete text/layout parity, choice filling and signing remain unfinished. See the [form guide](../../docs/FORMS_RUST.md)
-for runnable synthetic examples, refusal policies and pinned independent checks.
+`list-forms`, `fill-text`, `fill-button`, `list-choices` and `fill-choice` fill in PDF
+forms. See the [form guide](../../docs/FORMS_RUST.md) for examples and limits.
 
 Build with Rust 1.95+ from the repository root. Use explicit binary paths during
 development to avoid running an older installed version with the same name.
@@ -135,12 +130,14 @@ cargo build --release -p pdf-editor-offline-cli
 ./target/release/pdf-editor-offline add-note input.pdf --page 1 --rectangle 50 60 74 84 --contents "Review this paragraph" --author "Reviewer" -o noted.pdf
 ./target/release/pdf-editor-offline list-notes noted.pdf --pages 1 --json
 ./target/release/pdf-editor-offline edit-note noted.pdf --page 1 --annotation 1 --contents "Updated comment" --author "Reviewer" -o edited-note.pdf --json
+./target/release/pdf-editor-offline mark-text input.pdf --text "summer market" --kind highlight -o marked.pdf
 ./target/release/pdf-editor-offline remove-note edited-note.pdf --page 1 --annotation 1 -o removed-note.pdf --json
 ./target/release/pdf-editor-offline extract-text examples/sample_pdfs/demo-basic.pdf
 ./target/release/pdf-editor-offline render-page input.pdf --page 1 --scale 1.5 -o page.png
 ./target/release/pdf-editor-offline images-to-pdf first.png second.jpg -o images.pdf --json
 ./target/release/pdf-editor-offline rotate input.pdf --pages 1-3 --degrees 90 -o rotated.pdf
 ./target/release/pdf-editor-offline compress input.pdf -o compressed.pdf --dry-run
+./target/release/pdf-editor-offline compress scans.pdf --image-quality 75 --image-dpi 150 -o smaller.pdf --json
 ./target/release/pdf-editor-offline merge first.pdf second.pdf third.pdf -o merged.pdf
 ./target/release/pdf-editor-offline reverse input.pdf -o reversed.pdf
 ./target/release/pdf-editor-offline reorder input.pdf --order 3,1-2 -o reordered.pdf
@@ -150,6 +147,9 @@ cargo build --release -p pdf-editor-offline-cli
 ./target/release/pdf-editor-offline duplicate-pages input.pdf --pages 3,1 -o duplicates.pdf
 ./target/release/pdf-editor-offline delete-pages input.pdf --pages 2 -o remaining.pdf
 ./target/release/pdf-editor-offline search input.pdf "literal search"
+./target/release/pdf-editor-offline list-text input.pdf --page 1
+./target/release/pdf-editor-offline replace-text --help
+./target/release/pdf-editor-offline edit-text --help
 ./target/release/pdf-editor-offline compare old.pdf new.pdf --json
 ./target/release/pdf-editor-offline capabilities --json
 ./target/release/pdf-editor-offline completions zsh > pdf-editor-offline.zsh
@@ -222,7 +222,7 @@ author defaults to empty. Existing annotations and shared annotation arrays rema
 intact. `--dry-run` validates the addition without publishing a file; actual saves
 use the same verified new-copy/no-clobber policy as other edits.
 
-`list-notes` returns Text annotations on selected pages in selection order,
+`list-notes` returns sticky notes and text marks on selected pages in selection order,
 including hidden notes, their flags and actual comment/author strings. Direct
 annotations have a null object ID. Listing permits read-only signed inputs and
 successfully decrypted inputs; adding notes refuses both. Listing caps each page
@@ -234,6 +234,11 @@ replies, arbitrary annotation appearances or desktop note controls. It does not
 edit existing page text. Independent icon placement/preservation is checked with
 the optional Poppler 26.10.0 gate:
 `PDF_REFERENCE_BIN_DIR=/path/to/poppler/bin cargo test -p pdf-editor-offline-cli --test notes -- --ignored`.
+
+`mark-text` highlights, underlines or strikes out every place where the words
+appear, also across a line end. `--match-case`, `--pages`, `--color R G B`,
+`--contents` and `--author` are optional. It refuses words it cannot find. The marks
+appear in `list-notes` with their `kind`, and `edit-note` and `remove-note` accept them.
 
 `edit-note` and `remove-note` select a page and the **physical one-based
 `annotation_index`** returned by `list-notes`. This includes intervening non-Text
@@ -261,37 +266,67 @@ ordinary removal:
 `reorder --order` requires every page exactly once, in the supplied order; it does
 not sort or silently remove duplicates. `extract-pages` also preserves supplied
 order. Reorder, page extraction and deletion refuse duplicate selections. Reverse
-and reorder retain page object identities and document-level structures; page
-labels are refused until remapping exists. Inserting at `page_count + 1` appends;
+and reorder retain page object identities and document-level structures. Page labels
+such as “iv” move with their pages. Inserting at `page_count + 1` appends;
 blank dimensions default to 612×792 PDF points.
+
+`insert-pages` puts pages of another PDF at a position:
+
+```sh
+pdf-editor-offline insert-pages report.pdf --from annex.pdf --pages 3,1 --position 2 -o out.pdf
+```
 
 Crop coordinates are unrotated PDF user-space points, ordered `X0 Y0 X1 Y1`, and
 must fit inside each selected page's MediaBox. Crop only changes the visible box;
-underlying content remains recoverable. Extraction/deletion refuse catalogs or
-pages with bookmarks, forms, annotations, layers, tags, actions or references that
-are not safely remapped by the current core. They are not privacy operations:
-unreachable content may remain in the saved copy. Deleting every page is refused.
-`duplicate-pages` is available in current source builds. It inserts one new page
-dictionary immediately after each selected original, retaining original document
-order even for `--pages 3,1`. Page dictionaries have distinct identities; content
-and resource objects remain shared. The core refuses advanced catalogs,
-annotations/actions/tag structures, unknown page fields and custom references to
-page leaves. Inline copies, page counts and object identifiers are bounded before
-publication. This command is not in the published `4.0.0-preview.1` CLI.
+underlying content remains recoverable. Extraction and deletion remove the bookmarks,
+links, named places, form fields and tags that lead to pages which are gone, and
+objects nothing uses any more. They are not privacy operations: shared resources can
+still hold data of other pages. Deleting every page is refused.
+`duplicate-pages` inserts one copy immediately after each selected original, in
+document order even for `--pages 3,1`. A copy has its own annotations; its form fields
+become plain pictures, because two fields of one name would share their value. Content
+and resource objects remain shared.
 
 All supported organization commands support `--dry-run`, `--json` and the global
 `--password-stdin` policy; every actual save requires a fresh output path.
 
-`merge` requires at least two inputs and appends pages in caller order. It is a
-restricted beta for simple PDFs with matching inert string metadata; conflicting
-metadata, unsupported catalog/trailer structures, annotations, forms, bookmarks,
-tags, layers, object streams, linearization and unresolved references are refused.
+`merge` requires at least two inputs and appends pages in caller order. Links,
+bookmarks, form fields (renamed when a name is taken), layers and page labels come
+along. Document properties are those of the first input. Attachments, tags, scripts,
+XFA forms and page actions of the other inputs are left out.
 Signed or encrypted inputs are refused in any position. A shared password can
 be read through `--password-stdin` for opening, but does not permit exporting an
 encrypted input. All inputs are read-only; the output is published once, after
 every append succeeds. `--dry-run` validates all appends without creating output.
 Existing output files/symlinks are never overwritten. Merge remaps object IDs;
-it is not a privacy operation or a claim of general document-merging parity.
+it is not a privacy operation.
+
+## Passwords
+
+`protect` saves a copy encrypted with AES-256. The first line on standard input opens it;
+an optional second line is the owner password, needed for the limits:
+
+```sh
+printf '%s\n%s\n' "$OPEN" "$OWNER" | pdf-editor-offline protect report.pdf \
+  --no-printing --no-copying --no-changes -o locked.pdf --password-stdin
+```
+
+Readers decide whether they respect these limits. The result is opened again with each
+password and compared before it is written. `unprotect` saves an ordinary copy with the
+password on standard input. When the author set limits, only the owner password works.
+
+## Export
+
+```sh
+pdf-editor-offline export-pages report.pdf --pages 1-3 --format jpeg --dpi 150 --output-dir pages
+pdf-editor-offline extract-images report.pdf --output-dir pictures
+pdf-editor-offline export-text report.pdf --format markdown -o report.md
+```
+
+Folders must be new. `extract-images` saves every picture once, as PNG at its own size,
+and reports the ones it could not read. `export-text` joins the lines of a paragraph and
+words split at a line end. In Markdown, titles come from larger letters, lists from
+bullets, and tables from cells side by side: check the result. Scanned pages have no text.
 
 `render-page` exports exactly one one-based page as an opaque RGBA8 PNG. Scale
 is finite positive pixels per PDF point (default 1); CropBox and page rotation
@@ -351,17 +386,12 @@ duplicated strings, custom data and font/image/internal metadata may remain.
 Original files and filesystem history remain. See the
 [supported core tier and independent checks](../../crates/pdf-core/README.md).
 
-`fill-text INPUT --field NAME --value VALUE --font-file FONT.ttf -o NEW.pdf`
-fills a supported single/multiline AcroForm text field with an explicitly supplied
-complete, editable TrueType or supported static CID-keyed CFF1 OpenType font and
-a real embedded appearance. Use `FONT.otf` for the latter. The bounded
-child reads at most 16 MiB of font data from a regular file. Missing glyphs,
-unsupported fonts, field structures or layouts, and values that do not fit are
-refused; no fallback font, truncation or viewer regeneration is claimed.
-`--dry-run` validates the actual appearance without writing. Signed/encrypted
-inputs remain read only, and normal no-clobber, password-stdin and JSON errors
-apply. This changes form fields, not arbitrary existing page content; old values
-can remain recoverable and this is not secure erasure.
+`fill-text INPUT --field NAME --value VALUE --font-file FONT.ttf -o NEW.pdf` fills in a text
+field, also one with a box per letter, or a list that accepts an answer of its own. The font
+has to contain every letter and allow embedding: TrueType, or a static CID-keyed CFF1 font
+(`FONT.otf`). Long answers are written smaller, down to 4 points, and refused beyond that.
+Scripts of the form do not run. Signed and encrypted files are read only. Earlier answers can
+remain in older copies: this is not secure deletion.
 
 `list-choices INPUT --json` reports dropdown/list export/display options and
 zero-based indices, selection, scroll position and structural refusal reasons.
@@ -372,8 +402,8 @@ indices are refused. Use `--clear` instead of indices to clear an eligible field
 Optional `--top-index N` sets a list's first visible option; dropdowns refuse it.
 Automatic list scrolling reveals a selected row and retains other selections.
 The same explicit TrueType/CFF font, dry-run, bounded child, password-stdin,
-no-clobber, signature and read-only restrictions apply. Editable combo free-entry,
-unsupported layouts and missing glyphs are refused; old values can remain.
+no-clobber, signature and read-only restrictions apply. Missing glyphs are
+refused; old values can remain.
 
 Insert a PNG/JPEG as new page content:
 
@@ -447,3 +477,59 @@ WinAnsi encoding. Without it, the original string token stays byte exact. Fresh
 inventory supports subsequent value/property/face edits. JSON, `--dry-run`, source
 hash and verified no-clobber saving apply. Embedded chosen fonts remain a separate
 unfinished tier. See [font-face scope and evidence](../../docs/EXISTING_TEXT_FONT_RUST.md).
+
+## Headers, footers and watermarks
+
+```sh
+pdf-editor-offline number-pages report.pdf --position header --text "Report, page {page} of {pages}" -o numbered.pdf
+pdf-editor-offline watermark report.pdf --text DRAFT --opacity 0.2 -o draft.pdf
+```
+
+Both use all pages and a bundled font unless `--pages` or `--font-file` says otherwise.
+A watermark fills most of the page; `--font-size`, `--angle`, `--color` and `--behind`
+change that. The words become page content and are easy to remove with other tools: a
+watermark is not a protection.
+
+## Bookmarks, links and comments
+
+```sh
+pdf-editor-offline list-bookmarks book.pdf > bookmarks.json
+pdf-editor-offline set-bookmarks book.pdf --from bookmarks.json -o new-book.pdf
+```
+
+`set-bookmarks` replaces the whole list. Each entry has a `title`, a `level` (0 at the
+top) and a `page`. Keep `source` to keep the exact target and style of an old bookmark.
+
+## Flatten
+
+```sh
+pdf-editor-offline flatten form.pdf --forms-only -o answers.pdf
+```
+
+Form answers, highlights, drawings and stamps become page content. Notes and links stay.
+A field whose answer has no picture is refused; fill it in with this program first. This
+is not redaction.
+
+## Redact areas and words
+
+```sh
+pdf-editor-offline redact-areas letter.pdf --find "Jane Doe" --emails --numbers -o public.pdf
+pdf-editor-offline redact-areas letter.pdf --area 1:50,700,300,720 -o public.pdf
+```
+
+Works on every page that can be drawn. A page with a box becomes one picture (`--dpi`, 200
+by default); its other words stay searchable unless `--pictures-only` is given. Document
+properties, attachments, scripts and links to web addresses are removed from the whole copy.
+Words inside scanned pictures are not found: give their area, or run `ocr` first. Look at
+the copy before you share it.
+
+## Read the text in scans
+
+```sh
+pdf-editor-offline ocr scan.pdf --languages eng+fra -o searchable.pdf
+```
+
+Needs [Tesseract](https://github.com/tesseract-ocr/tesseract) and its language data on the
+same computer. Nothing is sent anywhere. The pages look the same afterwards; the words lie
+over them without being painted. Pages that have text already are left alone unless `--all`
+is given. Recognition makes mistakes, more of them with poor scans, handwriting and formulas.

@@ -124,9 +124,13 @@ pub fn limit_page_text(mut text: String) -> (String, bool) {
 
 /// Find a literal match and return an excerpt from the original text.
 pub fn literal_excerpt(text: &str, query: &str, match_case: bool) -> Option<String> {
-    if query.is_empty() || query.chars().count() > MAX_QUERY_CHARS {
+    if query.trim().is_empty() || query.chars().count() > MAX_QUERY_CHARS {
         return None;
     }
+    // A phrase can go on in the next line.
+    let flat = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let (text, query) = (flat(text), flat(query));
+    let (text, query) = (text.as_str(), query.as_str());
     let start = if match_case {
         text.find(query)?
     } else {
@@ -149,10 +153,7 @@ pub fn literal_excerpt(text: &str, query: &str, match_case: bool) -> Option<Stri
         .char_indices()
         .nth(150)
         .map_or(text.len(), |(index, _)| start + index);
-    let excerpt = text[begin..end]
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ");
+    let excerpt = text[begin..end].trim();
     Some(format!(
         "{}{}{}",
         if begin > 0 { "…" } else { "" },
@@ -173,6 +174,8 @@ mod tests {
         let text = "İ followed by CAFÉ résumé";
         assert_eq!(literal_excerpt(text, "CAFÉ", false), Some(text.to_string()));
         assert!(literal_excerpt("abc", "", false).is_none());
+        assert!(literal_excerpt("abc d", " ", false).is_none());
+        assert!(literal_excerpt("one\ntwo  three", "one two three", true).is_some());
     }
 
     #[test]

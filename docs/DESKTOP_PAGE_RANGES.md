@@ -1,7 +1,23 @@
-# Extract, duplicate and delete page ranges
+# Arrange, extract, duplicate and delete pages
 
-The current native desktop source exposes these operations in Organize and the
-command palette. Enter one-based page numbers or ascending ranges separated by
+## Arrange pages
+
+**Arrange** in the toolbar (or Pages → Arrange pages) shows all pages side by side.
+
+- Click a page, Shift+click for a range, Ctrl/Cmd+click to add or remove one,
+  Ctrl/Cmd+A for all. Arrow keys work too.
+- Drag the selected pages to a new place, or press Alt with an arrow key.
+- Rotate, duplicate, extract or delete the selected pages (Delete key).
+- **Insert PDF…** adds all pages of another file after the selection.
+- Double-click a page, or press Enter, to read it. Escape or **Done** leaves.
+
+Every change can be undone, and the original file stays unchanged until you save a copy.
+
+![All pages side by side, three of them being moved](assets/screenshots/native/2026-12-23-arrange-pages.png)
+
+## Page ranges
+
+The Pages menu and the command search also take page numbers. Enter one-based page numbers or ascending ranges separated by
 commas, such as `1-3, 5`. Empty selections, overlapping ranges, duplicates,
 reversed ranges and out-of-document numbers are refused.
 
@@ -24,9 +40,8 @@ objects remain shared. Current page-dictionary edits such as rotation and crop
 can change a copy independently. Future content-stream editing must account for
 shared objects before modifying them.
 
-Duplication uses the existing durable, bounded undo/redo history. It refuses
-advanced catalog/page structures, unknown page fields and custom page references.
-Page counts, identifiers and inline-copy size/work are checked before publication.
+A copy has its own annotations. Form fields become plain pictures in the copy, because
+two fields of one name would share their value. Undo and redo work as usual.
 
 ## Delete
 
@@ -43,18 +58,21 @@ Rejected operations retain the dialog input and current document/history.
 
 ## Preservation and privacy limits
 
-Signed/encrypted inputs and structures requiring unsupported remapping are
-refused. These include bookmarks, forms, attachment/name trees, layers, indexed
-page labels, tagged structure, page annotations and references to removed pages.
-This is a guarded subset, not complete advanced page-management parity.
+Signed and encrypted documents are refused. Everything else keeps working for the
+pages that stay: bookmarks, links, named places, form fields, layers, page labels and
+tags. What leads to a removed page is removed with it. A bookmark whose own page is gone
+stays as a heading while bookmarks below it remain.
 
-Original objects and content streams can remain in extracted or modified copies.
-Extraction and deletion do not securely erase content and cannot replace
-redaction or sanitization. Inspect the exported copy in another reader.
+When pages come from another PDF (insert or merge), their links, bookmarks, form fields
+and layers come along. Fields are renamed when their name is taken. Attachments, tags,
+scripts and XFA forms of that other file are left out.
+
+Objects that nothing uses any more are left out of the result. Shared resources can
+still hold data of removed pages, so extraction and deletion cannot replace redaction.
 
 The GUI limits the range field to 4,096 characters and 8 KiB. CLI and desktop
 share the core parser, which also bounds page count, input size and expansion
 work. Tests cover real child-process replies, caller-order text and geometry,
 durable history/copies, stale selections, failed journal/child preservation,
-capacity and headless confirmation/error handling. Real interaction with these
-new dialogs remains unverified.
+capacity and confirmation. The overview is also tested with simulated mouse and
+keyboard against the real worker process.

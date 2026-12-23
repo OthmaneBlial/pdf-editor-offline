@@ -365,6 +365,46 @@ impl StandardFontBlob {
     }
 }
 
+/// The character of a glyph name. Zapf Dingbats names its symbols `a1` to `a206`,
+/// which only mean something in that font.
+pub(crate) fn name_to_unicode(font: Option<StandardFont>, name: &str) -> Option<char> {
+    matches!(font, Some(StandardFont::ZapfDingBats))
+        .then(|| (33..=254).find(|code| zapf_dings::get(*code) == Some(name)))
+        .flatten()
+        .and_then(dingbat)
+        .or_else(|| glyph_name_to_unicode(name))
+}
+
+/// The Dingbats block of Unicode keeps the order of the font. Symbols that Unicode
+/// already had elsewhere are the exceptions.
+fn dingbat(code: u8) -> Option<char> {
+    let offset = u32::from(code);
+    char::from_u32(match code {
+        0x25 => 0x260E,
+        0x2A => 0x261B,
+        0x2B => 0x261E,
+        0x48 => 0x2605,
+        0x6C => 0x25CF,
+        0x6E => 0x25A0,
+        0x73 => 0x25B2,
+        0x74 => 0x25BC,
+        0x75 => 0x25C6,
+        0x77 => 0x25D7,
+        0x21..=0x7E => 0x2700 + offset - 0x20,
+        0x80..=0x8D => 0x2768 + offset - 0x80,
+        0xA8 => 0x2663,
+        0xA9 => 0x2666,
+        0xAA => 0x2665,
+        0xAB => 0x2660,
+        0xAC..=0xB5 => 0x2460 + offset - 0xAC,
+        0xD5 => 0x2192,
+        0xD6 => 0x2194,
+        0xD7 => 0x2195,
+        0xA1..=0xEF | 0xF1..=0xFE => 0x2700 + offset - 0x40,
+        _ => return None,
+    })
+}
+
 #[derive(Debug)]
 pub(crate) struct StandardKind {
     base_font: StandardFont,
@@ -503,7 +543,7 @@ impl StandardKind {
     }
 
     pub(crate) fn char_code_to_unicode(&self, code: u8) -> Option<char> {
-        self.code_to_ps_name(code).and_then(glyph_name_to_unicode)
+        name_to_unicode(Some(self.base_font), self.code_to_ps_name(code)?)
     }
 
     pub(crate) fn is_italic(&self) -> bool {

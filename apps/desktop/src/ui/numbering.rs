@@ -4,21 +4,32 @@ use crate::{
     worker::{Command, Edit},
 };
 use eframe::egui;
-use pdf_core::{NumberPosition, PageNumbering, TextAlignment};
+use pdf_core::{NumberPosition, PageNumbering, TextAlignment, Watermark};
 use std::path::PathBuf;
 pub(super) struct Dialog {
     pub key: FormsReadKey,
     range: String,
     first_number: String,
     pub request: PageNumbering,
+    /// The panel makes a watermark instead of a header or footer.
+    marking: bool,
+    mark: Watermark,
+    mark_font: Option<PathBuf>,
     font_file: Option<PathBuf>,
+    initial: String,
     pub submitting: bool,
     pub stale: bool,
     pub error: Option<String>,
 }
 impl Dialog {
     pub fn has_changes(&self) -> bool {
-        true
+        self.settings() != self.initial
+    }
+    fn settings(&self) -> String {
+        format!(
+            "{} {} {:?} {:?} {:?} {:?}",
+            self.range, self.first_number, self.request, self.font_file, self.mark, self.mark_font
+        )
     }
     fn selected(&self, count: usize) -> Result<Vec<u32>, String> {
         if self.range.len() > 8192 {
@@ -27,6 +38,9 @@ impl Dialog {
         let mut pages =
             pdf_core::selection::parse_unique(&self.range, count).map_err(|e| e.to_string())?;
         pages.sort_unstable();
+        if self.marking {
+            return Ok(pages);
+        }
         self.first_number
             .parse::<u64>()
             .map_err(|_| "First number must be an unsigned integer".to_string())?
@@ -35,7 +49,17 @@ impl Dialog {
         Ok(pages)
     }
 }
+/// Words offered with one click.
+const MARKS: [&str; 4] = ["DRAFT", "CONFIDENTIAL", "COPY", "APPROVED"];
+
 impl EditorApp {
+    pub(super) fn open_watermark(&mut self) {
+        self.open_numbering();
+        if let Some(dialog) = &mut self.numbering_dialog {
+            dialog.marking = true;
+        }
+    }
+
     pub(super) fn open_numbering(&mut self) {
         if self.busy || !self.pending_saves.is_empty() || self.has_page_content_dialog() {
             return;
@@ -49,7 +73,7 @@ impl EditorApp {
             return;
         };
         self.forms_generation = generation;
-        self.numbering_dialog = Some(Dialog {
+        let mut dialog = Dialog {
             key: FormsReadKey {
                 tab: id,
                 revision,
@@ -66,12 +90,31 @@ impl EditorApp {
                 size: 12.0,
                 color: [0.0; 3],
                 alignment: TextAlignment::Center,
+                text: "{page}".into(),
             },
-            font_file: None,
+            marking: false,
+            mark: Watermark {
+                pages: Vec::new(),
+                text: MARKS[0].into(),
+                angle: 45.0,
+                opacity: 0.2,
+                size: None,
+                color: [0.4; 3],
+                behind: false,
+            },
+            mark_font: Some(crate::fonts::page_font(pdf_fonts::Face {
+                family: pdf_fonts::Family::Sans,
+                bold: true,
+                italic: false,
+            })),
+            font_file: Some(crate::fonts::built_in()),
+            initial: String::new(),
             submitting: false,
             stale: false,
             error: None,
-        });
+        };
+        dialog.initial = dialog.settings();
+        self.numbering_dialog = Some(dialog);
     }
     fn numbering_current(&self) -> bool {
         self.numbering_dialog.as_ref().is_some_and(|d| {
@@ -95,6 +138,23 @@ impl EditorApp {
         let Ok(pages) = d.selected(tab.status.info.page_count) else {
             return false;
         };
+        let page = tab.page as u32 + 1;
+        if d.marking {
+            let Some(font_file) = d.mark_font.clone() else {
+                return false;
+            };
+            let edit = Edit::Watermark {
+                key: d.key,
+                watermark: Watermark {
+                    pages,
+                    ..d.mark.clone()
+                },
+                page,
+                font_file,
+            };
+            let id = d.key.tab;
+            return self.submit_numbering(id, edit, "Adding the watermark…");
+        }
         let Some(font_file) = d.font_file.clone() else {
             return false;
         };
@@ -104,18 +164,17 @@ impl EditorApp {
             return false;
         };
         numbering.start = start;
-        if !self.send(
-            Command::Edit {
-                id: d.key.tab,
-                edit: Edit::PageNumbers {
-                    key: d.key,
-                    numbering,
-                    page: tab.page as u32 + 1,
-                    font_file,
-                },
-            },
-            "Adding page numbers locally…",
-        ) {
+        let edit = Edit::PageNumbers {
+            key: d.key,
+            numbering,
+            page,
+            font_file,
+        };
+        let id = d.key.tab;
+        self.submit_numbering(id, edit, "Adding the text…")
+    }
+    fn submit_numbering(&mut self, id: u64, edit: Edit, message: &str) -> bool {
+        if !self.send(Command::Edit { id, edit }, message) {
             return false;
         }
         if let Some(d) = self.numbering_dialog.as_mut() {
@@ -143,27 +202,128 @@ impl EditorApp {
         let enabled = !self.busy && !d.stale && !d.submitting;
         let mut apply = false;
         let mut discard = false;
-        egui::Window::new("Number pages").collapsible(false).default_width(390.0).max_width((context.content_rect().width()-32.0).max(220.0)).max_height((context.content_rect().height()-32.0).max(180.0)).show(context,|ui|{
-            ui.label("Add upright page numbers as new text. All selected pages form one undoable edit.");
-            if d.stale{ui.colored_label(ui.visuals().error_fg_color,"The document changed. Copy your settings, then discard and reopen this dialog.");}
-            egui::ScrollArea::vertical().max_height((ui.available_height()-76.0).max(60.0)).show(ui,|ui|{
-                ui.add_enabled_ui(enabled,|ui|{
-                    let label=ui.label("Pages to number");ui.add(egui::TextEdit::singleline(&mut d.range).char_limit(8192).desired_width(f32::INFINITY)).labelled_by(label.id);
-                    let label=ui.label("First number");ui.add(egui::TextEdit::singleline(&mut d.first_number).char_limit(20).desired_width(150.0)).labelled_by(label.id);
-                    ui.horizontal(|ui|{ui.selectable_value(&mut d.request.position,NumberPosition::Header,"Header");ui.selectable_value(&mut d.request.position,NumberPosition::Footer,"Footer");});
-                    for (name,value) in [("Edge margin (PDF units)",&mut d.request.margin),("Number band height (PDF units)",&mut d.request.height),("Font size (PDF units)",&mut d.request.size)] {ui.horizontal(|ui|{ui.label(name);ui.add(egui::DragValue::new(value).speed(0.5));});}
-                    egui::ComboBox::from_label("Alignment").selected_text(match d.request.alignment{TextAlignment::Left=>"Left",TextAlignment::Center=>"Center",TextAlignment::Right=>"Right"}).show_ui(ui,|ui|{for (name,value) in [("Left",TextAlignment::Left),("Center",TextAlignment::Center),("Right",TextAlignment::Right)]{if ui.selectable_label(std::mem::discriminant(&d.request.alignment)==std::mem::discriminant(&value),name).clicked(){d.request.alignment=value;}}});
-                    ui.horizontal(|ui|{ui.label("Number color");let mut rgb=d.request.color.map(|v|v as f32);ui.color_edit_button_rgb(&mut rgb);d.request.color=rgb.map(f64::from);});
-                    if ui.button("Choose covering font…").clicked(){d.font_file=rfd::FileDialog::new().add_filter("TrueType / OpenType",&["ttf","otf"]).pick_file().or_else(||d.font_file.clone());}
-                    if let Some(font)=&d.font_file{ui.label(font.file_name().unwrap_or_default().to_string_lossy());}
+        crate::style::tool_panel(context, "Header, footer, watermark").show(context, |ui| {
+            let danger = ui.visuals().error_fg_color;
+            crate::style::body(ui, |ui| {
+            if d.stale {
+                ui.colored_label(danger, "The document changed. Close this panel and start again.");
+            }
+            ui.add_enabled_ui(enabled, |ui| {
+                crate::style::field(ui, "Pages, such as 1-3, 5", |ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut d.range)
+                            .char_limit(8192)
+                            .desired_width(f32::INFINITY).margin(crate::style::FIELD),
+                    )
                 });
-                match d.selected(count){Ok(pages)=>{ui.label(format!("{} pages · document order · numbers {}–{}",pages.len(),d.first_number,d.first_number.parse::<u64>().unwrap_or(0)+pages.len() as u64-1));},Err(error)=>{ui.colored_label(ui.visuals().error_fg_color,error);}}
-                ui.small("Numbers are added inside the visible page edges. Existing text is preserved. Font coverage and fit are checked before any page is changed.");
+                ui.horizontal(|ui| {
+                    for (name, position) in
+                        [("Header", NumberPosition::Header), ("Footer", NumberPosition::Footer)]
+                    {
+                        let chosen = !d.marking && d.request.position == position;
+                        if ui.selectable_label(chosen, name).clicked() {
+                            d.marking = false;
+                            d.request.position = position;
+                        }
+                    }
+                    if ui.selectable_label(d.marking, "Watermark").clicked() {
+                        d.marking = true;
+                    }
+                });
+                ui.add_space(6.0);
+                if d.marking {
+                    mark_ui(ui, &mut d.mark, &mut d.mark_font);
+                    return;
+                }
+                crate::style::field(ui, "Text", |ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut d.request.text)
+                            .char_limit(1000)
+                            .desired_width(f32::INFINITY)
+                            .margin(crate::style::FIELD),
+                    )
+                });
+                ui.horizontal(|ui| {
+                    for (name, part) in [("+ Page number", "{page}"), ("+ Last page", "{pages}")] {
+                        if ui.button(name).clicked() {
+                            if !d.request.text.is_empty() && !d.request.text.ends_with(' ') {
+                                d.request.text.push(' ');
+                            }
+                            d.request.text.push_str(part);
+                        }
+                    }
+                });
+                crate::style::field(ui, "First number", |ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut d.first_number)
+                            .char_limit(20)
+                            .desired_width(120.0).margin(crate::style::FIELD),
+                    )
+                });
+                crate::style::alignment(ui, &mut d.request.alignment);
+                ui.label(egui::RichText::new("Font").weak());
+                crate::style::font_picker(ui, &mut d.font_file, &["ttf", "otf"]);
+                egui::Grid::new("numbering-style").num_columns(2).spacing([12.0, 8.0]).show(ui, |ui| {
+                    for (name, value) in [
+                        ("Size", &mut d.request.size),
+                        ("Distance from the edge", &mut d.request.margin),
+                        ("Line height", &mut d.request.height),
+                    ] {
+                        let label = ui.label(egui::RichText::new(name).weak());
+                        ui.add(egui::DragValue::new(value).speed(0.5).suffix(" pt"))
+                            .labelled_by(label.id);
+                        ui.end_row();
+                    }
+                    ui.label(egui::RichText::new("Color").weak());
+                    let mut rgb = d.request.color.map(|v| v as f32);
+                    if crate::color::button(ui, "Color", &mut rgb) {
+                        d.request.color = rgb.map(f64::from);
+                    }
+                    ui.end_row();
+                });
             });
-            if let Some(error)=&d.error{ui.colored_label(ui.visuals().error_fg_color,error);}
-            ui.horizontal_wrapped(|ui|{
-                if ui.button("Copy settings").clicked(){context.copy_text(format!("Pages: {}\nFirst number: {}\n{}",d.range,d.first_number,serde_json::to_string_pretty(&serde_json::json!({"position":d.request.position,"margin":d.request.margin,"height":d.request.height,"size":d.request.size,"color":d.request.color,"alignment":d.request.alignment})).unwrap_or_default()));}
-                apply=ui.add_enabled(enabled&&d.font_file.is_some()&&d.selected(count).is_ok(),crate::style::primary("Add page numbers",ui.visuals().dark_mode)).clicked();discard=ui.add_enabled(!d.submitting,egui::Button::new("Discard numbering draft")).clicked();});
+            match d.selected(count) {
+                Ok(pages) if d.marking || !d.request.text.contains("{page") => {
+                    ui.label(crate::style::count(pages.len(), "page"));
+                }
+                Ok(pages) => {
+                    let first = d.first_number.parse::<u64>().unwrap_or(0);
+                    let last = first.saturating_add(pages.len() as u64).saturating_sub(1);
+                    ui.label(if pages.len() == 1 {
+                        format!("1 page, numbered {first}")
+                    } else {
+                        format!("{} pages, numbered {first} to {last}", pages.len())
+                    });
+                }
+                Err(error) => {
+                    ui.colored_label(danger, error);
+                }
+            }
+            crate::style::limits(ui, "The text is added to the page content, so it cannot be switched off later, except with Undo. If it does not fit on one page, no page is changed. Other pages keep their look.");
+            if let Some(error) = &d.error {
+                ui.colored_label(danger, error);
+            }
+            });
+            ui.horizontal_wrapped(|ui| {
+                apply = ui
+                    .add_enabled(
+                        enabled
+                            && if d.marking {
+                                d.mark_font.is_some() && !d.mark.text.trim().is_empty()
+                            } else {
+                                d.font_file.is_some() && !d.request.text.trim().is_empty()
+                            }
+                            && d.selected(count).is_ok(),
+                        crate::style::primary(
+                            if d.marking { "Add watermark" } else { "Add to pages" },
+                            ui.visuals().dark_mode,
+                        ),
+                    )
+                    .clicked();
+                discard = ui
+                    .add_enabled(!d.submitting, egui::Button::new("Cancel"))
+                    .clicked();
+            });
         });
         if discard {
             self.numbering_dialog = None;
@@ -171,6 +331,68 @@ impl EditorApp {
             self.apply_numbering();
         }
     }
+}
+
+fn mark_ui(ui: &mut egui::Ui, mark: &mut Watermark, font: &mut Option<PathBuf>) {
+    crate::style::field(ui, "Text", |ui| {
+        ui.add(
+            egui::TextEdit::multiline(&mut mark.text)
+                .char_limit(1000)
+                .desired_rows(2)
+                .desired_width(f32::INFINITY)
+                .margin(crate::style::FIELD),
+        )
+    });
+    ui.horizontal_wrapped(|ui| {
+        for word in MARKS {
+            if ui.button(word).clicked() {
+                mark.text = word.into();
+            }
+        }
+    });
+    ui.add_space(6.0);
+    ui.horizontal(|ui| {
+        ui.selectable_value(&mut mark.angle, 45.0, "Diagonal");
+        ui.selectable_value(&mut mark.angle, 0.0, "Level");
+    });
+    ui.checkbox(&mut mark.behind, "Behind the page content");
+    ui.label(egui::RichText::new("Font").weak());
+    crate::style::font_picker(ui, font, &["ttf", "otf"]);
+    let mut fills = mark.size.is_none();
+    if ui.checkbox(&mut fills, "Fill the page").changed() {
+        mark.size = (!fills).then_some(60.0);
+    }
+    egui::Grid::new("mark-style")
+        .num_columns(2)
+        .spacing([12.0, 8.0])
+        .show(ui, |ui| {
+            if let Some(size) = &mut mark.size {
+                let label = ui.label(egui::RichText::new("Size").weak());
+                ui.add(egui::DragValue::new(size).range(4.0..=1000.0).suffix(" pt"))
+                    .labelled_by(label.id);
+                ui.end_row();
+            }
+            let label = ui.label(egui::RichText::new("Strength").weak());
+            let mut percent = mark.opacity * 100.0;
+            if ui
+                .add(
+                    egui::Slider::new(&mut percent, 5.0..=100.0)
+                        .suffix(" %")
+                        .max_decimals(0),
+                )
+                .labelled_by(label.id)
+                .changed()
+            {
+                mark.opacity = percent / 100.0;
+            }
+            ui.end_row();
+            ui.label(egui::RichText::new("Color").weak());
+            let mut rgb = mark.color.map(|value| value as f32);
+            if crate::color::button(ui, "Color", &mut rgb) {
+                mark.color = rgb.map(f64::from);
+            }
+            ui.end_row();
+        });
 }
 
 #[cfg(test)]
@@ -246,6 +468,7 @@ mod tests {
     fn stale_numbering_draft_is_retained_readonly_and_protects_quit() {
         let ctx = egui::Context::default();
         let mut app = app(&ctx);
+        assert!(!app.has_tab_draft(1), "an untouched panel holds no draft");
         app.numbering_dialog.as_mut().unwrap().first_number = "42".into();
         app.tabs[0].status.revision += 1;
         draw(&mut app, &ctx, vec![]);
@@ -254,7 +477,7 @@ mod tests {
         assert!(!app.apply_numbering());
         assert!(app.needs_exit_guard());
         assert!(app.has_tab_draft(1));
-        click(&mut app, &ctx, "Discard numbering draft");
+        click(&mut app, &ctx, "Cancel");
         assert!(app.numbering_dialog.is_none());
         assert!(!app.needs_exit_guard());
     }
@@ -271,17 +494,47 @@ mod tests {
         app.open_text_overlay();
         app.open_vector();
         app.open_image_overlay();
-        app.open_content_text();
+        app.open_text_tool();
         assert!(
             app.overlay_dialog.is_none()
                 && app.vector_dialog.is_none()
                 && app.image_dialog.is_none()
-                && app.content_dialog.is_none()
+                && app.text_tool.is_none()
         );
+        app.numbering_dialog.as_mut().unwrap().font_file = None;
         assert!(!app.apply_numbering());
-        click(&mut app, &ctx, "Discard numbering draft");
+        click(&mut app, &ctx, "Cancel");
         assert!(app.numbering_dialog.is_none());
     }
+    #[test]
+    fn headers_and_watermarks_reach_the_pages() {
+        use super::super::robot::Robot;
+        let mut robot = Robot::open("../../tests/fixtures/pdfs/bookmarks.pdf");
+        robot.app.open_numbering();
+        robot.step(vec![]);
+        robot.click_label("Header");
+        robot.click_label("+ Last page");
+        assert_eq!(
+            robot.app.numbering_dialog.as_ref().unwrap().request.text,
+            "{page} {pages}"
+        );
+        robot.click_label("Add to pages");
+        robot.wait("the header", |app| {
+            !app.busy && app.numbering_dialog.is_none()
+        });
+        robot.app.open_watermark();
+        robot.step(vec![]);
+        robot.click_label("CONFIDENTIAL");
+        robot.click_label("Behind the page content");
+        robot.click_label("Add watermark");
+        robot.wait("the watermark", |app| {
+            !app.busy && app.numbering_dialog.is_none()
+        });
+        let tab = robot.app.selected().unwrap();
+        assert_eq!(tab.status.revision, 2);
+        assert!(tab.status.can_undo);
+    }
+
     #[test]
     fn selection_errors_and_readonly_pending_wrong_tab_do_not_dispatch() {
         let ctx = egui::Context::default();

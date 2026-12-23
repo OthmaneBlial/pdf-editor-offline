@@ -1,6 +1,7 @@
-use super::EditorApp;
+use super::{EditorApp, text_overlay::placement::PageMap};
 use crate::worker::{Command, Edit, NotesKey};
 use eframe::egui;
+use pdf_core::NoteKind;
 use pdf_worker::document::{NoteChange, NoteEntry};
 pub(super) struct Dialog {
     pub key: NotesKey,
@@ -15,6 +16,8 @@ pub(super) struct Dialog {
     rectangle: [f32; 4],
     initial_rectangle: [f32; 4],
     confirm_remove: bool,
+    /// Continue typing after a click on the page.
+    focus: bool,
 }
 
 impl Dialog {
@@ -30,6 +33,18 @@ impl Dialog {
                     || self.rectangle != self.initial_rectangle
             }
         }
+    }
+    #[cfg(test)]
+    pub(super) fn read(&self) -> bool {
+        self.entries.is_some()
+    }
+    #[cfg(test)]
+    pub(super) fn listed(&self) -> Vec<&pdf_core::Note> {
+        self.entries
+            .iter()
+            .flatten()
+            .map(|entry| &entry.note)
+            .collect()
     }
     fn valid(&self) -> bool {
         self.contents.len() <= pdf_core::MAX_NOTE_CONTENT_BYTES
@@ -90,8 +105,9 @@ impl EditorApp {
             rectangle: [left + 12.0, top - 36.0, left + 36.0, top - 12.0],
             initial_rectangle: [left + 12.0, top - 36.0, left + 36.0, top - 12.0],
             confirm_remove: false,
+            focus: true,
         });
-        if !self.send(Command::Notes(key), "Reading sticky notes locally…")
+        if !self.send(Command::Notes(key), "Reading the notes…")
             && let Some(dialog) = self.notes_dialog.as_mut()
         {
             dialog.error = Some("Cannot request notes".into());
@@ -117,6 +133,117 @@ impl EditorApp {
             dialog.next_offset = next_offset;
             dialog.error = None;
         }
+    }
+    /// Notes are chosen and placed on the page itself.
+    pub(super) fn notes_canvas(
+        &mut self,
+        ui: &mut egui::Ui,
+        page: usize,
+        info: &pdf_core::PageInfo,
+        image: egui::Rect,
+    ) {
+        let (Some(active), Some(map)) = (self.active, PageMap::new(info, image)) else {
+            return;
+        };
+        let editable = self.selected().is_some_and(|tab| tab.editable());
+        let Some(dialog) = self
+            .notes_dialog
+            .as_mut()
+            .filter(|dialog| dialog.key.tab == active && dialog.key.page as usize == page + 1)
+        else {
+            return;
+        };
+        let place = |rectangle: [f32; 4]| map.rectangle(rectangle.map(f64::from));
+        let colors = crate::style::palette(false);
+        let response = ui.interact(
+            image,
+            egui::Id::new(("page-notes", active, page)),
+            egui::Sense::click(),
+        );
+        let hit = |dialog: &Dialog, at: egui::Pos2| {
+            dialog.entries.iter().flatten().position(|entry| {
+                place(entry.note.rectangle).is_some_and(|area| area.expand(2.0).contains(at))
+            })
+        };
+        let hovered = response.hover_pos().and_then(|at| hit(dialog, at));
+        if hovered.is_some() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        } else if editable && response.hovered() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
+        }
+        if response.clicked()
+            && !dialog.submitting
+            && !dialog.stale
+            && let Some(at) = response.interact_pointer_pos()
+        {
+            let written = match dialog.selected {
+                Some(_) => dialog.has_changes(),
+                None => !dialog.contents.is_empty(),
+            };
+            if let Some(index) = hit(dialog, at) {
+                if !written {
+                    dialog.select(Some(index));
+                }
+            } else if editable && !(written && dialog.selected.is_some()) {
+                if dialog.selected.is_some() {
+                    dialog.select(None);
+                }
+                if let Some([x, y]) = map.inverse(at, false) {
+                    let [left, bottom, right, top] = map.bounds.map(|value| value as f32);
+                    let x = (x as f32 - 12.0).min(right - 24.0).max(left);
+                    let y = (y as f32 - 12.0).min(top - 24.0).max(bottom);
+                    dialog.rectangle = [x, y, x + 24.0, y + 24.0];
+                    dialog.focus = true;
+                }
+            }
+        }
+        let painter = ui.painter();
+        let outline = egui::Stroke::new(2.0, colors.selection);
+        let chosen = dialog
+            .selected
+            .and_then(|index| dialog.entries.as_ref()?.get(index));
+        if let Some(entry) = chosen {
+            if let Some(area) = place(entry.note.rectangle) {
+                let outside = egui::StrokeKind::Outside;
+                painter.rect_stroke(area.expand(2.0), 3.0, outline, outside);
+            }
+        } else if editable
+            && dialog.entries.is_some()
+            && let Some(area) = place(dialog.rectangle)
+        {
+            let paper = egui::Color32::from_rgb(255, 224, 64);
+            painter.rect(area, 3.0, paper, outline, egui::StrokeKind::Outside);
+        }
+    }
+
+    /// For each listed mark, the start of the words it covers.
+    fn marked_words(&self) -> Vec<String> {
+        let layout = self.notes_dialog.as_ref().and_then(|dialog| {
+            self.selected()?
+                .layout(dialog.key.page as usize - 1)?
+                .as_ref()
+                .ok()
+        });
+        let entries = self
+            .notes_dialog
+            .as_ref()
+            .and_then(|dialog| dialog.entries.as_ref());
+        let (Some(layout), Some(entries)) = (layout, entries) else {
+            return vec![];
+        };
+        entries
+            .iter()
+            .map(|entry| {
+                if entry.note.kind == NoteKind::Text {
+                    return String::new();
+                }
+                layout
+                    .words_in(entry.note.rectangle)
+                    .chars()
+                    .take(48)
+                    .collect()
+            })
+            .collect()
     }
     fn apply_note(&mut self, remove: bool) -> bool {
         let Some(dialog) = self.notes_dialog.as_ref() else {
@@ -183,9 +310,9 @@ impl EditorApp {
                 edit: Edit::Note { key, change },
             },
             if remove {
-                "Removing note occurrence…"
+                "Removing the note…"
             } else {
-                "Saving note to document history…"
+                "Saving the note…"
             },
         ) {
             if let Some(dialog) = self.notes_dialog.as_mut() {
@@ -202,6 +329,8 @@ impl EditorApp {
             return;
         }
         let editable = self.selected().is_some_and(|tab| tab.editable());
+        // Words below each mark tell the marks apart.
+        let marked = self.marked_words();
         let mut apply = false;
         let mut remove = false;
         let mut close = false;
@@ -209,35 +338,154 @@ impl EditorApp {
         let Some(dialog) = self.notes_dialog.as_mut() else {
             return;
         };
-        egui::Window::new("Sticky notes on this page").collapsible(false).resizable(false).default_width(520.0).max_width((context.content_rect().width()-32.0).max(280.0)).max_height((context.content_rect().height()-60.0).max(200.0)).vscroll(true).show(context,|ui|{
-            ui.label(format!("Page {} · Contents and author are annotation metadata, not page text.",dialog.key.page));
-            ui.label("New notes use the supported yellow vector icon. Editing preserves existing geometry, flags and appearance. Removal is ordinary editing: old values can remain recoverable.");
-            if dialog.stale {ui.colored_label(egui::Color32::YELLOW,"The source changed. Close and reopen; your draft remains here until then.");}
-            if let Some(entries)=&dialog.entries {
-                let mut select=None;
-                if ui.add_enabled(!dialog.submitting && !dialog.has_changes(),egui::Button::new("New yellow note")).clicked(){select=Some(None);}
-                for (index,entry) in entries.iter().enumerate() {if ui.add_enabled(!dialog.submitting && !dialog.has_changes(),egui::Button::new(format!("Note occurrence {} · {}",entry.note.annotation_index,if entry.editable{"editable"}else{"read only"})).selected(dialog.selected==Some(index))).clicked(){select=Some(Some(index));}}
-                if let Some(index)=select {dialog.select(index);}
-            } else {ui.label("Reading this page's notes…");}
-            let selected=dialog.selected.and_then(|index|dialog.entries.as_ref()?.get(index));
-            let allowed=editable && !dialog.stale && !dialog.submitting && !self.busy && self.pending_saves.is_empty() && selected.is_none_or(|entry|entry.editable);
-            if let Some(reason)=selected.and_then(|entry|entry.refusal_reason.as_ref()){ui.label(reason);}
-            ui.add_enabled_ui(allowed,|ui|{
-                ui.label("Contents (up to 64 KiB UTF-8)");ui.add(egui::TextEdit::multiline(&mut dialog.contents).desired_rows(4));ui.label("Author/title (up to 1 KiB UTF-8)");ui.text_edit_singleline(&mut dialog.author);
-                if dialog.selected.is_none(){ui.label("Rectangle in unrotated PDF points, origin at bottom-left: x₀, y₀, x₁, y₁");ui.horizontal(|ui|{for value in &mut dialog.rectangle {ui.add(egui::DragValue::new(value).speed(1.0));}});}
+        crate::style::tool_panel(context, "Notes and marks").show(context, |ui| {
+            let danger = ui.visuals().error_fg_color;
+            let mut allowed = false;
+            crate::style::body(ui, |ui| {
+            if dialog.stale {
+                ui.colored_label(danger, "The document changed. Copy your note, then close and reopen this panel.");
+            }
+            if let Some(entries) = &dialog.entries {
+                let mut select = None;
+                let free = !dialog.submitting && !dialog.has_changes();
+                for (index, entry) in entries.iter().enumerate() {
+                    let text = &entry.note.contents;
+                    let mut line = text.lines().next().unwrap_or_default().chars().take(48).collect::<String>();
+                    let kind = match entry.note.kind {
+                        NoteKind::Text => "Note",
+                        NoteKind::Highlight => "Highlight",
+                        NoteKind::Underline => "Underline",
+                        NoteKind::Squiggly => "Wavy line",
+                        NoteKind::StrikeOut => "Strike out",
+                    };
+                    if line.trim().is_empty() {
+                        line = marked.get(index).cloned().unwrap_or_default();
+                    }
+                    if line.trim().is_empty() {
+                        line = "no text".into();
+                    }
+                    let button = egui::Button::new(format!(
+                        "{kind}: {line}{}",
+                        if entry.editable { "" } else { " (read only)" }
+                    ))
+                    .selected(dialog.selected == Some(index))
+                    .min_size(egui::vec2(ui.available_width(), 0.0))
+                    .truncate();
+                    if ui.add_enabled(free, button).clicked() {
+                        select = Some(Some(index));
+                    }
+                }
+                if !entries.is_empty()
+                    && ui
+                        .add_enabled(free && dialog.selected.is_some(), egui::Button::new("New note"))
+                        .clicked()
+                {
+                    select = Some(None);
+                }
+                if let Some(index) = select {
+                    dialog.select(index);
+                }
+            } else {
+                ui.weak("Reading the notes of this page…");
+            }
+            let selected = dialog
+                .selected
+                .and_then(|index| dialog.entries.as_ref()?.get(index));
+            allowed = editable
+                && !dialog.stale
+                && !dialog.submitting
+                && !self.busy
+                && self.pending_saves.is_empty()
+                && selected.is_none_or(|entry| entry.editable);
+            if let Some(reason) = selected.and_then(|entry| entry.refusal_reason.as_ref()) {
+                ui.label(reason);
+            }
+            ui.add_enabled_ui(allowed, |ui| {
+                crate::style::field(ui, "Note", |ui| {
+                    let field = ui.add(
+                        egui::TextEdit::multiline(&mut dialog.contents)
+                            .desired_rows(5)
+                            .desired_width(f32::INFINITY).margin(crate::style::FIELD),
+                    );
+                    if std::mem::take(&mut dialog.focus) && ui.is_enabled() {
+                        field.request_focus();
+                    }
+                    field
+                });
+                crate::style::field(ui, "Author", |ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut dialog.author).desired_width(f32::INFINITY).margin(crate::style::FIELD),
+                    )
+                });
+                if dialog.selected.is_none() {
+                    ui.label("Click on the page to place the note.");
+                    egui::CollapsingHeader::new("Exact position")
+                        .id_salt("note-position")
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                for value in &mut dialog.rectangle {
+                                    ui.add(egui::DragValue::new(value).speed(1.0));
+                                }
+                            });
+                            ui.small("Left, bottom, right and top in points, from the bottom left corner.");
+                        });
+                }
             });
-            if !dialog.valid(){ui.colored_label(egui::Color32::LIGHT_RED,"Text exceeds its byte limit, contains NUL, or position is non-finite. Draft retained; Apply disabled.");}
-            if let Some(error)=&dialog.error {ui.colored_label(egui::Color32::LIGHT_RED,error);}
-            if dialog.has_changes() && ui.button("Copy draft").clicked(){context.copy_text(format!("Author/title: {}\nRectangle: {:?}\nContents:\n{}",dialog.author,dialog.rectangle,dialog.contents));}
-            ui.horizontal(|ui|{
-                if ui.add_enabled(allowed && dialog.entries.is_some() && dialog.valid() && (dialog.selected.is_none() || dialog.has_changes()),egui::Button::new(if dialog.selected.is_some(){"Apply note changes"}else{"Add note"})).clicked(){apply=true;}
-                if ui.add_enabled(allowed && dialog.selected.is_some(),egui::Button::new(if dialog.confirm_remove{"Confirm remove occurrence"}else{"Remove note…"})).clicked(){if dialog.confirm_remove{remove=true;}else{dialog.confirm_remove=true;}}
-                if ui.add_enabled(!dialog.submitting,egui::Button::new(if dialog.has_changes(){"Discard draft and close"}else{"Close"})).clicked(){close=true;}
+            crate::style::limits(ui, "A note holds up to 64 KiB of text and an author name up to 1 KiB. Editing keeps the place and look of an existing note. A removed note can remain recoverable in the file.");
+            if !dialog.valid() {
+                ui.colored_label(danger, "The note is too long or its position is invalid.");
+            }
+            if let Some(error) = &dialog.error {
+                ui.colored_label(danger, error);
+            }
             });
-            if !dialog.has_changes() && !dialog.submitting {ui.horizontal(|ui|{
-                if ui.add_enabled(dialog.key.offset>0 && !self.busy,egui::Button::new("First notes")).clicked(){offset=Some(0);}
-                if let Some(next)=dialog.next_offset && ui.add_enabled(!self.busy,egui::Button::new("Next notes")).clicked(){offset=Some(next);}
-            });}
+            ui.horizontal_wrapped(|ui| {
+                let label = if dialog.selected.is_some() { "Save note" } else { "Add note" };
+                apply = ui
+                    .add_enabled(
+                        allowed
+                            && dialog.entries.is_some()
+                            && dialog.valid()
+                            && (dialog.selected.is_none() || dialog.has_changes()),
+                        crate::style::primary(label, ui.visuals().dark_mode),
+                    )
+                    .clicked();
+                if dialog.selected.is_some() {
+                    let label = if dialog.confirm_remove { "Confirm removal" } else { "Remove note…" };
+                    if ui.add_enabled(allowed, egui::Button::new(label)).clicked() {
+                        remove = dialog.confirm_remove;
+                        dialog.confirm_remove = true;
+                    }
+                }
+                let label = if dialog.has_changes() { "Discard draft" } else { "Close" };
+                close = ui
+                    .add_enabled(!dialog.submitting, egui::Button::new(label))
+                    .clicked();
+                if dialog.has_changes() && ui.button("Copy draft").clicked() {
+                    context.copy_text(format!(
+                        "Author: {}\nPosition: {:?}\n{}",
+                        dialog.author, dialog.rectangle, dialog.contents
+                    ));
+                }
+            });
+            if !dialog.has_changes()
+                && !dialog.submitting
+                && (dialog.key.offset > 0 || dialog.next_offset.is_some())
+            {
+                ui.horizontal(|ui| {
+                    if ui
+                        .add_enabled(dialog.key.offset > 0 && !self.busy, egui::Button::new("First notes"))
+                        .clicked()
+                    {
+                        offset = Some(0);
+                    }
+                    if let Some(next) = dialog.next_offset
+                        && ui.add_enabled(!self.busy, egui::Button::new("Next notes")).clicked()
+                    {
+                        offset = Some(next);
+                    }
+                });
+            }
         });
         if let Some(offset) = offset
             && let Some(dialog) = self.notes_dialog.as_mut()
@@ -248,7 +496,7 @@ impl EditorApp {
             dialog.entries = None;
             dialog.selected = None;
             let key = dialog.key;
-            self.send(Command::Notes(key), "Reading next notes…");
+            self.send(Command::Notes(key), "Reading more notes…");
         }
         if apply {
             self.apply_note(false);
@@ -312,6 +560,8 @@ mod tests {
                     contents: "Old comment".into(),
                     author: "Reviewer".into(),
                     flags: 4,
+                    kind: pdf_core::NoteKind::Text,
+                    color: None,
                 },
                 editable: true,
                 refusal_reason: None,
@@ -385,7 +635,7 @@ mod tests {
     fn actual_selection_keyboard_draft_byte_limits_and_stale_apply_preserve_draft() {
         let mut app = app();
         let context = egui::Context::default();
-        click(&mut app, &context, "Note occurrence 1 · editable");
+        click(&mut app, &context, "Note: Old comment");
         click(&mut app, &context, "Old comment");
         let _ = draw(&mut app, &context, vec![egui::Event::Text(" 中文".into())]);
         assert!(app.notes_dialog.as_ref().unwrap().contents.contains("中文"));
@@ -425,12 +675,12 @@ mod tests {
     fn removal_requires_confirmation_and_failed_actor_keeps_original_and_dialog() {
         let mut app = app();
         let context = egui::Context::default();
-        click(&mut app, &context, "Note occurrence 1 · editable");
+        click(&mut app, &context, "Note: Old comment");
         assert!(!app.apply_note(true));
         click(&mut app, &context, "Remove note…");
         assert!(!app.busy);
         assert!(app.notes_dialog.as_ref().unwrap().confirm_remove);
-        click(&mut app, &context, "Confirm remove occurrence");
+        click(&mut app, &context, "Confirm removal");
         assert!(
             app.notes_dialog.as_ref().unwrap().submitting,
             "confirmation did not submit: message={:?}, busy={}, stale={}, selected={:?}, confirm={}, valid={}",

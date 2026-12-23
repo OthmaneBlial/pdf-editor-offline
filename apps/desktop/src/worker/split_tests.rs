@@ -173,7 +173,7 @@ fn pending_save_and_capacity_refuse_without_changes() {
             id,
             WorkingDocument {
                 current: document::Snapshot {
-                    bytes: vec![],
+                    bytes: Default::default(),
                     info: info.clone(),
                     revision: 0,
                 },
@@ -182,6 +182,8 @@ fn pending_save_and_capacity_refuse_without_changes() {
                 saved_revision: None,
                 next_revision: 1,
                 path: None,
+                replaced: None,
+                shrunk: None,
                 password: None,
             },
         );

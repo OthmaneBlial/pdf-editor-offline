@@ -266,7 +266,7 @@ fn invalid_geometry_paint_paths_and_source_fail_atomically() {
         assert!(p.add_vector_overlay(&req).is_err());
         assert_eq!(p.verified_bytes().unwrap(), before);
     }
-    for content in [b"Q\n".as_slice(), b"BT\n", b"/Tx BMC\n"] {
+    for content in [b"Q\n".as_slice(), b"BT BT\n"] {
         let mut p = PdfDocument::from_bytes(&source(content), None).unwrap();
         let before = p.verified_bytes().unwrap();
         assert!(p.add_vector_overlay(&requests()[0]).is_err());
@@ -282,7 +282,7 @@ fn strict_nested_schema_and_total_operator_limit() {
     let mut bad = req;
     bad["stroke"]["secret"] = serde_json::json!(1);
     assert!(serde_json::from_value::<VectorOverlay>(bad).is_err());
-    let mut p = PdfDocument::from_bytes(&source(&b"n\n".repeat(99_995)), None).unwrap();
+    let mut p = PdfDocument::from_bytes(&source(&b"n\n".repeat(499_995)), None).unwrap();
     let before = p.verified_bytes().unwrap();
     assert!(p.add_vector_overlay(&requests()[0]).is_err());
     assert_eq!(p.verified_bytes().unwrap(), before);

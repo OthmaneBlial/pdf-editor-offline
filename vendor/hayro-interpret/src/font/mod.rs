@@ -111,12 +111,25 @@ impl Glyph<'_> {
 pub struct PositionedGlyph<'a> {
     pub(crate) glyph: Glyph<'a>,
     pub(crate) transform: Affine,
+    pub(crate) code: u32,
+    pub(crate) code_length: usize,
+    pub(crate) advance: Vec2,
 }
 
 impl PositionedGlyph<'_> {
     /// Return the transform that places this glyph in text space.
     pub fn transform(&self) -> Affine {
         self.transform
+    }
+
+    /// Return the character code and the number of string bytes it was read from.
+    pub fn code(&self) -> (u32, usize) {
+        (self.code, self.code_length)
+    }
+
+    /// Return the movement of the text position after this glyph, spacing included.
+    pub fn advance(&self) -> Vec2 {
+        self.advance
     }
 }
 
@@ -248,6 +261,11 @@ impl<'a> Type3Glyph<'a> {
     /// Note: Type3 fonts can only provide Unicode via `ToUnicode` cmap.
     pub fn as_unicode(&self) -> Option<BfString> {
         self.font.char_code_to_unicode(self.char_code)
+    }
+
+    /// Get the advance width for this glyph, assuming an upem value of 1000.
+    pub fn advance_width(&self) -> f32 {
+        self.font.glyph_width(self.char_code as u8)
     }
 }
 

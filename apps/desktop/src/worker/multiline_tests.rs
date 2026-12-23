@@ -74,7 +74,8 @@ fn exercise(reference: bool) {
     );
     let before = documents[&1].current.bytes.clone();
     let initial_tab = crate::state::Tab::new(1, input.clone(), documents[&1].status().unwrap());
-    let original_preview = render(&documents[&1], initial_tab.key().unwrap(), 1.0).unwrap();
+    let original_preview =
+        viewer::render(&documents[&1].source(), initial_tab.key().unwrap(), 1.0).unwrap();
     let command = |key, value: &str, font_file: PathBuf| Command::Edit {
         id: 1,
         edit: Edit::FillText {
@@ -143,7 +144,7 @@ fn exercise(reference: bool) {
     assert_eq!(selected_page, Some(0));
     let changed = documents[&1].current.bytes.clone();
     let tab = crate::state::Tab::new(1, input.clone(), status);
-    let preview = render(&documents[&1], tab.key().unwrap(), 1.0).unwrap();
+    let preview = viewer::render(&documents[&1].source(), tab.key().unwrap(), 1.0).unwrap();
     assert_eq!([preview.width, preview.height], [595, 842]);
     assert_ne!(
         preview.rgba, original_preview.rgba,

@@ -1089,6 +1089,11 @@ fn prove(document: &Document) -> Result<()> {
                         work.step(depth, items.len())?;
                         values.extend(items.iter().map(|value| (value, depth + 1)));
                     }
+                    // An inline picture: its settings are checked like any dictionary.
+                    Object::Stream(picture) if operation.operator == "BI" => {
+                        work.step(depth, picture.dict.len())?;
+                        values.extend(picture.dict.iter().map(|(_, value)| (value, depth + 1)));
+                    }
                     Object::Stream(_) => {
                         return Err(Error::Refused("inline stream operand is unsupported"));
                     }
@@ -1208,7 +1213,7 @@ impl PdfDocument {
         }
         prove(&candidate.document)?;
         let bytes = candidate.verified_bytes()?;
-        let reopened = PdfDocument::from_bytes(&bytes, None)?;
+        let reopened = PdfDocument::load(&bytes, None)?;
         prove(&reopened.document)?;
         Ok((candidate, plan.report))
     }

@@ -1,6 +1,6 @@
 //! New text over existing page artwork; never edits or removes existing text.
 use super::{
-    Budget,
+    Budget, Watermark,
     appearance::{
         self, LineLayout, Style,
         fonts::FontPlan,
@@ -84,10 +84,60 @@ pub(super) fn contents(
     }
     Ok(())
 }
-pub(super) fn balanced(bytes: &[u8]) -> Result<usize> {
+/// What it takes to paint after existing page content without inheriting its state.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) struct Source {
+    pub operators: usize,
+    /// Saved graphics states, marked sequences and text the page never closes.
+    graphics: usize,
+    marked: usize,
+    text: bool,
+}
+
+impl Source {
+    /// Close the page content and paint one resource. The page's structure tree does not
+    /// know the addition, so it is marked as an artifact: the tagged content stays valid.
+    pub fn paint(self, matrix: Option<[f64; 6]>, name: Vec<u8>) -> Result<Vec<u8>> {
+        self.paint_each(vec![(matrix, name)])
+    }
+
+    /// The same for several resources, each with its place.
+    pub fn paint_all(self, items: Vec<([f64; 6], Vec<u8>)>) -> Result<Vec<u8>> {
+        self.paint_each(
+            items
+                .into_iter()
+                .map(|(matrix, name)| (Some(matrix), name))
+                .collect(),
+        )
+    }
+
+    fn paint_each(self, items: Vec<(Option<[f64; 6]>, Vec<u8>)>) -> Result<Vec<u8>> {
+        let mut operations = Vec::new();
+        if self.text {
+            operations.push(op("ET", vec![]));
+        }
+        operations.extend((0..self.marked).map(|_| op("EMC", vec![])));
+        // A pending clipping path is consumed inside the state that owns it.
+        operations.push(op("n", vec![]));
+        operations.extend((0..=self.graphics).map(|_| op("Q", vec![])));
+        operations.push(op("BMC", vec![Object::Name(b"Artifact".to_vec())]));
+        for (matrix, name) in items {
+            operations.push(op("q", vec![]));
+            if let Some(matrix) = matrix {
+                operations.push(op("cm", matrix.into_iter().map(real).collect()));
+            }
+            operations.push(op("Do", vec![Object::Name(name)]));
+            operations.push(op("Q", vec![]));
+        }
+        operations.push(op("EMC", vec![]));
+        Ok(Content { operations }.encode()?)
+    }
+}
+
+pub(super) fn inspect(bytes: &[u8]) -> Result<Source> {
     let content = Content::decode_strict(bytes)?;
-    if content.operations.len() > 100_000 {
-        return Err(Error::Limit("overlay source exceeds 100000 operators"));
+    if content.operations.len() > 500_000 {
+        return Err(Error::Limit("overlay source exceeds 500000 operators"));
     }
     let count = content.operations.len();
     let mut graphics = 0usize;
@@ -122,22 +172,35 @@ pub(super) fn balanced(bytes: &[u8]) -> Result<usize> {
                 }
             }
             "EMC" => {
-                marked = marked.checked_sub(1).ok_or(Error::Refused(
-                    "overlay source marked content is unbalanced",
-                ))?
+                // An end without a start has no effect.
+                marked = marked.saturating_sub(1);
             }
             _ => {}
         }
     }
-    if graphics != 0 || marked != 0 || text {
-        return Err(Error::Refused(
-            "overlay requires balanced source graphics and text",
-        ));
-    }
-    Ok(count)
+    Ok(Source {
+        operators: count,
+        graphics,
+        marked,
+        text,
+    })
+}
+
+/// Paint one resource before the page content.
+fn under(matrix: [f64; 6], name: Vec<u8>) -> Result<Vec<u8>> {
+    let operations = vec![
+        op("BMC", vec![Object::Name(b"Artifact".to_vec())]),
+        op("q", vec![]),
+        op("cm", matrix.into_iter().map(real).collect()),
+        op("Do", vec![Object::Name(name)]),
+        op("Q", vec![]),
+        op("EMC", vec![]),
+    ];
+    Ok(Content { operations }.encode()?)
 }
 
 struct OverlayPlan {
+    source: Source,
     page_id: ObjectId,
     ids: Vec<ObjectId>,
     resources: Dictionary,
@@ -151,13 +214,27 @@ struct OverlayPlan {
 impl PdfDocument {
     /// Add a top-aligned Unicode overlay using an explicitly chosen covering font.
     /// Exact line breaks are preserved; wrapping is bounded, overflow is refused.
+    /// On a turned page the text is upright as the page is shown.
     pub fn add_text_overlay(&mut self, overlay: &TextOverlay, font_bytes: &[u8]) -> Result<()> {
-        self.add_text_overlay_batch(&[(overlay.clone(), 0)], font_bytes)
+        self.validate_selection(&[overlay.page])?;
+        let page = &self.info()?.pages[overlay.page as usize - 1];
+        let rotation = u16::try_from(page.rotation.rem_euclid(360)).unwrap_or(0);
+        self.add_text_overlay_batch(&[(overlay.clone(), rotation)], font_bytes)
     }
     pub(super) fn add_text_overlay_batch(
         &mut self,
         overlays: &[(TextOverlay, u16)],
         font_bytes: &[u8],
+    ) -> Result<()> {
+        self.paint_overlays(overlays, font_bytes, None)
+    }
+
+    /// The same words on each page when there is a watermark, else each text in its box.
+    pub(super) fn paint_overlays(
+        &mut self,
+        overlays: &[(TextOverlay, u16)],
+        font_bytes: &[u8],
+        watermark: Option<&Watermark>,
     ) -> Result<()> {
         let info = self.info()?;
         if self.encrypted_input || info.signature_fields != 0 {
@@ -187,7 +264,14 @@ impl PdfDocument {
             if !seen.insert(overlay.page) {
                 return Err(Error::Invalid("overlay batch contains duplicate pages"));
             }
-            let plan = self.plan_text_overlay(overlay, *rotation, &info, &mut font, &mut budget)?;
+            let plan = self.plan_text_overlay(
+                overlay,
+                *rotation,
+                &info,
+                &mut font,
+                &mut budget,
+                watermark,
+            )?;
             stream_bytes = stream_bytes
                 .checked_add(plan.encoded.len())
                 .ok_or(Error::Limit("overlay batch stream budget"))?;
@@ -201,27 +285,35 @@ impl PdfDocument {
         crate::require_pdf_1_4(&mut candidate);
         let font_id = font.embed(&mut candidate, existing)?;
         for mut plan in plans {
-            let form = candidate.add_object(Stream::new(dictionary!{"Type"=>"XObject","Subtype"=>"Form","FormType"=>1,"BBox"=>vec![real(0.0),real(0.0),real(plan.width),real(plan.height)],"Resources"=>dictionary!{"Font"=>dictionary!{"OverlayFont"=>font_id}}}, plan.encoded));
+            let mut resources = dictionary! {"Font" => dictionary! {"OverlayFont" => font_id}};
+            if let Some(watermark) = watermark {
+                let state = dictionary! {
+                    "Type" => "ExtGState",
+                    "ca" => real(watermark.opacity),
+                    "CA" => real(watermark.opacity),
+                };
+                resources.set("ExtGState", dictionary! {"Paint" => state});
+            }
+            let form = candidate.add_object(Stream::new(dictionary!{"Type"=>"XObject","Subtype"=>"Form","FormType"=>1,"BBox"=>vec![real(0.0),real(0.0),real(plan.width),real(plan.height)],"Resources"=>resources}, plan.encoded));
             plan.xobjects.set(plan.name.clone(), form);
             plan.resources.set("XObject", plan.xobjects);
-            let prefix = candidate.add_object(Stream::new(Dictionary::new(), b"q\n".to_vec()));
-            let suffix = candidate.add_object(Stream::new(
-                Dictionary::new(),
-                Content {
-                    operations: vec![
-                        op("n", vec![]),
-                        op("Q", vec![]),
-                        op("q", vec![]),
-                        op("cm", plan.matrix.into_iter().map(real).collect()),
-                        op("Do", vec![Object::Name(plan.name)]),
-                        op("Q", vec![]),
-                    ],
-                }
-                .encode()?,
-            ));
-            let mut contents = vec![Object::Reference(prefix)];
-            contents.extend(plan.ids.into_iter().map(Object::Reference));
-            contents.push(Object::Reference(suffix));
+            let page_content = plan.ids.into_iter().map(Object::Reference);
+            let mut contents = Vec::new();
+            if watermark.is_some_and(|watermark| watermark.behind) {
+                let paint = under(plan.matrix, plan.name)?;
+                let first = candidate.add_object(Stream::new(Dictionary::new(), paint));
+                contents.push(Object::Reference(first));
+                contents.extend(page_content);
+            } else {
+                let prefix = candidate.add_object(Stream::new(Dictionary::new(), b"q\n".to_vec()));
+                let suffix = candidate.add_object(Stream::new(
+                    Dictionary::new(),
+                    plan.source.paint(Some(plan.matrix), plan.name)?,
+                ));
+                contents.push(Object::Reference(prefix));
+                contents.extend(page_content);
+                contents.push(Object::Reference(suffix));
+            }
             let page = candidate.get_object_mut(plan.page_id)?.as_dict_mut()?;
             page.set("Resources", plan.resources);
             page.set("Contents", contents);
@@ -241,6 +333,7 @@ impl PdfDocument {
         info: &crate::DocumentInfo,
         font: &mut FontPlan<'_>,
         budget: &mut Budget,
+        watermark: Option<&Watermark>,
     ) -> Result<OverlayPlan> {
         if !matches!(rotation, 0 | 90 | 180 | 270) {
             return Err(Error::Invalid("overlay painting rotation is invalid"));
@@ -284,21 +377,6 @@ impl PdfDocument {
                 ));
             }
         }
-        let catalog = budget
-            .resolve(&self.document, self.document.trailer.get(b"Root")?)?
-            .1
-            .as_dict()?;
-        if catalog.has(b"StructTreeRoot")
-            || self
-                .document
-                .get_object(page_id)?
-                .as_dict()?
-                .has(b"StructParents")
-        {
-            return Err(Error::Refused(
-                "text overlays on tagged pages need semantic tagging support",
-            ));
-        }
         let mut source = Vec::new();
         let mut ids = Vec::new();
         if let Ok(value) = self
@@ -324,8 +402,8 @@ impl PdfDocument {
         if budget.appearance_bytes > crate::MAX_STREAM_BYTES {
             return Err(Error::Limit("overlay batch decoded source exceeds 32 MiB"));
         }
-        let original_operators = balanced(&source)?;
-        budget.work(original_operators)?;
+        let original = inspect(&source)?;
+        budget.work(original.operators)?;
         let resources = crate::structure::inherited_raw(&self.document, page_id, b"Resources")?
             .map(|v| {
                 budget
@@ -354,11 +432,11 @@ impl PdfDocument {
             }
         }
         let mut name = b"NativeTextOverlay".to_vec();
-        for index in 0..=100_000 {
+        for index in 0..=500_000 {
             if !xobjects.is_some_and(|v| v.has(&name)) {
                 break;
             }
-            if index == 100_000 {
+            if index == 500_000 {
                 return Err(Error::Limit("overlay resource name budget"));
             }
             name = format!("NativeTextOverlay{index}").into_bytes();
@@ -377,6 +455,14 @@ impl PdfDocument {
                 "overlay geometry collapses at PDF number precision",
             ));
         }
+        let placement = watermark
+            .map(|watermark| watermark.place(page, rotation, font))
+            .transpose()?;
+        let (width, height, size) = placement
+            .as_ref()
+            .map_or((width, height, overlay.size), |place| {
+                (place.width, place.height, place.size)
+            });
         let layout = multiline::layout_box(
             font,
             &overlay.value,
@@ -384,7 +470,7 @@ impl PdfDocument {
                 width,
                 height,
                 padding: 0.0,
-                size: overlay.size,
+                size,
                 alignment: match overlay.alignment {
                     TextAlignment::Left => 0,
                     TextAlignment::Center => 1,
@@ -395,10 +481,13 @@ impl PdfDocument {
         )?;
         let line = font.shape("")?;
         let style = Style {
-            size: overlay.size,
+            size,
             color: op("rg", overlay.color.into_iter().map(real).collect()),
         };
         let mut operations = Vec::new();
+        if watermark.is_some() {
+            operations.push(op("gs", vec![Object::Name(b"Paint".to_vec())]));
+        }
         for (glyphs, logical) in &layout.runs {
             let logical_text = &overlay.value[logical.clone()];
             let painted_text =
@@ -428,25 +517,28 @@ impl PdfDocument {
                 ]);
             }
         }
-        if original_operators
+        if original
+            .operators
             .saturating_add(operations.len())
-            .saturating_add(7)
-            > 100_000
+            .saturating_add(9)
+            > 500_000
         {
-            return Err(Error::Limit("text overlay exceeds 100000 operators"));
+            return Err(Error::Limit("text overlay exceeds 500000 operators"));
         }
         budget.work(operations.len())?;
         let encoded = Content { operations }.encode()?;
         if encoded.len() > crate::MAX_STREAM_BYTES {
             return Err(Error::Limit("text overlay stream exceeds 32 MiB"));
         }
-        let matrix = match rotation {
+        let turned = match rotation {
             0 => [1.0, 0.0, 0.0, 1.0, x0, y0],
             90 => [0.0, 1.0, -1.0, 0.0, x1, y0],
             180 => [-1.0, 0.0, 0.0, -1.0, x1, y1],
             _ => [0.0, -1.0, 1.0, 0.0, x0, y1],
         };
+        let matrix = placement.map_or(turned, |place| place.matrix);
         Ok(OverlayPlan {
+            source: original,
             page_id,
             ids,
             resources: resources.cloned().unwrap_or_default(),
