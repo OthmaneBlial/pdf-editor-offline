@@ -3,29 +3,15 @@
 //! Text is handled as atoms: characters already on the page, which keep their
 //! glyph and look wherever they go, and new ones, which look like a neighbour.
 
-use super::blocks::{Block, Extent, starts_item};
+use super::blocks::{Block, Extent};
 use super::edit::{Editor, Item, built_in_has};
 use super::lines::{Line, dot};
+use super::matching::{self, Atom, Row};
 use super::{Alignment, TextStyle};
 use crate::{Error, Result};
 use std::ops::Range;
 
 const MAX_ROWS: usize = 2_000;
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum Atom {
-    Old { line: usize, cell: usize },
-    New { c: char, line: usize, cell: usize },
-}
-
-/// A line of the paragraph after the edit.
-#[derive(Debug, Clone)]
-struct Row {
-    atoms: Vec<Atom>,
-    changed: bool,
-    /// The paragraph goes on: words may move between this row and the next.
-    soft: bool,
-}
 
 /// An atom with its place along the row, before enlargement.
 struct Placed {
@@ -55,8 +41,9 @@ pub(super) struct Flow<'a> {
     alignment: Alignment,
     left: f64,
     right: f64,
-    /// Width of the column of a lone line that does not start at the left.
-    wide: Option<f64>,
+    /// Widest line that fits.
+    width: f64,
+    runs_on: Vec<bool>,
     leading: f64,
     style: TextStyle,
     factor: f64,
@@ -76,61 +63,15 @@ impl<'a> Flow<'a> {
             .iter()
             .map(|line| editor.content.extent(line))
             .collect();
-        let mut right = block.column.end;
-        let mut wide = None;
-        if let Some(room) = &block.room {
-            // A lone line may grow up to a margin like the one on its left.
-            let [left, _, edge, _] = editor.content.page;
-            let margin = (block.column.start - left).clamp(0.0, 36.0);
-            let margin = edge - margin;
-            // Better, up to the edge of the text around it.
-            let far = block.column.start + (margin - block.column.start) * 0.4;
-            let shared = editor
-                .edges
-                .iter()
-                .copied()
-                .find(|edge| *edge > right - 1.0 && *edge > far);
-            let limit = shared.unwrap_or(margin).min(margin).min(room.end);
-            match block.alignment {
-                Alignment::Left | Alignment::Justify => right = right.max(limit),
-                Alignment::Right => wide = Some(right - room.start),
-                Alignment::Center => {
-                    let middle = (block.column.start + right) / 2.0;
-                    let half = (middle - room.start)
-                        .min(limit - middle)
-                        .max(right - middle);
-                    right = middle + half;
-                    wide = Some(half * 2.0);
-                }
-            }
-        } else if lines.len() == 1 {
-            right = f64::INFINITY;
-        }
         let space = (block.alignment == Alignment::Justify)
-            .then(|| {
-                lines
-                    .iter()
-                    .flat_map(|line| &line.cells)
-                    .filter(|cell| cell.text == " ")
-                    .map(|cell| cell.end - cell.start)
-                    .reduce(f64::min)
-            })
+            .then(|| lines.iter().flat_map(|line| line.blanks()).reduce(f64::min))
             .flatten()
             .map(|gap| gap.max(extents[0].size * 0.2));
         Self {
-            left: extents.get(1).map_or_else(
-                || {
-                    let hang = if starts_item(&lines[0].text()) {
-                        second_word(lines[0])
-                    } else {
-                        0.0
-                    };
-                    extents[0].start + hang * factor
-                },
-                |second| second.start,
-            ),
-            right,
-            wide,
+            left: extents[0].start + block.indent * if lines.len() == 1 { factor } else { 1.0 },
+            right: block.column.end + block.room[1],
+            width: block.column.end - block.column.start + block.room[0] + block.room[1],
+            runs_on: block.runs_on.clone(),
             extents,
             alignment: block.alignment,
             leading: block.leading,
@@ -151,15 +92,9 @@ impl<'a> Flow<'a> {
     }
 
     fn available(&self, row: usize) -> f64 {
-        if let Some(wide) = self.wide {
-            return wide;
-        }
         match self.alignment {
             Alignment::Left | Alignment::Justify => self.right - self.start(row),
-            Alignment::Center | Alignment::Right => {
-                let starts = self.extents.iter().map(|line| line.start);
-                self.right - starts.fold(f64::MAX, f64::min)
-            }
+            Alignment::Center | Alignment::Right => self.width,
         }
     }
 
@@ -193,13 +128,16 @@ impl<'a> Flow<'a> {
                             matches!(before, Atom::Old { line: l, cell: c }
                                 if *l == line && *c + 1 == cell)
                         });
+                    let blank = info.text == " ";
+                    // What stretched the blanks of a full line can stand beside them.
+                    let stretched = space.is_some()
+                        && (blank || cell.checked_sub(1).is_some_and(|at| cells[at].text == " "));
                     let start = pen
-                        + if follows {
+                        + if follows && !stretched {
                             info.start - cells[cell - 1].end
                         } else {
                             0.0
                         };
-                    let blank = info.text == " ";
                     let width = space.filter(|_| blank).unwrap_or(info.end - info.start);
                     pen = start + width;
                     placed.push(Placed {
@@ -229,12 +167,7 @@ impl<'a> Flow<'a> {
                         text.push(*c);
                         index += 1;
                     }
-                    let gaps = self.lines[line].cells.iter();
-                    let gap = space.or_else(|| {
-                        gaps.filter(|cell| cell.text == " ")
-                            .map(|cell| cell.end - cell.start)
-                            .reduce(f64::min)
-                    });
+                    let gap = space.or_else(|| self.lines[line].blanks().reduce(f64::min));
                     let Some(host) = lines[line] else {
                         continue;
                     };
@@ -269,7 +202,15 @@ impl<'a> Flow<'a> {
     /// Apply new text: match it with the old lines, let words flow, and record
     /// where every glyph goes.
     pub fn apply(&self, editor: &mut Editor, text: &str, offset: [f64; 2]) -> Result<()> {
-        let old: Vec<String> = self.lines.iter().map(|line| line.text()).collect();
+        let old: Vec<matching::Source> = self
+            .lines
+            .iter()
+            .zip(&self.runs_on)
+            .map(|(line, runs_on)| matching::Source {
+                cells: line.cells.iter().map(|cell| cell.text.as_str()).collect(),
+                runs_on: *runs_on,
+            })
+            .collect();
         // Blanks at the ends of a line show nothing.
         let new: Vec<&str> = text.split('\n').map(str::trim).collect();
         if new.len() > MAX_ROWS {
@@ -278,7 +219,7 @@ impl<'a> Flow<'a> {
         let mut rows = if new.iter().all(|line| line.is_empty()) {
             Vec::new()
         } else {
-            self.pair(&old, &new)
+            matching::rows(&old, &new)
         };
         let new_face =
             self.style.bold.is_some() || self.style.italic.is_some() || self.style.family.is_some();
@@ -573,134 +514,6 @@ impl<'a> Flow<'a> {
             }
         }
     }
-
-    /// Lines that did not change stay; the others are matched word by word.
-    fn pair(&self, old: &[String], new: &[&str]) -> Vec<Row> {
-        let mut rows = Vec::new();
-        let (mut from_old, mut from_new) = (0, 0);
-        let mut same = common(old, new);
-        same.push((old.len(), new.len()));
-        for (i, j) in same {
-            if j > from_new {
-                self.compare(from_old..i, &new[from_new..j], &mut rows);
-            }
-            if i < old.len() {
-                let cells = 0..self.lines[i].cells.len();
-                rows.push(Row {
-                    atoms: cells.map(|cell| Atom::Old { line: i, cell }).collect(),
-                    changed: false,
-                    soft: i + 1 < old.len(),
-                });
-            }
-            (from_old, from_new) = (i + 1, j + 1);
-        }
-        rows
-    }
-
-    /// Find what stays in changed lines, so that untouched words keep their
-    /// glyphs even on another line.
-    fn compare(&self, lines: Range<usize>, new: &[&str], rows: &mut Vec<Row>) {
-        const BREAK: &str = "\n";
-        let mut places: Vec<(usize, Option<usize>)> = Vec::new();
-        for line in lines.clone() {
-            if line > lines.start {
-                places.push((line, None));
-            }
-            places.extend((0..self.lines[line].cells.len()).map(|cell| (line, Some(cell))));
-        }
-        let old: Vec<&str> = places
-            .iter()
-            .map(|(line, cell)| {
-                cell.map_or(BREAK, |cell| self.lines[*line].cells[cell].text.as_str())
-            })
-            .collect();
-        let new: Vec<char> = new.join(BREAK).chars().collect();
-        let old_words = tokens(old.iter().map(|text| matches!(*text, " " | BREAK)));
-        let new_words = tokens(new.iter().map(|c| matches!(c, ' ' | '\n')));
-        let old_text: Vec<String> = old_words.iter().map(|r| old[r.clone()].concat()).collect();
-        let new_text: Vec<String> = new_words
-            .iter()
-            .map(|r| new[r.clone()].iter().collect())
-            .collect();
-        let mut same = common(&old_text, &new_text);
-        same.push((old_text.len(), new_text.len()));
-
-        let mut row = Row {
-            atoms: Vec::new(),
-            changed: true,
-            soft: false,
-        };
-        let finish = |row: &mut Row, soft: bool, rows: &mut Vec<Row>| {
-            let next = Row {
-                atoms: Vec::new(),
-                ..*row
-            };
-            let mut done = std::mem::replace(row, next);
-            done.soft = soft;
-            rows.push(done);
-        };
-        let (mut old_at, mut new_at) = (0, 0);
-        for (i, j) in same {
-            let old_end = old_words.get(i).map_or(old.len(), |word| word.start);
-            let new_end = new_words.get(j).map_or(new.len(), |word| word.start);
-            for part in replace(&old, old_at..old_end, &new[new_at..new_end]) {
-                match part {
-                    Part::Old(at) => match places[at] {
-                        (line, Some(cell)) => row.atoms.push(Atom::Old { line, cell }),
-                        (_, None) => finish(&mut row, true, rows),
-                    },
-                    // The writer broke the line here.
-                    Part::New('\n', _) => finish(&mut row, false, rows),
-                    Part::New(c, like) => {
-                        let (line, cell) = self.model(&places, like, lines.start);
-                        row.atoms.push(Atom::New { c, line, cell });
-                    }
-                }
-            }
-            if let (Some(word), Some(new_word)) = (old_words.get(i), new_words.get(j)) {
-                for at in word.clone() {
-                    match places[at] {
-                        (line, Some(cell)) => row.atoms.push(Atom::Old { line, cell }),
-                        (_, None) => finish(&mut row, true, rows),
-                    }
-                }
-                (old_at, new_at) = (word.end, new_word.end);
-            }
-        }
-        // The last changed line runs on as before.
-        let soft = !lines.is_empty() && lines.end < self.lines.len();
-        finish(&mut row, soft, rows);
-    }
-
-    /// Cell whose look new text takes.
-    fn model(
-        &self,
-        places: &[(usize, Option<usize>)],
-        like: usize,
-        first: usize,
-    ) -> (usize, usize) {
-        let near = like.min(places.len().saturating_sub(1));
-        (0..=near)
-            .rev()
-            .chain(near + 1..places.len())
-            .find_map(|at| {
-                let (line, cell) = *places.get(at)?;
-                Some((line, cell?))
-            })
-            .unwrap_or_else(|| {
-                // Lines added between others look like the one before them.
-                let line = first.saturating_sub(1).min(self.lines.len() - 1);
-                (line, self.lines[line].cells.len() - 1)
-            })
-    }
-}
-
-/// Where the text of a list item starts, after its bullet or number.
-fn second_word(line: &Line) -> f64 {
-    let mut cells = line.cells.iter().skip_while(|cell| cell.text != " ");
-    cells
-        .find(|cell| cell.text != " ")
-        .map_or(0.0, |cell| cell.start)
 }
 
 /// Spread the words so that a line is as wide as its column. A line much too
@@ -720,102 +533,4 @@ fn stretch(placed: &mut [Placed], width: f64, largest: f64) {
         }
         placed.end += shift;
     }
-}
-
-/// Split into words and the single spaces between them.
-fn tokens(blanks: impl Iterator<Item = bool>) -> Vec<Range<usize>> {
-    let mut output: Vec<Range<usize>> = Vec::new();
-    let mut after_blank = true;
-    for (index, blank) in blanks.enumerate() {
-        match output.last_mut() {
-            Some(last) if !blank && !after_blank => last.end = index + 1,
-            _ => output.push(index..index + 1),
-        }
-        after_blank = blank;
-    }
-    output
-}
-
-/// Longest common list, as pairs of places, preferring the beginning.
-fn common<A: AsRef<str>, B: AsRef<str>>(old: &[A], new: &[B]) -> Vec<(usize, usize)> {
-    const LARGEST: usize = 4_000_000;
-    let equal = |i: usize, j: usize| old[i].as_ref() == new[j].as_ref();
-    let shorter = old.len().min(new.len());
-    let head = (0..shorter).take_while(|at| equal(*at, *at)).count();
-    let tail = (0..shorter - head)
-        .take_while(|at| equal(old.len() - 1 - at, new.len() - 1 - at))
-        .count();
-    let (rows, width) = (old.len() - head - tail, new.len() - head - tail + 1);
-    let mut output: Vec<(usize, usize)> = (0..head).map(|at| (at, at)).collect();
-    if (rows + 1) * width <= LARGEST {
-        let mut table = vec![0u32; (rows + 1) * width];
-        for i in (0..rows).rev() {
-            for j in (0..width - 1).rev() {
-                table[i * width + j] = if equal(head + i, head + j) {
-                    table[(i + 1) * width + j + 1] + 1
-                } else {
-                    table[(i + 1) * width + j].max(table[i * width + j + 1])
-                };
-            }
-        }
-        let (mut i, mut j) = (0, 0);
-        while i < rows && j + 1 < width {
-            if equal(head + i, head + j) {
-                output.push((head + i, head + j));
-                i += 1;
-                j += 1;
-            } else if table[(i + 1) * width + j] >= table[i * width + j + 1] {
-                i += 1;
-            } else {
-                j += 1;
-            }
-        }
-    }
-    output.extend(
-        (0..tail)
-            .rev()
-            .map(|at| (old.len() - 1 - at, new.len() - 1 - at)),
-    );
-    output
-}
-
-enum Part {
-    Old(usize),
-    /// A new character and the old place it resembles.
-    New(char, usize),
-}
-
-/// Replace a range by characters, keeping what both ends share.
-fn replace(old: &[&str], range: Range<usize>, new: &[char]) -> Vec<Part> {
-    let matches = |at: usize, new: &[char]| old[at].chars().eq(new.iter().copied());
-    let count = |at: usize| old[at].chars().count();
-    let (mut start, mut end) = (range.start, range.end);
-    let (mut from, mut to) = (0, new.len());
-    let mut parts = Vec::new();
-    // A cell can hold several characters, such as a joined "fi".
-    while start < end
-        && from + count(start) <= to
-        && matches(start, &new[from..from + count(start)])
-    {
-        from += count(start);
-        parts.push(Part::Old(start));
-        start += 1;
-    }
-    let mut tail = Vec::new();
-    while start < end
-        && from + count(end - 1) <= to
-        && matches(end - 1, &new[to - count(end - 1)..to])
-    {
-        end -= 1;
-        to -= count(end);
-        tail.push(Part::Old(end));
-    }
-    let like = if start < end {
-        start
-    } else {
-        start.saturating_sub(1)
-    };
-    parts.extend(new[from..to].iter().map(|c| Part::New(*c, like)));
-    parts.extend(tail.into_iter().rev());
-    parts
 }

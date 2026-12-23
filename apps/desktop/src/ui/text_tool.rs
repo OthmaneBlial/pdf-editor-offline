@@ -6,10 +6,11 @@ use crate::icons;
 use crate::style::{icon_button, palette};
 use crate::worker::{Command, Edit};
 use eframe::egui;
-use pdf_core::{Alignment, Family, PageTextEdit, TextBlock, TextEdit, TextReplacement, TextStyle};
+use pdf_core::{Family, PageTextEdit, TextBlock, TextEdit, TextReplacement, TextStyle};
 use pdf_fonts::Face;
-use std::sync::Arc;
+use preview::Preview;
 
+mod preview;
 #[cfg(test)]
 mod tests;
 
@@ -150,120 +151,19 @@ fn upright(map: &PageMap, block: &TextBlock) -> bool {
     })
 }
 
-/// How a draft is laid out on the screen.
-struct Setting {
-    galley: Arc<egui::Galley>,
-    rect: egui::Rect,
-    format: egui::TextFormat,
-    align: egui::Align,
-    /// Longer lines break here only while typing.
-    widest: f32,
-}
-
-fn job(text: &str, format: &egui::TextFormat, widest: f32) -> egui::text::LayoutJob {
-    let mut job = egui::text::LayoutJob::single_section(text.to_owned(), format.clone());
-    job.wrap.max_width = widest;
-    job
-}
-
-fn setting(context: &egui::Context, map: &PageMap, draft: &Draft) -> Setting {
-    let origin = map.point([0.0, 0.0]);
-    let zoom = (map.point([0.0, 1.0]) - origin).length();
-    let shift = map.point(draft.offset) - origin;
-    let block = &draft.block;
-    let factor = (draft.size() / block.size) as f32;
-    let size = (draft.size() as f32 * zoom).max(1.0);
-    let feet: Vec<egui::Pos2> = block
-        .lines
-        .iter()
-        .map(|line| map.point(line.baseline))
-        .collect();
-    let gaps = feet.len().saturating_sub(1);
-    let leading = if gaps > 0 {
-        ((feet[gaps].y - feet[0].y) / gaps as f32).max(1.0) * factor
-    } else {
-        size * 1.2
-    };
-    let face = draft.face();
-    let font = |size: f32, face| egui::FontId::new(size, crate::fonts::page_family(face));
-    let width = |text: &str, font| {
-        context.fonts_mut(|fonts| {
-            fonts
-                .layout_no_wrap(text.into(), font, egui::Color32::BLACK)
-                .size()
-                .x
-        })
-    };
-    // The page may use a wider or narrower font than the one on screen.
-    let old = Face {
-        family: block.family,
-        bold: block.bold,
-        italic: block.italic,
-    };
-    let (mut real, mut natural, mut letters) = (0.0, 0.0, 0usize);
-    for line in &block.lines {
-        let [start, end, ..] = corners(map, &line.quad);
-        real += (end - start).length();
-        natural += width(&line.text, font((block.size as f32 * zoom).max(1.0), old));
-        letters += line.text.chars().count();
-    }
-    let spacing = if draft.style.family.is_none() && letters > 0 {
-        ((real - natural) / letters as f32).clamp(-0.12 * size, 0.12 * size) * factor
-    } else {
-        0.0
-    };
-    let format = egui::TextFormat {
-        font_id: font(size, face),
-        color: draft.ink(),
-        extra_letter_spacing: spacing,
-        line_height: Some(leading),
-        ..Default::default()
-    };
-    let align = match block.alignment {
-        Alignment::Left | Alignment::Justify => egui::Align::Min,
-        Alignment::Center => egui::Align::Center,
-        Alignment::Right => egui::Align::Max,
-    };
-    let ascent = match face.family {
-        Family::Sans => 0.905,
-        Family::Serif => 0.891,
-        Family::Mono => 0.833,
-    } * size;
-    let old_area = area(map, block);
-    let page = map.image();
-    let widest = match align {
-        egui::Align::Min => page.right() - old_area.left() - shift.x,
-        _ => page.width(),
-    }
-    .max(old_area.width() + size);
-    let galley = context.fonts_mut(|fonts| fonts.layout_job(job(&draft.text, &format, widest)));
-    let wide = galley.size().x.max(size * 0.5) + 2.0;
-    let left = match align {
-        egui::Align::Min => old_area.left(),
-        egui::Align::Center => old_area.center().x - wide / 2.0,
-        egui::Align::Max => old_area.right() - wide,
-    };
-    let rect = egui::Rect::from_min_size(
-        egui::pos2(left, feet[0].y - ascent) + shift,
-        egui::vec2(wide, galley.size().y.max(leading)),
-    );
-    Setting {
-        galley,
-        rect,
-        format,
-        align,
-        widest,
-    }
-}
-
 /// Hide the text on the page that the draft replaces.
 fn cover(painter: &egui::Painter, map: &PageMap, draft: &Draft) {
     for line in &draft.block.lines {
+        // Accents and tails can reach further than the font says.
         let points = corners(map, &line.quad);
-        let center = egui::Rect::from_points(&points).center();
-        let grown = points
-            .map(|point| point + (point - center).normalized() * 2.0)
-            .to_vec();
+        let [along, up] = [points[1] - points[0], points[2] - points[1]];
+        let (along, up) = (along.normalized() * 2.0, up * 0.12 + up.normalized());
+        let grown = vec![
+            points[0] - along - up,
+            points[1] + along - up,
+            points[2] + along + up,
+            points[3] - along + up,
+        ];
         painter.add(egui::Shape::convex_polygon(
             grown,
             draft.paper(),
@@ -277,23 +177,14 @@ fn show_finished(ui: &egui::Ui, map: &PageMap, draft: &Draft) {
     if !upright(map, &draft.block) {
         return;
     }
-    let setting = setting(ui.ctx(), map, draft);
+    let setting = Preview::new(ui.ctx(), map, draft).set(ui.ctx(), &draft.text);
     cover(ui.painter(), map, draft);
     if draft.text.is_empty() {
         return;
     }
-    let free = setting.rect.width() - setting.galley.size().x;
-    let left = match setting.align {
-        egui::Align::Min => 0.0,
-        egui::Align::Center => free / 2.0,
-        egui::Align::Max => free,
-    };
     ui.painter().rect_filled(setting.rect, 0.0, draft.paper());
-    ui.painter().galley(
-        setting.rect.min + egui::vec2(left, 0.0),
-        setting.galley,
-        draft.ink(),
-    );
+    ui.painter()
+        .galley(setting.origin, setting.galley, draft.ink());
 }
 
 fn editor_id() -> egui::Id {
@@ -894,15 +785,14 @@ fn draft_on_page(ui: &mut egui::Ui, map: &PageMap, draft: &mut Draft) {
     let colors = palette(false);
     let level = upright(map, &draft.block);
     let shift = map.point(draft.offset) - map.point([0.0, 0.0]);
-    let place = if level {
-        setting(ui.ctx(), map, draft)
+    let preview = Preview::new(ui.ctx(), map, draft);
+    let place = preview.set(ui.ctx(), &draft.text);
+    let rect = if level {
+        place.rect
     } else {
-        Setting {
-            rect: area(map, &draft.block).translate(shift),
-            ..setting(ui.ctx(), map, draft)
-        }
+        area(map, &draft.block).translate(shift)
     };
-    let frame = place.rect.expand(EDGE - 3.0);
+    let frame = rect.expand(EDGE - 3.0);
     let border = ui.interact(
         frame.expand(3.0),
         editor_id().with("border"),
@@ -955,7 +845,7 @@ fn draft_on_page(ui: &mut egui::Ui, map: &PageMap, draft: &mut Draft) {
             .cursor
             .take()
             .map_or(egui::text::CCursor::new(draft.text.chars().count()), |at| {
-                place.galley.cursor_from_pos(at - place.rect.min)
+                place.galley.cursor_from_pos(at - place.origin)
             });
         let mut state = egui::TextEdit::load_state(ui.ctx(), id).unwrap_or_default();
         state
@@ -963,15 +853,11 @@ fn draft_on_page(ui: &mut egui::Ui, map: &PageMap, draft: &mut Draft) {
             .set_char_range(Some(egui::text::CCursorRange::one(cursor)));
         egui::TextEdit::store_state(ui.ctx(), id, state);
     }
-    let format = place.format.clone();
-    let (align, widest) = (place.align, place.widest);
     let mut layouter = |ui: &egui::Ui, text: &dyn egui::TextBuffer, _: f32| {
-        let mut job = job(text.as_str(), &format, widest);
-        job.halign = align;
-        ui.ctx().fonts_mut(|fonts| fonts.layout_job(job))
+        preview.galley(ui.ctx(), text.as_str())
     };
     let ink = draft.ink();
-    ui.scope_builder(egui::UiBuilder::new().max_rect(place.rect), |ui| {
+    ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
         ui.visuals_mut().text_cursor.stroke = egui::Stroke::new(1.5, ink);
         ui.visuals_mut().selection.bg_fill = palette(false).tint;
         let response = ui.add(
@@ -980,8 +866,8 @@ fn draft_on_page(ui: &mut egui::Ui, map: &PageMap, draft: &mut Draft) {
                 .frame(egui::Frame::NONE)
                 .margin(egui::Margin::ZERO)
                 .desired_rows(1)
-                .desired_width(place.rect.width())
-                .horizontal_align(align)
+                .desired_width(rect.width())
+                .horizontal_align(preview.align)
                 .layouter(&mut layouter),
         );
         response.widget_info(|| {

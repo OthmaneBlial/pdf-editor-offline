@@ -5,6 +5,9 @@ use super::reader::PageContent;
 use super::{Alignment, PageText, TextBlock, TextLine};
 use std::ops::Range;
 
+/// Longer than any page.
+const FAR: f64 = 100_000.0;
+
 /// Lines of one paragraph, top to bottom, with the shape of their column.
 #[derive(Debug, Clone)]
 pub(super) struct Block {
@@ -12,8 +15,12 @@ pub(super) struct Block {
     pub alignment: Alignment,
     /// Edges of the column along the baseline.
     pub column: Range<f64>,
-    /// Space a lone line may take before it meets other text or the margins.
-    pub room: Option<Range<f64>>,
+    /// Free space before and after the column that the text may take.
+    pub room: [f64; 2],
+    /// How much further than the first line the next ones start.
+    pub indent: f64,
+    /// For each line, whether its words may move to the next one and back.
+    pub runs_on: Vec<bool>,
     /// Distance between baselines, or a usual one for a single line.
     pub leading: f64,
 }
@@ -28,8 +35,19 @@ pub(super) struct Extent {
     pub size: f64,
     first_word: f64,
     one_word: bool,
+    /// All the letters are bold.
     bold: bool,
+    /// Whether the first and the last letter are bold.
+    bold_ends: [bool; 2],
     family: usize,
+}
+
+impl Extent {
+    /// Whether the next line is as bold as this one. Some words of a line can be
+    /// bold, and a bold sentence can end in the middle of a line.
+    fn same_weight(&self, next: &Self) -> bool {
+        self.bold == next.bold || self.bold_ends[1] == next.bold_ends[0]
+    }
 }
 
 impl PageContent {
@@ -49,14 +67,13 @@ impl PageContent {
         } else {
             up
         };
-        let (mut bold, mut all) = (0, 0);
+        let mut bold = Vec::with_capacity(line.cells.len());
         let mut families = [0usize; 3];
         let mut size: f64 = 0.0;
         for glyph in line.cells.iter().filter_map(|cell| cell.glyph) {
             let glyph = &self.glyphs[glyph];
             let font = self.shows[glyph.show].state.font;
-            all += 1;
-            bold += usize::from(font.is_some_and(|font| self.fonts[font].bold));
+            bold.push(font.is_some_and(|font| self.fonts[font].bold));
             families[font.map_or(0, |font| self.fonts[font].family as usize)] += 1;
             size = size.max(length(glyph.above));
         }
@@ -67,7 +84,8 @@ impl PageContent {
             size,
             first_word: end_of(word.wrapping_sub(1)),
             one_word: word == line.cells.len(),
-            bold: bold * 2 > all,
+            bold: bold.iter().all(|bold| *bold) && !bold.is_empty(),
+            bold_ends: [bold.first(), bold.last()].map(|bold| bold == Some(&true)),
             family: (0..3).max_by_key(|index| families[*index]).unwrap_or(0),
         }
     }
@@ -106,57 +124,236 @@ impl PageContent {
             .map(|lines| shape(lines, &extents))
             .collect();
         for block in &mut blocks {
-            if let [line] = block.lines[..]
-                && level(&lines[line])
-            {
-                self.place_alone(block, line, lines, &extents);
-            }
+            self.find_breaks(block, lines, &extents);
         }
-        blocks
+        self.stack(blocks, lines, &extents)
     }
 
-    /// The text around a lone line shows how it is aligned and how far it can grow.
-    fn place_alone(&self, block: &mut Block, index: usize, lines: &[Line], extents: &[Extent]) {
-        let line = extents[index];
-        let others = || {
-            extents
-                .iter()
-                .enumerate()
-                .filter(|(other, _)| *other != index && level(&lines[*other]))
-                .map(|(_, extent)| *extent)
+    /// Short lines right below each other, as in an address, are one text.
+    fn stack(&self, blocks: Vec<Block>, lines: &[Line], extents: &[Extent]) -> Vec<Block> {
+        let loose = |block: &Block| !block.runs_on.contains(&true);
+        // Cells of a table have others on their left or right.
+        let in_table = |index: usize| {
+            let line = extents[index];
+            extents.iter().enumerate().any(|(other, extent)| {
+                other != index
+                    && (extent.down - line.down).abs() < line.size * 0.5
+                    && level(&lines[other])
+            })
         };
-        let area = others().fold(line.start..line.end, |area, other| {
+        let mut blocks = blocks;
+        blocks.sort_by(|a, b| {
+            let down = |block: &Block| extents[block.lines[0]].down;
+            down(a).total_cmp(&down(b))
+        });
+        let mut output: Vec<Block> = Vec::with_capacity(blocks.len());
+        for block in blocks {
+            let above = output.iter_mut().rev().find(|above| {
+                let next = block.lines[0];
+                loose(above)
+                    && loose(&block)
+                    && same_look(self, &lines[above.lines[0]], &lines[next])
+                    && stacked(&above.lines, &block.lines, extents)
+                    && !starts_item(&lines[next].text())
+                    && !(above.lines.last().is_some_and(|last| in_table(*last)) && in_table(next))
+            });
+            if let Some(above) = above {
+                above.lines.extend(&block.lines);
+                *above = shape(std::mem::take(&mut above.lines), extents);
+                self.find_breaks(above, lines, extents);
+            } else {
+                output.push(block);
+            }
+        }
+        output.sort_by_key(|block| block.lines.iter().min().copied());
+        output
+    }
+
+    /// Tell full lines, whose sentence goes on in the next one, from lines that end
+    /// where the writer wanted, as in an address or a title. Text without any full
+    /// line can grow until it meets other text or the margin.
+    fn find_breaks(&self, block: &mut Block, lines: &[Line], extents: &[Extent]) {
+        let own: Vec<Extent> = block.lines.iter().map(|line| extents[*line]).collect();
+        let Range { start, end } = block.column;
+        let width = end - start;
+        let size = own[0].size;
+        if !block.lines.iter().all(|line| level(&lines[*line])) {
+            // Nothing is known about the space around turned text.
+            block.runs_on = vec![true; own.len()];
+            block.runs_on[own.len() - 1] = false;
+            if own.len() == 1 {
+                block.room = [0.0, FAR];
+            }
+            return;
+        }
+        let others: Vec<Extent> = (0..lines.len())
+            .filter(|index| !block.lines.contains(index) && level(&lines[*index]))
+            .map(|index| extents[index])
+            .collect();
+        if own.len() == 1 {
+            block.alignment = self.lone_alignment(own[0], &others);
+            let line = &lines[block.lines[0]];
+            if starts_item(&line.text()) {
+                block.indent = second_word(line);
+            }
+        }
+
+        // The free space on both sides.
+        let beside: Vec<Extent> = others
+            .iter()
+            .filter(|other| {
+                own.iter()
+                    .any(|line| (other.down - line.down).abs() < line.size * 0.7)
+            })
+            .copied()
+            .collect();
+        let gap = size * 0.5;
+        let near_left = beside
+            .iter()
+            .filter(|other| other.end <= start + 1.0)
+            .map(|other| other.end + gap)
+            .fold(f64::MIN, f64::max);
+        let near_right = beside
+            .iter()
+            .filter(|other| other.start >= end - 1.0)
+            .map(|other| other.start - gap)
+            .fold(f64::MAX, f64::min);
+        let [page_left, _, page_right, _] = self.page;
+        let margin = (start - page_left).max(0.0);
+        let wide = page_right - margin.min(36.0);
+        // Other lines that end at one place show the edge of the column.
+        let far = start + (wide - start) * 0.4;
+        let mut ends: Vec<f64> = others
+            .iter()
+            .chain(&own)
+            .filter(|line| line.start < end && line.end > (end - 1.0).max(far))
+            .map(|line| line.end)
+            .collect();
+        ends.sort_by(f64::total_cmp);
+        let edge = ends
+            .windows(3)
+            .find(|three| three[2] - three[0] < 1.0)
+            .map(|three| three[2])
+            // Centered text has its own width.
+            .filter(|_| block.alignment != Alignment::Center);
+        let right = edge.unwrap_or(wide).min(wide).min(near_right).max(end);
+        let left = others
+            .iter()
+            .map(|other| other.start)
+            .fold(start, f64::min)
+            .max(near_left)
+            .min(start);
+        // How wide a full line would be. The margins of a page are often alike.
+        let column = if matches!(block.alignment, Alignment::Left | Alignment::Justify) {
+            let margin = page_right - margin;
+            edge.unwrap_or(margin).min(margin).min(near_right) - start
+        } else {
+            let whole = page_right - page_left;
+            let from = if others.is_empty() {
+                page_left + whole * 0.12
+            } else {
+                left
+            };
+            let to = others
+                .iter()
+                .map(|other| other.end)
+                .reduce(f64::max)
+                .unwrap_or(page_right - whole * 0.12)
+                .min(near_right);
+            match block.alignment {
+                Alignment::Right => end - from,
+                _ => (to - (start + end) / 2.0).min((start + end) / 2.0 - from) * 2.0,
+            }
+        };
+
+        // Compare the space left in each line with the next word.
+        let pairs = || own.iter().zip(&own[1..]);
+        let spare: Vec<f64> = pairs()
+            .map(|(line, next)| {
+                let free = match block.alignment {
+                    Alignment::Left | Alignment::Justify => end - line.end,
+                    Alignment::Center | Alignment::Right => width - (line.end - line.start),
+                };
+                free - next.first_word - size * 0.2
+            })
+            .collect();
+        let tolerance = size * 0.1;
+        let goes_on: Vec<bool> = block
+            .lines
+            .windows(2)
+            .map(|pair| goes_on(&lines[pair[0]].text(), &lines[pair[1]].text()))
+            .collect();
+        let count = |full: bool| {
+            let breaks = spare.iter().zip(&goes_on);
+            breaks
+                .filter(|(spare, goes_on)| {
+                    if full {
+                        **spare <= tolerance && **goes_on
+                    } else {
+                        **spare > tolerance
+                    }
+                })
+                .count()
+        };
+        let (full, short) = (count(true), count(false));
+        let flowing = block.alignment == Alignment::Justify || full > short;
+        block.runs_on = pairs()
+            .zip(spare.iter().zip(&goes_on))
+            .zip(&block.lines)
+            .map(|(((line, next), (spare, goes_on)), index)| {
+                if entry(&lines[*index].text()) {
+                    return false;
+                }
+                if *spare > tolerance {
+                    // Some programs break lines early to even them out.
+                    return flowing && *goes_on && *spare < size * 2.0;
+                }
+                let taken = match block.alignment {
+                    Alignment::Left | Alignment::Justify => line.end - start,
+                    Alignment::Center | Alignment::Right => line.end - line.start,
+                };
+                *goes_on || flowing || taken + next.first_word + size * 0.2 > column
+            })
+            .chain([false])
+            .collect();
+        if block.runs_on.contains(&true) {
+            return;
+        }
+        block.room = match block.alignment {
+            Alignment::Left | Alignment::Justify => [0.0, right - end],
+            Alignment::Right => [start - left, 0.0],
+            Alignment::Center => {
+                let half = (start - left).min(right - end);
+                [half, half]
+            }
+        };
+    }
+
+    /// The text around a lone line shows how it is aligned.
+    fn lone_alignment(&self, line: Extent, others: &[Extent]) -> Alignment {
+        let area = others.iter().fold(line.start..line.end, |area, other| {
             area.start.min(other.start)..area.end.max(other.end)
         });
         let near = |a: f64, b: f64| (a - b).abs() < 1.0;
+        let count = |shared: &dyn Fn(&Extent) -> bool| others.iter().filter(|o| shared(o)).count();
         let middle = line.start + line.end;
+        let starts = count(&|other| near(other.start, line.start));
+        let ends = count(&|other| near(other.end, line.end));
         let inset = line.start - area.start > line.size;
-        block.alignment = if others().any(|other| near(other.start, line.start)) {
-            Alignment::Left
-        } else if inset
-            && [area.start + area.end, self.page[0] + self.page[2]]
-                .iter()
-                .any(|whole| near(middle, *whole))
-        {
+        // Numbers in a column can also have the same length.
+        if starts > 0 && starts >= ends || !inset {
+            return Alignment::Left;
+        }
+        let whole = [area.start + area.end, self.page[0] + self.page[2]];
+        if whole.iter().any(|whole| near(middle, *whole)) {
             Alignment::Center
-        } else if inset && others().any(|other| near(other.end, line.end)) {
+        } else if ends > 0 {
             Alignment::Right
-        } else if others().any(|other| near(other.start + other.end, middle)) {
+        } else if count(&|other| near(other.start + other.end, middle)) > 0 {
             Alignment::Center
         } else {
             Alignment::Left
-        };
-        let gap = line.size * 0.5;
-        let beside = |other: &Extent| (other.down - line.down).abs() < line.size * 0.7;
-        let start = others()
-            .filter(|other| beside(other) && other.end <= line.start + 1.0)
-            .map(|other| other.end + gap)
-            .fold(area.start, f64::max);
-        let end = others()
-            .filter(|other| beside(other) && other.start >= line.end - 1.0)
-            .map(|other| other.start - gap)
-            .fold(f64::INFINITY, f64::min);
-        block.room = Some(start.min(line.start)..end.max(line.end));
+        }
     }
 
     pub(super) fn describe(&self, lines: &[Line], blocks: &[Block], digest: [u8; 32]) -> PageText {
@@ -177,13 +374,18 @@ impl PageContent {
                     lines: block
                         .lines
                         .iter()
-                        .map(|line| TextLine {
+                        .zip(&block.runs_on)
+                        .map(|(line, runs_on)| TextLine {
                             text: lines[*line].text(),
                             baseline: self.baseline(&lines[*line]),
                             quad: self.quad(&lines[*line]),
+                            places: self.places(&lines[*line]),
+                            runs_on: *runs_on,
                         })
                         .collect(),
                     alignment: block.alignment,
+                    room: block.room,
+                    indent: block.indent,
                     size: length(glyph.above),
                     color: state.fill.rgb,
                     font: font.map(|font| font.name.clone()).unwrap_or_default(),
@@ -199,8 +401,21 @@ impl PageContent {
     }
 }
 
+/// Whether the words show that a sentence goes on in the next line. A capital or a
+/// number can begin something new.
+fn goes_on(line: &str, next: &str) -> bool {
+    let first = next.chars().find(|c| c.is_alphanumeric());
+    line.ends_with(['-', '\u{2010}', '\u{AD}'])
+        || first.is_some_and(|first| !first.is_uppercase() && !first.is_numeric())
+}
+
+/// A line of a table of contents, with dots before the page number.
+fn entry(line: &str) -> bool {
+    line.contains(". . .") || line.contains("....")
+}
+
 /// Whether a line runs straight to the right.
-pub(super) fn level(line: &Line) -> bool {
+fn level(line: &Line) -> bool {
     line.direction[0] > 0.9999
 }
 
@@ -217,7 +432,7 @@ fn continues(members: &[usize], extents: &[Extent], next: usize) -> bool {
     let size = last.size.max(next.size);
     let gap = next.down - last.down;
     if last.size.min(next.size) < size * 0.9
-        || last.bold != next.bold
+        || !last.same_weight(&next)
         || last.family != next.family
         // A list of numbers or names, not a sentence.
         || last.one_word && next.one_word
@@ -259,8 +474,49 @@ fn continues(members: &[usize], extents: &[Extent], next: usize) -> bool {
     room < next.first_word + size * 0.2
 }
 
+/// Whether lines stand right below others and share an edge or the middle with them.
+fn stacked(above: &[usize], below: &[usize], extents: &[Extent]) -> bool {
+    let (Some(first), Some(last)) = (above.first(), above.last()) else {
+        return false;
+    };
+    let (first, last, next) = (extents[*first], extents[*last], extents[below[0]]);
+    let size = last.size.max(next.size);
+    let gap = next.down - last.down;
+    let steady = |lines: &[usize]| {
+        let count = lines.len() - 1;
+        let leading = extents[lines[count]].down - extents[lines[0]].down;
+        count == 0 || (gap - leading / count as f64).abs() < gap * 0.08
+    };
+    if last.size.min(next.size) < size * 0.95
+        || !last.same_weight(&next)
+        || last.family != next.family
+        || !(size * 0.8..size * 1.5).contains(&gap)
+        || !steady(above)
+        || !steady(below)
+        || above
+            .iter()
+            .chain(below)
+            .all(|line| extents[*line].one_word)
+    {
+        return false;
+    }
+    let near = |a: f64, b: f64| (a - b).abs() < size * 0.35;
+    let shared = |edge: fn(&Extent) -> f64| {
+        near(edge(&first), edge(&next)) && near(edge(&last), edge(&next))
+    };
+    shared(|line| line.start) || shared(|line| line.end) || shared(|line| line.start + line.end)
+}
+
+/// Where the text of a list item starts, after its bullet or number.
+fn second_word(line: &Line) -> f64 {
+    let mut cells = line.cells.iter().skip_while(|cell| cell.text != " ");
+    cells
+        .find(|cell| cell.text != " ")
+        .map_or(0.0, |cell| cell.start)
+}
+
 /// Bullets and numbers begin a new paragraph.
-pub(super) fn starts_item(text: &str) -> bool {
+fn starts_item(text: &str) -> bool {
     let word = text.split(' ').next().unwrap_or("");
     let mut characters = word.chars();
     let Some(first) = characters.next() else {
@@ -319,7 +575,9 @@ fn shape(lines: Vec<usize>, extents: &[Extent]) -> Block {
         lines,
         alignment,
         column: start..end,
-        room: None,
+        room: [0.0; 2],
+        indent: all.get(1).map_or(0.0, |second| second.start - first.start),
+        runs_on: Vec::new(),
         leading,
     }
 }

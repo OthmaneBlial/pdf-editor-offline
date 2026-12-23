@@ -356,6 +356,128 @@ fn centered_and_turned_text_keep_their_axis() {
 }
 
 #[test]
+fn an_edited_text_is_compared_line_by_line() {
+    let document = page(
+        "BT /F1 12 Tf 14 TL 72 600 Td (The last general meeting was held more than a year ago in the town of) Tj T* \
+         (Brighton. I would like to remind you that the articles of our club) Tj T* \
+         (stipulate that one should be held every six months.) Tj ET",
+    );
+    let (_, block) = find(&document, 1, "general");
+    let compare = |text: &str| {
+        block
+            .compare(text)
+            .iter()
+            .map(|line| (line.from, line.changed, line.runs_on))
+            .collect::<Vec<_>>()
+    };
+    let text = block.text();
+    let same = [(0, false, true), (1, false, true), (2, false, false)];
+    assert_eq!(compare(&text), same);
+    // A word in the second line.
+    let more = text.replace("remind", "remind all of");
+    assert_eq!(
+        compare(&more),
+        [(0, false, true), (1, true, true), (2, false, false)]
+    );
+    // The writer breaks the second line.
+    let broken = text.replace("remind you", "remind\nyou");
+    assert_eq!(
+        compare(&broken),
+        [
+            (0, false, true),
+            (1, true, false),
+            (1, true, true),
+            (2, false, false)
+        ]
+    );
+    assert_eq!(compare("").len(), 1);
+    // There is always one entry per line.
+    let words: Vec<&str> = text.split([' ', '\n']).collect();
+    let mut state = 7u32;
+    for _ in 0..300 {
+        let mut edited = String::new();
+        for word in &words {
+            state = state.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            match (state >> 16) % 9 {
+                0 => edited.push('\n'),
+                1 => continue,
+                2 => edited.push_str("new "),
+                3 => edited.push(' '),
+                _ => {}
+            }
+            edited.push_str(word);
+            edited.push(if (state >> 20).is_multiple_of(7) {
+                '\n'
+            } else {
+                ' '
+            });
+        }
+        assert_eq!(
+            block.compare(&edited).len(),
+            edited.split('\n').count(),
+            "{edited}"
+        );
+    }
+}
+
+#[test]
+fn wanted_line_breaks_stay_and_full_lines_flow() {
+    // An address, a title on two lines, and a paragraph at the usual margins.
+    let mut document = page(
+        "BT /F1 12 Tf 14 TL 72 750 Td (Joanna Public) Tj T* (1 Hillside) Tj T* (Samplestead Hill) Tj T* (Wales) Tj ET \
+         BT /F1 12 Tf 14 TL 247.98 650 Td (A Short Guide to) Tj 9.01 -14 Td (Good Letters) Tj ET \
+         BT /F1 12 Tf 14 TL 72 600 Td (The last general meeting was held more than a year ago in the town of) Tj T* \
+         (Brighton. I would like to remind you that the articles of our club) Tj T* \
+         (stipulate that one should be held every six months.) Tj ET",
+    );
+    let runs = |document: &PdfDocument, part: &str| {
+        let (_, block) = find(document, 1, part);
+        let breaks: Vec<bool> = block.lines.iter().map(|line| line.runs_on).collect();
+        (block.text(), breaks)
+    };
+    assert_eq!(
+        runs(&document, "Joanna"),
+        (
+            "Joanna Public\n1 Hillside\nSamplestead Hill\nWales".to_owned(),
+            vec![false; 4]
+        )
+    );
+    assert_eq!(runs(&document, "Guide").1, [false, false]);
+    assert_eq!(runs(&document, "general").1, [true, true, false]);
+
+    // Shorter lines do not take words from the next one.
+    replace(&mut document, "Joanna Public", "Jo");
+    assert_eq!(
+        find(&document, 1, "Jo").1.text(),
+        "Jo\n1 Hillside\nSamplestead Hill\nWales"
+    );
+    // Longer ones grow instead of wrapping.
+    replace(
+        &mut document,
+        "1 Hillside",
+        "1234 Upper Hillside Gardens, second floor",
+    );
+    assert_eq!(find(&document, 1, "Jo").1.lines.len(), 4);
+    let (_, before) = find(&document, 1, "Guide");
+    let middle = |block: &TextBlock| block.lines[0].quad[0][0] + block.lines[0].quad[1][0];
+    replace(
+        &mut document,
+        "A Short Guide",
+        "A Rather Short but Useful Guide",
+    );
+    let (_, after) = find(&document, 1, "Guide");
+    assert_eq!(
+        after.text(),
+        "A Rather Short but Useful Guide to\nGood Letters"
+    );
+    assert!((middle(&before) - middle(&after)).abs() < 0.2);
+    // The words of a sentence flow.
+    replace(&mut document, "last general ", "");
+    let text = find(&document, 1, "meeting").1.text();
+    assert!(text.contains("town of Brighton. I\nwould"), "{text}");
+}
+
+#[test]
 fn lone_lines_follow_the_text_around_them() {
     // A centered title, a date at the right margin, two table cells and body text.
     let mut document = page(

@@ -339,6 +339,27 @@ impl PageContent {
         [0, 1].map(|axis| line.origin[axis] + line.direction[axis] * start)
     }
 
+    /// Where each character starts from the start of the line, and where the last ends.
+    pub(super) fn places(&self, line: &Line) -> Vec<f32> {
+        let first = line
+            .cells
+            .iter()
+            .map(|cell| cell.start)
+            .fold(f64::MAX, f64::min);
+        let place = |along: f64| ((along - first) * 100.0).round() as f32 / 100.0;
+        let mut places = Vec::with_capacity(line.cells.len() + 1);
+        for cell in &line.cells {
+            // Joined letters share their width.
+            let count = cell.text.chars().count();
+            for part in 0..count {
+                let within = (cell.end - cell.start) * part as f64 / count as f64;
+                places.push(place(cell.start + within));
+            }
+        }
+        places.extend(line.cells.last().map(|cell| place(cell.end)));
+        places
+    }
+
     pub(super) fn quad(&self, line: &Line) -> [[f64; 2]; 4] {
         let [u, v] = line.direction;
         let mut low = f64::MAX;
@@ -375,6 +396,19 @@ impl PageContent {
 impl Line {
     pub fn text(&self) -> String {
         self.cells.iter().map(|cell| cell.text.as_str()).collect()
+    }
+    /// Distances between words.
+    pub fn blanks(&self) -> impl Iterator<Item = f64> {
+        let cells = &self.cells;
+        cells
+            .iter()
+            .enumerate()
+            .filter(|(_, cell)| cell.text == " ")
+            .map(|(at, cell)| {
+                let before = at.checked_sub(1).map_or(cell.start, |at| cells[at].end);
+                let after = cells.get(at + 1).map_or(cell.end, |next| next.start);
+                after - before
+            })
     }
     fn anchor(&self) -> usize {
         self.cells.iter().find_map(|cell| cell.glyph).unwrap_or(0)

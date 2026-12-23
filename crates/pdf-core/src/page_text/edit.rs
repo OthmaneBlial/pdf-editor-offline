@@ -80,8 +80,6 @@ struct Plan {
 pub(super) struct Editor<'a> {
     document: &'a Document,
     pub content: &'a PageContent,
-    /// Right edges shared by several lines of the page.
-    pub edges: Vec<f64>,
     built_in: BTreeMap<Face, FontPlan<'static>>,
     /// Codes found for characters a font has not shown yet.
     codes: HashMap<(usize, char), Option<CodeInfo>>,
@@ -117,7 +115,6 @@ impl PdfDocument {
         let mut editor = Editor {
             document: &self.document,
             content: &content,
-            edges: edges(&content, &lines),
             built_in: BTreeMap::new(),
             codes: HashMap::new(),
             simple: BTreeMap::new(),
@@ -1172,20 +1169,6 @@ fn apply(matrix: Matrix, point: [f64; 2]) -> [f64; 2] {
         a * point[0] + c * point[1] + e,
         b * point[0] + d * point[1] + f,
     ]
-}
-
-/// Places where at least three upright lines end.
-fn edges(content: &PageContent, lines: &[Line]) -> Vec<f64> {
-    let mut ends: Vec<f64> = lines
-        .iter()
-        .filter(|line| line.direction[0] > 0.9999)
-        .map(|line| content.extent(line).end)
-        .collect();
-    ends.sort_by(f64::total_cmp);
-    ends.windows(3)
-        .filter(|three| three[2] - three[0] < 1.0)
-        .map(|three| three[2])
-        .collect()
 }
 
 fn code_bytes(code: u32, length: u8) -> Vec<u8> {

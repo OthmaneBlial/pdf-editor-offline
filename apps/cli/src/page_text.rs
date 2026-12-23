@@ -80,7 +80,11 @@ fn family(value: &str) -> std::result::Result<pdf_core::Family, String> {
 }
 
 pub(super) fn list(document: &PdfDocument, page: u32) -> Result<Value> {
-    let text = document.page_text(page)?;
+    let mut text = document.page_text(page)?;
+    for line in text.blocks.iter_mut().flat_map(|block| &mut block.lines) {
+        // Too much detail to read.
+        line.places.clear();
+    }
     Ok(json!({ "page": page, "blocks": text.blocks }))
 }
 

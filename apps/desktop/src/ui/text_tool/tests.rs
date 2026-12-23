@@ -247,7 +247,10 @@ fn look_and_place_change_and_can_be_undone() {
 
     // Drag the border by its lower edge.
     let map = robot.map();
-    let place = setting(&robot.context, &map, robot.draft().unwrap()).rect;
+    let draft = robot.draft().unwrap();
+    let place = Preview::new(&robot.context, &map, draft)
+        .set(&robot.context, &draft.text)
+        .rect;
     let grip = place.center_bottom() + vec2(0.0, EDGE - 2.0);
     robot.move_to(grip);
     robot.button(true);
@@ -365,6 +368,56 @@ fn a_text_is_deleted_or_replaced_everywhere() {
         app.text_tool.as_ref().unwrap().outcome.as_deref() == Some("This text was not found.")
     });
     assert_eq!(robot.app.selected().unwrap().status.revision, 2);
+}
+
+/// Rows on the screen while typing, with blanks where the page breaks lines.
+fn preview_rows(robot: &Robot, draft: &Draft) -> Vec<String> {
+    let preview = Preview::new(&robot.context, &robot.map(), draft);
+    let galley = preview.galley(&robot.context, &draft.text);
+    assert_eq!(
+        galley.text().chars().count(),
+        draft.text.chars().count(),
+        "the cursor would jump"
+    );
+    let rows: Vec<String> = galley.text().split('\n').map(str::to_owned).collect();
+    assert_eq!(rows.len(), galley.rows.len());
+    rows
+}
+
+#[test]
+fn typing_shows_the_lines_the_page_will_have() {
+    let mut robot = Robot::open("../../examples/sample_pdfs/letter.pdf");
+    let long = |block: &TextBlock| block.text().starts_with("This year");
+    for (from, to) in [
+        ("two tables", "two large wooden tables"),
+        ("the ", ""),
+        (", ", ",\n"),
+    ] {
+        let block = robot.texts().into_iter().find(long).unwrap();
+        robot.click_text(&block.text());
+        let draft = robot.draft().unwrap();
+        assert_eq!(preview_rows(&robot, draft).join("\n"), draft.text);
+        let mut changed = draft.clone();
+        changed.text = changed.text.replacen(from, to, 1);
+        assert_ne!(changed.text, block.text());
+        let expected = preview_rows(&robot, &changed);
+        let revision = changed.revision;
+        robot.app.text_tool.as_mut().unwrap().draft = Some(changed);
+        robot.key(Key::Enter, Modifiers::COMMAND);
+        robot.applied(revision + 1);
+        let shown: Vec<String> = robot
+            .texts()
+            .into_iter()
+            .flat_map(|block| block.lines)
+            .map(|line| line.text)
+            .collect();
+        for row in expected {
+            assert!(
+                shown.iter().any(|line| line == row.trim()),
+                "{row:?} is not a line of {shown:#?}"
+            );
+        }
+    }
 }
 
 #[test]
