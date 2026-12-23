@@ -400,8 +400,10 @@ impl EditorApp {
                     let done = run.total - run.left.len();
                     ui.add(
                         egui::ProgressBar::new(done as f32 / run.total.max(1) as f32)
-                            .text(format!("Page {done} of {}", run.total)),
+                            .fill(crate::style::palette(ui.visuals().dark_mode).selection)
+                            .desired_height(6.0),
                     );
+                    ui.label(format!("Page {done} of {}", run.total));
                 }
                 if let Some(text) = &dialog.done {
                     ui.add_space(12.0);

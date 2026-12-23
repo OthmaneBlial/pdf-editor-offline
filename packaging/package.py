@@ -125,6 +125,7 @@ Maintainer: Othmane BLIAL <OthmaneBlial@users.noreply.github.com>
 Installed-Size: {size}
 Depends: libc6 (>= 2.35), libgl1, libxkbcommon0, libxkbcommon-x11-0
 Recommends: libwayland-client0, xdg-desktop-portal
+Suggests: tesseract-ocr
 Section: text
 Priority: optional
 Homepage: https://github.com/OthmaneBlial/pdf-editor-offline

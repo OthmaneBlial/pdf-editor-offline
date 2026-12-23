@@ -4,10 +4,12 @@
 mod export;
 mod jpeg;
 mod metadata;
+mod ocr;
 mod png_image;
 mod redact;
 
 pub use export::{PictureFormat, encode_picture};
+pub use ocr::{Reader, has_text, reading_dpi};
 pub use redact::{
     Area, AreaRedaction, AreaRedactionReport, AreaSearch, MAX_AREAS, bounds, find_areas,
     redact_areas,

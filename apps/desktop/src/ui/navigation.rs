@@ -63,6 +63,7 @@ impl EditorApp {
             || self.protect_dialog.is_some()
             || self.redaction_dialog.is_some()
             || self.areas_dialog.is_some()
+            || self.ocr_dialog.is_some()
             || self.merge_dialog.is_some()
             || self.split_dialog.is_some()
     }

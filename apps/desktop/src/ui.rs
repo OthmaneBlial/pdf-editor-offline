@@ -18,6 +18,7 @@ mod metadata;
 mod navigation;
 mod notes;
 mod numbering;
+mod ocr;
 mod organizer;
 mod pages;
 mod palette;
@@ -110,6 +111,7 @@ enum Action {
     Protect,
     Unprotect,
     Redact,
+    ReadScans,
     RedactText,
     RedactImages,
     Split,
@@ -183,6 +185,7 @@ pub struct EditorApp {
     protect_dialog: Option<protect::Dialog>,
     redaction_dialog: Option<redaction::Dialog>,
     areas_dialog: Option<areas::Dialog>,
+    ocr_dialog: Option<ocr::Dialog>,
     split_dialog: Option<split::Dialog>,
     merge_dialog: Option<merge::Dialog>,
     pending_open: Option<password::Opening>,
@@ -261,6 +264,7 @@ impl EditorApp {
             protect_dialog: None,
             redaction_dialog: None,
             areas_dialog: None,
+            ocr_dialog: None,
             split_dialog: None,
             merge_dialog: None,
             pending_open: None,
@@ -381,6 +385,7 @@ impl EditorApp {
                     status,
                     report,
                 } => self.accept_redacted(id, path, status, report, context),
+                Event::PageRead { id, page, words } => self.accept_read(id, page, words),
                 Event::AreasFound { id, areas } => self.accept_found(id, areas, context),
                 Event::AreasRedacted {
                     id,
@@ -524,6 +529,7 @@ impl EditorApp {
                         }
                     }
                     self.text_updated(id, status.revision);
+                    self.ocr_updated(id, status.revision);
                     if let Some(d) = self.numbering_dialog.as_mut().filter(|d| d.key.tab == id) {
                         if d.submitting {
                             self.numbering_dialog = None;
@@ -715,6 +721,9 @@ impl EditorApp {
                     if self.areas_dialog.as_ref().is_some_and(|d| d.tab == id) {
                         self.areas_dialog = None;
                     }
+                    if self.ocr_dialog.as_ref().is_some_and(|d| d.tab == id) {
+                        self.ocr_dialog = None;
+                    }
                     if self
                         .vector_dialog
                         .as_ref()
@@ -844,7 +853,8 @@ impl EditorApp {
                     if task.is_none()
                         && (self.export_refused(id, &message)
                             || self.protection_refused(id, &message)
-                            || self.areas_refused(id, &message))
+                            || self.areas_refused(id, &message)
+                            || self.ocr_refused(id, &message))
                     {
                         continue;
                     }
@@ -1239,6 +1249,7 @@ impl EditorApp {
         self.protect_dialog = None;
         self.redaction_dialog = None;
         self.areas_dialog = None;
+        self.ocr_dialog = None;
         self.merge_dialog = None;
         self.split_dialog = None;
         self.overlay_dialog = None;
@@ -1563,6 +1574,7 @@ impl EditorApp {
             Action::Protect => self.open_protection(),
             Action::Unprotect => self.remove_password(),
             Action::Redact => self.open_areas(),
+            Action::ReadScans => self.open_ocr(),
             Action::RedactText => self.open_redaction(),
             Action::RedactImages => self.open_image_redaction(),
             Action::Split => self.open_split(),
@@ -1627,6 +1639,7 @@ impl eframe::App for EditorApp {
         self.export_dialog_ui(&context);
         self.protection_dialog_ui(&context);
         self.areas_dialog_ui(&context);
+        self.ocr_dialog_ui(&context);
         self.redaction_dialog_ui(&context);
         self.split_dialog_ui(&context);
         self.notes_dialog_ui(&context);

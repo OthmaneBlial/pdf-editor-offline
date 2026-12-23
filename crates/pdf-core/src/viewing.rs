@@ -46,6 +46,39 @@ impl PdfDocument {
             .map_err(|_| Error::Refused("decrypted page text could not be positioned"))
     }
 
+    /// Text of pages as a reader sees it, with the spaces and lines of the page. `original`
+    /// holds the bytes this document was opened from.
+    pub fn read_text(&self, original: &[u8], pages: &[u32]) -> Result<Vec<String>> {
+        self.validate_selection(pages)?;
+        let rewritten = if self.encrypted_input {
+            Some(self.decrypted_view_bytes()?)
+        } else if self.repaired {
+            Some(self.verified_bytes()?)
+        } else {
+            None
+        };
+        let indexes = pages
+            .iter()
+            .map(|page| *page as usize - 1)
+            .collect::<Vec<_>>();
+        let read = pdf_render::page_texts(rewritten.as_deref().unwrap_or(original), &indexes).ok();
+        let mut read = read.unwrap_or_default().into_iter();
+        let (mut texts, mut total) = (Vec::with_capacity(pages.len()), 0usize);
+        for page in pages {
+            let text = match read.next() {
+                Some(Ok(text)) => text,
+                // Text can often be read where the page cannot be drawn.
+                _ => self.extract_text(&[*page])?,
+            };
+            total = total.saturating_add(text.len());
+            if total > MAX_INPUT_BYTES {
+                return Err(Error::Limit("extracted text exceeds 128 MiB"));
+            }
+            texts.push(text);
+        }
+        Ok(texts)
+    }
+
     fn decrypted_view_bytes(&self) -> Result<Vec<u8>> {
         let bytes = save::serialize_bounded(&self.document, MAX_INPUT_BYTES)?;
         let reopened = Self::load(&bytes, None)?;

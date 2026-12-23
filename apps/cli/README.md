@@ -528,5 +528,16 @@ pdf-editor-offline redact-areas letter.pdf --area 1:50,700,300,720 -o public.pdf
 Works on every page that can be drawn. A page with a box becomes one picture (`--dpi`, 200
 by default); its other words stay searchable unless `--pictures-only` is given. Document
 properties, attachments, scripts and links to web addresses are removed from the whole copy.
-Words inside scanned pictures are not found: give their area. Look at the copy before you
-share it.
+Words inside scanned pictures are not found: give their area, or run `ocr` first. Look at
+the copy before you share it.
+
+## Read the text in scans
+
+```sh
+pdf-editor-offline ocr scan.pdf --languages eng+fra -o searchable.pdf
+```
+
+Needs [Tesseract](https://github.com/tesseract-ocr/tesseract) and its language data on the
+same computer. Nothing is sent anywhere. The pages look the same afterwards; the words lie
+over them without being painted. Pages that have text already are left alone unless `--all`
+is given. Recognition makes mistakes, more of them with poor scans, handwriting and formulas.

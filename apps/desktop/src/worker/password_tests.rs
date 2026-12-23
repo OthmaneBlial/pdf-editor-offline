@@ -90,7 +90,7 @@ fn password_retry_keeps_ciphertext_and_never_writes_a_recovery_snapshot() {
     assert!(docs[&1].session_only());
     let read = docs[&1].read(ReadOperation::Text { page: 1 }).unwrap();
     assert!(
-        matches!(read.0, DocumentResult::Text { text, .. } if text == PdfDocument::from_bytes(&plain, None).unwrap().extract_text(&[1]).unwrap())
+        matches!(read.0, DocumentResult::Text { text, .. } if text == pdf_render::page_layout(&plain, 0).unwrap().text() && !text.is_empty())
     );
     assert!(docs.get_mut(&1).unwrap().edit(Edit::Rotate(1, 90)).is_err());
     assert!(docs[&1].prepare_save().is_err());

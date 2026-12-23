@@ -12,6 +12,7 @@ use hayro::hayro_interpret::{
 };
 use hayro::hayro_syntax::{LoadPdfError, Pdf};
 use hayro::kurbo::{Affine, BezPath, Point, Rect};
+use std::panic::AssertUnwindSafe;
 
 /// Glyphs retained for one page. Longer pages are cut and marked as truncated.
 pub const MAX_LAYOUT_GLYPHS: usize = 60_000;
@@ -20,6 +21,8 @@ const MAX_GLYPH_BYTES: usize = 32;
 const ASCENT: f64 = 800.0;
 const DESCENT: f64 = -200.0;
 const UNITS: f64 = 1000.0;
+/// A gap this wide between two letters, in letter heights, is a space.
+const WORD_GAP: f64 = 0.12;
 
 /// One visible or invisible glyph, or a space inferred from a gap.
 #[derive(Debug, Clone, PartialEq)]
@@ -62,15 +65,40 @@ pub fn page_layout(bytes: &[u8], page_index: usize) -> Result<PageLayout, Render
     if bytes.len() > MAX_INPUT_BYTES {
         return Err(RenderError::InputTooLarge);
     }
-    std::panic::catch_unwind(|| layout_inner(bytes, page_index))
+    std::panic::catch_unwind(|| layout_inner(&open(bytes)?, page_index))
         .map_err(|_| RenderError::RendererFailed)?
 }
 
-fn layout_inner(bytes: &[u8], page_index: usize) -> Result<PageLayout, RenderError> {
-    let pdf = Pdf::new(bytes.to_vec()).map_err(|error| match error {
+/// Plain text of several zero-based pages, opening the document once. A page that cannot be
+/// read gives an error of its own.
+pub fn page_texts(
+    bytes: &[u8],
+    pages: &[usize],
+) -> Result<Vec<Result<String, RenderError>>, RenderError> {
+    if bytes.len() > MAX_INPUT_BYTES {
+        return Err(RenderError::InputTooLarge);
+    }
+    let failed = |_| RenderError::RendererFailed;
+    let pdf = std::panic::catch_unwind(|| open(bytes)).map_err(failed)??;
+    let read = |page: &usize| {
+        let layout = AssertUnwindSafe(|| layout_inner(&pdf, *page));
+        let layout = std::panic::catch_unwind(layout).map_err(failed)??;
+        if layout.truncated {
+            return Err(RenderError::TooManyLetters);
+        }
+        Ok(layout.text())
+    };
+    Ok(pages.iter().map(read).collect())
+}
+
+fn open(bytes: &[u8]) -> Result<Pdf, RenderError> {
+    Pdf::new(bytes.to_vec()).map_err(|error| match error {
         LoadPdfError::Invalid => RenderError::InvalidPdf,
         LoadPdfError::Decryption(_) => RenderError::PasswordRequired,
-    })?;
+    })
+}
+
+fn layout_inner(pdf: &Pdf, page_index: usize) -> Result<PageLayout, RenderError> {
     let page = pdf
         .pages()
         .get(page_index)
@@ -129,14 +157,21 @@ impl Collector {
                 hayro::hayro_interpret::hayro_cmap::BfString::String(value) => value,
             }
             .chars()
-            .map(|value| {
-                if value == '\u{a0}' || value.is_control() {
-                    ' '
-                } else {
-                    value
+            .fold(String::new(), |mut text, value| {
+                match value {
+                    // Joined letters are searched and copied as single ones.
+                    '\u{fb00}' => text.push_str("ff"),
+                    '\u{fb01}' => text.push_str("fi"),
+                    '\u{fb02}' => text.push_str("fl"),
+                    '\u{fb03}' => text.push_str("ffi"),
+                    '\u{fb04}' => text.push_str("ffl"),
+                    '\u{fb05}' | '\u{fb06}' => text.push_str("st"),
+                    '\u{a0}' => text.push(' '),
+                    value if value.is_control() => text.push(' '),
+                    value => text.push(value),
                 }
-            })
-            .collect();
+                text
+            });
             if text.is_empty() || text.len() > MAX_GLYPH_BYTES {
                 continue;
             }
@@ -223,19 +258,91 @@ fn join(previous: &Placed, next: &Placed) -> Join {
     if forward > size * 3.0 {
         return Join::Line;
     }
-    if forward > size * 0.18 && !previous.text.ends_with(' ') && !next.text.starts_with(' ') {
+    if forward > size * WORD_GAP && !previous.text.ends_with(' ') && !next.text.starts_with(' ') {
         Join::Space
     } else {
         Join::Same
     }
 }
 
+/// The mark that a letter of its own, such as "¨", stands for over another letter.
+fn accent(text: &str) -> Option<char> {
+    let mut letters = text.chars();
+    let mark = match letters.next()? {
+        '`' => '\u{300}',
+        '\u{b4}' => '\u{301}',
+        '^' | '\u{2c6}' => '\u{302}',
+        '~' | '\u{2dc}' => '\u{303}',
+        '\u{af}' | '\u{2c9}' => '\u{304}',
+        '\u{2d8}' => '\u{306}',
+        '\u{2d9}' => '\u{307}',
+        '\u{a8}' => '\u{308}',
+        '\u{2da}' => '\u{30a}',
+        '\u{2dd}' => '\u{30b}',
+        '\u{2c7}' => '\u{30c}',
+        '\u{b8}' => '\u{327}',
+        '\u{2db}' => '\u{328}',
+        mark @ '\u{300}'..='\u{36f}' => mark,
+        _ => return None,
+    };
+    letters.next().is_none().then_some(mark)
+}
+
+/// Older documents paint "ä" as two letters on top of each other. Read them as one.
+fn merge_accents(glyphs: Vec<Placed>) -> Vec<Placed> {
+    let over = |mark: &Placed, letter: &Placed| {
+        let direction = letter.direction();
+        let width = direction.hypot();
+        if width <= f64::EPSILON || mark.direction().dot(direction) <= 0.0 {
+            return false;
+        }
+        let along = direction / width;
+        let offset = mark.quad[0].midpoint(mark.quad[1]) - letter.quad[0];
+        let center = along.dot(offset) / width;
+        (0.1..=0.95).contains(&center) && along.cross(offset).abs() < letter.height() * 0.5
+    };
+    let joined = |mark: char, letter: &str| {
+        let mut letters = letter.chars();
+        let base = match letters.next()? {
+            '\u{131}' => 'i',
+            '\u{237}' => 'j',
+            base => base,
+        };
+        if letters.next().is_some() {
+            return None;
+        }
+        unicode_normalization::char::compose(base, mark)
+    };
+    let mut output: Vec<Placed> = Vec::with_capacity(glyphs.len());
+    for glyph in glyphs {
+        if let Some(last) = output.last_mut() {
+            let both = if let Some(mark) = accent(&last.text).filter(|_| over(last, &glyph)) {
+                joined(mark, &glyph.text).map(|text| (text, glyph.quad))
+            } else if let Some(mark) = accent(&glyph.text).filter(|_| over(&glyph, last)) {
+                joined(mark, &last.text).map(|text| (text, last.quad))
+            } else {
+                None
+            };
+            if let Some((text, quad)) = both {
+                *last = Placed {
+                    text: text.into(),
+                    quad,
+                };
+                continue;
+            }
+        }
+        output.push(glyph);
+    }
+    output
+}
+
 fn assemble(collector: Collector) -> PageLayout {
-    let mut output: Vec<LayoutGlyph> = Vec::with_capacity(collector.glyphs.len());
+    let glyphs = merge_accents(collector.glyphs);
+    let mut output: Vec<LayoutGlyph> = Vec::with_capacity(glyphs.len());
     let mut line = 0u32;
     let points = |quad: [Point; 4]| quad.map(|point| [point.x as f32, point.y as f32]);
     let mut previous: Option<&Placed> = None;
-    for glyph in &collector.glyphs {
+    for glyph in &glyphs {
         if let Some(previous) = previous {
             match join(previous, glyph) {
                 Join::Same => {}
@@ -262,5 +369,59 @@ fn assemble(collector: Collector) -> PageLayout {
     PageLayout {
         glyphs: output,
         truncated: collector.truncated,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn placed(text: &str, left: f64, right: f64) -> Placed {
+        let point = Point::new;
+        Placed {
+            text: text.into(),
+            quad: [
+                point(left, 0.0),
+                point(right, 0.0),
+                point(right, 10.0),
+                point(left, 10.0),
+            ],
+        }
+    }
+
+    fn text(glyphs: Vec<Placed>) -> String {
+        let collector = Collector {
+            glyphs,
+            ..Collector::default()
+        };
+        assemble(collector).text()
+    }
+
+    #[test]
+    fn accents_painted_on_their_own_join_the_letter() {
+        let word = vec![
+            placed("t", 0.0, 4.0),
+            placed("\u{a8}", 4.5, 8.5),
+            placed("a", 4.0, 9.0),
+            placed("t", 9.0, 13.0),
+        ];
+        assert_eq!(text(word), "tät");
+        let dotless = vec![placed("\u{b4}", 0.0, 3.0), placed("\u{131}", 0.0, 3.0)];
+        assert_eq!(text(dotless), "í");
+        let below = vec![placed("c", 0.0, 4.0), placed("\u{b8}", 0.2, 4.2)];
+        assert_eq!(text(below), "ç");
+        // Beside a letter it stays what it is.
+        let beside = vec![placed("~", 0.0, 5.0), placed("a", 5.0, 10.0)];
+        assert_eq!(text(beside), "~a");
+    }
+
+    #[test]
+    fn narrow_spaces_of_tight_lines_are_spaces() {
+        let words = vec![
+            placed("a", 0.0, 5.0),
+            placed("b", 6.4, 11.0),
+            placed("c", 11.5, 15.0),
+        ];
+        assert_eq!(text(words), "a bc");
     }
 }

@@ -265,6 +265,10 @@ pub enum Mutation {
         position: u32,
         pdf_bytes_len: u32,
     },
+    /// A JSON list of word layers follows the PDF in the payload.
+    Words {
+        words_bytes_len: u32,
+    },
     Move {
         page: u32,
         earlier: bool,
@@ -434,6 +438,12 @@ pub struct LayoutReport {
 }
 
 impl LayoutReport {
+    /// Whether there is more on the page than a number or a stamp.
+    pub fn has_text(&self) -> bool {
+        let layout = pdf_render::PageLayout::from(self.clone());
+        pdf_convert::has_text(&layout)
+    }
+
     /// Check a child response before the interface uses it.
     pub fn validate(&self) -> Result<(), String> {
         if self.glyphs.len() > pdf_render::MAX_LAYOUT_GLYPHS * 2 {
@@ -870,6 +880,25 @@ fn execute(request: Request) -> Result<Reply, String> {
         }
         .map_err(|e| e.to_string())?;
         return document_reply(document, Some(*page as usize - 1));
+    }
+    if let Operation::Edit {
+        mutation: Mutation::Words { words_bytes_len },
+    } = &operation
+    {
+        let split = request
+            .payload
+            .len()
+            .checked_sub(*words_bytes_len as usize)
+            .filter(|split| *split > 0 && *words_bytes_len > 0)
+            .ok_or("The words are missing")?;
+        let (pdf, words) = request.payload.split_at(split);
+        let layers: Vec<pdf_core::WordLayer> =
+            serde_json::from_slice(words).map_err(|error| error.to_string())?;
+        let mut document = PdfDocument::from_bytes(pdf, None).map_err(|error| error.to_string())?;
+        document
+            .add_words(&layers)
+            .map_err(|error| error.to_string())?;
+        return document_reply(document, None);
     }
     if let Operation::Edit {
         mutation: Mutation::InsertPages {
@@ -1436,9 +1465,19 @@ fn read_reply(
             )
         }
         ReadOperation::Text { page } => {
-            let mut text = document
-                .extract_text(&[page])
-                .map_err(|error| error.to_string())?;
+            let layout = (page as usize)
+                .checked_sub(1)
+                .and_then(|index| match original {
+                    Some(original) => pdf_render::page_layout(original, index).ok(),
+                    None => document.decrypted_page_layout(index).ok(),
+                });
+            let mut text = match layout {
+                Some(layout) if !layout.truncated => layout.text(),
+                // Text can often be read where the page cannot be drawn, and in full.
+                _ => document
+                    .extract_text(&[page])
+                    .map_err(|error| error.to_string())?,
+            };
             let truncated = text.len() > MAX_TEXT_BYTES;
             if truncated {
                 let mut end = MAX_TEXT_BYTES;
@@ -1622,6 +1661,7 @@ fn apply(document: &mut PdfDocument, mutation: Mutation) -> Result<Option<usize>
         | Mutation::Watermark { .. }
         | Mutation::ImageOverlay { .. }
         | Mutation::InsertPages { .. }
+        | Mutation::Words { .. }
         | Mutation::ReplaceImage { .. } => {
             return Err("Text font payload was not split before PDF parsing".into());
         }

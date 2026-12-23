@@ -251,3 +251,50 @@ fn redaction_by_area_and_by_words_leaves_nothing_behind() {
     assert!(report["found"].as_u64().unwrap() > 0);
     assert!(!text(&output).contains(&word));
 }
+
+/// A program that speaks like Tesseract and always sees the same two words.
+#[cfg(unix)]
+#[test]
+fn a_scan_is_read_with_the_installed_program() {
+    use std::os::unix::fs::PermissionsExt;
+    let place = tempfile::tempdir().unwrap();
+    let program = place.path().join("tesseract");
+    let script = r#"#!/bin/sh
+if [ "$1" = --list-langs ]; then printf 'List (1):\neng\n'; exit; fi
+cat > /dev/null
+printf 'head\n5\t1\t1\t1\t1\t1\t300\t300\t200\t50\t95\tRecognizable\n5\t1\t1\t1\t1\t2\t520\t300\t200\t50\t95\thandwriting\n'
+"#;
+    std::fs::write(&program, script).unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let input = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/fixtures/pdfs/image-scan.pdf"
+    );
+    let output = place.path().join("read.pdf");
+    let run = |input: &std::path::Path, output: &std::path::Path, extra: &[&str]| {
+        std::process::Command::new(env!("CARGO_BIN_EXE_pdf-editor-offline"))
+            .env("PATH", place.path())
+            .args(["--json", "ocr"])
+            .arg(input)
+            .arg("-o")
+            .arg(output)
+            .args(extra)
+            .output()
+            .unwrap()
+    };
+    let refused = run(input.as_ref(), &output, &["--languages", "xyz"]);
+    assert_eq!(refused.status.code(), Some(4));
+    let done = run(input.as_ref(), &output, &[]);
+    let report: serde_json::Value = serde_json::from_slice(&done.stdout).unwrap();
+    assert_eq!(report["ok"], true, "{report}");
+    assert_eq!(report["data"]["words"], 2);
+    let bytes = std::fs::read(&output).unwrap();
+    let text = pdf_render::page_layout(&bytes, 0).unwrap().text();
+    assert_eq!(text.trim(), "Recognizable handwriting");
+    // Existing files stay, and pages with text are left alone.
+    assert!(!run(input.as_ref(), &output, &[]).status.success());
+    let again = run(&output, &place.path().join("again.pdf"), &[]);
+    let report: serde_json::Value = serde_json::from_slice(&again.stdout).unwrap();
+    assert_eq!(report["ok"], false);
+    assert!(!place.path().join("again.pdf").exists());
+}

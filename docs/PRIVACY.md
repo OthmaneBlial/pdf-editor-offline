@@ -8,6 +8,8 @@ File → Recovery lists retained sessions without automatically opening their do
 
 Project pages, dependency downloads, release downloads, and the optional npm installer use the network. These are distribution resources, separate from PDF processing. The npm wrapper downloads a native CLI binary; it does not process documents.
 
-Future OCR, converters, certificate handling, and collaboration must publish their local data lifecycle and prerequisites before they become supported workflows. No cloud fallback is permitted silently.
+Reading the text in scans starts the Tesseract program installed on the same computer. The desktop passes page pictures to it directly, without files. The CLI keeps one page picture at a time in a private temporary folder and deletes it.
+
+Future converters, certificate handling, and collaboration must publish their local data lifecycle and prerequisites before they become supported workflows. No cloud fallback is permitted silently.
 
 The source behavior is inspectable, but comprehensive automated no-egress verification for every platform remains a release gate. See the [threat model](THREAT_MODEL.md) and [known limitations](KNOWN_LIMITATIONS.md).

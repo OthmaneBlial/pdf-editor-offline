@@ -75,7 +75,7 @@ fn actual_limited_child_opens_all_four_tiers_and_returns_only_read_only_view_dat
         );
         let text = unlock(&cipher, "synthetic-reader", ReadOperation::Text { page: 1 });
         assert!(
-            matches!(result(&text), DocumentResult::Text { text, truncated: false } if text == pdf_core::PdfDocument::from_bytes(&plain, None).unwrap().extract_text(&[1]).unwrap())
+            matches!(result(&text), DocumentResult::Text { text, truncated: false } if text == pdf_render::page_layout(&plain, 0).unwrap().text() && !text.is_empty())
         );
         assert!(
             unlock(&cipher, "synthetic-reader", ReadOperation::Metadata)

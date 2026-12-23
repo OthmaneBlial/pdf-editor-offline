@@ -94,6 +94,7 @@ impl Entry {
             Action::Sanitize => i::SHIELD,
             Action::Export => i::DOWNLOAD,
             Action::Protect | Action::Unprotect => i::LOCK,
+            Action::ReadScans => i::SCAN_TEXT,
             Action::View(ViewMode::Continuous) => i::GALLERY_VERTICAL,
             Action::View(ViewMode::Single) => i::SQUARE,
             Action::View(ViewMode::Spread) => i::BOOK_OPEN,
@@ -150,6 +151,7 @@ impl Entry {
             Action::Sanitize => "metadata privacy clean sanitize attachments scripts",
             Action::Export => "convert picture image png jpg jpeg text txt markdown photos",
             Action::Protect => "encrypt lock secure secret",
+            Action::ReadScans => "ocr recognize recognition searchable tesseract picture",
             Action::Unprotect => "decrypt unlock",
             Action::Theme => "light night mode color",
             Action::Shortcuts => "help keys",
@@ -217,6 +219,8 @@ pub(super) const COMMANDS: &[Entry] = &[
     entry(Menu::Edit, "Edit existing text…", Action::ContentText).group(),
     entry(Menu::Edit, "Replace an image…", Action::ReplaceImage),
     entry(Menu::Edit, "Fill in the form…", Action::Forms),
+    entry(Menu::Edit, "Read text in scans…", Action::ReadScans)
+        .help("Makes scanned pages searchable, on this computer."),
     entry(Menu::Edit, "Flatten the form", Action::Flatten(true))
         .help("The answers become ordinary page content, so nobody can change them as fields."),
     entry(Menu::Edit, "Search text", Action::Search).group(),
@@ -337,6 +341,7 @@ impl EditorApp {
             | Action::ReplaceImage => settled && editable,
             Action::Sanitize
             | Action::Redact
+            | Action::ReadScans
             | Action::RedactText
             | Action::RedactImages
             | Action::Split
@@ -464,6 +469,7 @@ mod tests {
             ("page delete", Action::DeletePages),
             ("comment", Action::Notes),
             ("black out", Action::Redact),
+            ("ocr", Action::ReadScans),
             ("photo to pdf", Action::Images),
         ] {
             assert_eq!(

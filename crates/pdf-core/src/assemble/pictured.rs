@@ -2,8 +2,9 @@
 
 use super::{annotations, catalog_mut, dictionary, entry, forms, references, resolve, tags};
 use crate::words::{Letters, PageWord};
-use crate::{Error, PdfDocument, Result, structure};
+use crate::{Error, PageInfo, PdfDocument, Result, structure};
 use lopdf::{Dictionary, Object, ObjectId, Stream, dictionary};
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
 /// Pixels as they are written into the file.
@@ -29,7 +30,7 @@ pub struct PagePicture {
 }
 
 /// The visible part of a page and how it lies on the screen.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct PageFrame {
     /// The corner shown at the top left, in page points.
     pub origin: [f64; 2],
@@ -41,6 +42,11 @@ pub struct PageFrame {
 }
 
 impl PageFrame {
+    /// The page point shown at a place, in points from the top left corner.
+    pub fn point(&self, [x, y]: [f64; 2]) -> [f64; 2] {
+        [0, 1].map(|axis| self.origin[axis] + x * self.right[axis] - y * self.up[axis])
+    }
+
     /// The shown box around an upright box of the page: left, top, right and bottom in
     /// points from the top left corner.
     pub fn shown(&self, [x0, y0, x1, y1]: [f64; 4]) -> [f64; 4] {
@@ -61,6 +67,35 @@ impl PageFrame {
     }
 }
 
+impl PageInfo {
+    /// How the page lies on the screen.
+    pub fn frame(&self) -> Result<PageFrame> {
+        let edge = |axis: usize| {
+            [
+                f64::from(self.media_box[axis].max(self.crop_box[axis])),
+                f64::from(self.media_box[axis + 2].min(self.crop_box[axis + 2])),
+            ]
+        };
+        let ([x0, x1], [y0, y1]) = (edge(0), edge(1));
+        if x1 <= x0 || y1 <= y0 {
+            return Err(Error::Refused("the page has no visible area"));
+        }
+        let (width, height) = (x1 - x0, y1 - y0);
+        let (origin, right, up, size) = match self.rotation {
+            0 => ([x0, y1], [1.0, 0.0], [0.0, 1.0], [width, height]),
+            90 => ([x0, y0], [0.0, 1.0], [-1.0, 0.0], [height, width]),
+            180 => ([x1, y0], [-1.0, 0.0], [0.0, -1.0], [width, height]),
+            _ => ([x1, y1], [0.0, -1.0], [1.0, 0.0], [height, width]),
+        };
+        Ok(PageFrame {
+            origin,
+            right,
+            up,
+            size,
+        })
+    }
+}
+
 /// What was taken off the pages.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct PicturedReport {
@@ -73,30 +108,7 @@ impl PdfDocument {
     /// How a page lies on the screen.
     pub fn page_frame(&self, page: u32) -> Result<PageFrame> {
         self.validate_selection(&[page])?;
-        let info = &self.info()?.pages[page as usize - 1];
-        let edge = |axis: usize| {
-            [
-                f64::from(info.media_box[axis].max(info.crop_box[axis])),
-                f64::from(info.media_box[axis + 2].min(info.crop_box[axis + 2])),
-            ]
-        };
-        let ([x0, x1], [y0, y1]) = (edge(0), edge(1));
-        if x1 <= x0 || y1 <= y0 {
-            return Err(Error::Refused("the page has no visible area"));
-        }
-        let (width, height) = (x1 - x0, y1 - y0);
-        let (origin, right, up, size) = match info.rotation {
-            0 => ([x0, y1], [1.0, 0.0], [0.0, 1.0], [width, height]),
-            90 => ([x0, y0], [0.0, 1.0], [-1.0, 0.0], [height, width]),
-            180 => ([x1, y0], [-1.0, 0.0], [0.0, -1.0], [width, height]),
-            _ => ([x1, y1], [0.0, -1.0], [1.0, 0.0], [height, width]),
-        };
-        Ok(PageFrame {
-            origin,
-            right,
-            up,
-            size,
-        })
+        self.info()?.pages[page as usize - 1].frame()
     }
 
     /// Replace the content of pages by pictures. Fields and marks of those pages are part

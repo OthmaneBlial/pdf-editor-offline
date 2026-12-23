@@ -33,7 +33,11 @@ for _ in {1..60}; do
 done
 if [ -z "$window" ]; then echo "No window appeared"; cat "$folder/log"; exit 1; fi
 xdotool windowsize "$window" 1400 900
-xdotool windowfocus "$window"
+# A slow computer needs a moment before the new window accepts the keyboard.
+for _ in {1..60}; do
+  xdotool windowfocus "$window" 2>/dev/null && break
+  sleep 0.5
+done
 sleep 8
 shot "$folder/open.png"
 # Turn the page with the command search, as a person would.

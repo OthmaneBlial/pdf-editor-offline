@@ -1102,6 +1102,51 @@ impl WorkingDocument {
         ))
     }
 
+    /// Words in the picture of a page, or nothing when it has text already.
+    pub fn read_page(
+        &self,
+        revision: u64,
+        page: u32,
+        reader: &pdf_convert::Reader,
+        languages: &[String],
+        all: bool,
+    ) -> Result<Option<Vec<pdf_core::PageWord>>, String> {
+        if revision != self.current.revision {
+            return Err("The document changed. Try again.".into());
+        }
+        let info = (page as usize)
+            .checked_sub(1)
+            .and_then(|index| self.current.info.pages.get(index))
+            .ok_or("Choose a page of the document")?;
+        if !all {
+            let operation = Operation::Layout {
+                page: page as usize - 1,
+            };
+            let (DocumentResult::Layout { layout }, _) = execute(operation, &self.current.bytes)?
+            else {
+                return Err("Unexpected page layout reply".into());
+            };
+            if layout.has_text() {
+                return Ok(None);
+            }
+        }
+        let frame = info.frame().map_err(|error| error.to_string())?;
+        let dpi = pdf_convert::reading_dpi(&frame);
+        let request = ExportRequest::Page {
+            page,
+            dpi,
+            format: pdf_convert::PictureFormat::Png,
+        };
+        let (_, reply) = execute(Operation::Export { request }, &self.current.bytes)?;
+        if reply.kind != PayloadKind::Files {
+            return Err("Unexpected page picture".into());
+        }
+        reader
+            .read(reply.payload, dpi, languages, &frame)
+            .map(Some)
+            .map_err(|error| format!("Page {page}: {error}"))
+    }
+
     /// Boxes around everything a search finds, page by page.
     pub fn find_areas(
         &self,
@@ -2104,6 +2149,22 @@ impl WorkingDocument {
                 Mutation::InsertPages {
                     position,
                     pdf_bytes_len: other.len() as u32,
+                }
+            }
+            Edit::Words { revision, layers } => {
+                if revision != self.current.revision {
+                    return Err("The document changed. Try again.".into());
+                }
+                let words = serde_json::to_vec(&layers).map_err(|error| error.to_string())?;
+                let mut payload = Vec::new();
+                payload
+                    .try_reserve_exact(self.current.bytes.len() + words.len())
+                    .map_err(|_| "Not enough memory for the words")?;
+                payload.extend_from_slice(&self.current.bytes);
+                payload.extend_from_slice(&words);
+                text_payload = Some(payload);
+                Mutation::Words {
+                    words_bytes_len: words.len() as u32,
                 }
             }
             Edit::Move { page, earlier } => Mutation::Move { page, earlier },

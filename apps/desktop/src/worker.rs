@@ -123,6 +123,11 @@ pub enum Edit {
         revision: u64,
         bookmarks: Vec<pdf_core::Bookmark>,
     },
+    /// Words over scanned pages, found by reading them.
+    Words {
+        revision: u64,
+        layers: Vec<pdf_core::WordLayer>,
+    },
     /// Fields or marks become page content.
     Flatten {
         revision: u64,
@@ -191,6 +196,16 @@ pub enum Command {
         id: u64,
         new_id: u64,
         revision: u64,
+    },
+    /// Read the words in the picture of one page with Tesseract.
+    ReadPage {
+        id: u64,
+        revision: u64,
+        page: u32,
+        reader: pdf_convert::Reader,
+        languages: Vec<String>,
+        /// Also when the page has text already.
+        all: bool,
     },
     FindAreas {
         id: u64,
@@ -285,6 +300,7 @@ impl Command {
             | Self::Sanitize { id, .. }
             | Self::RedactText { id, .. }
             | Self::FindAreas { id, .. }
+            | Self::ReadPage { id, .. }
             | Self::RedactAreas { id, .. }
             | Self::Merge { id, .. }
             | Self::ExtractPages { id, .. }
@@ -391,6 +407,12 @@ pub enum Event {
         path: PathBuf,
         status: DocumentStatus,
         report: pdf_core::TextRedactionReport,
+    },
+    /// No words at all when the page has text already.
+    PageRead {
+        id: u64,
+        page: u32,
+        words: Option<Vec<pdf_core::PageWord>>,
     },
     AreasFound {
         id: u64,
@@ -1393,6 +1415,18 @@ fn process_with_journal(
                 selected_page: None,
             })
         }
+        Command::ReadPage {
+            id,
+            revision,
+            page,
+            reader,
+            languages,
+            all,
+        } => Ok(Event::PageRead {
+            id,
+            page,
+            words: document.read_page(revision, page, &reader, &languages, all)?,
+        }),
         Command::FindAreas {
             id,
             revision,

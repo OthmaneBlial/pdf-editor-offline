@@ -277,6 +277,12 @@ enum Command {
         #[arg(long)]
         dry_run: bool,
     },
+    /// Make scanned pages searchable with an installed Tesseract, on this computer.
+    Ocr(export::OcrArgs),
+    #[command(hide = true)]
+    OcrPage(export::ScanPageArgs),
+    #[command(hide = true)]
+    OcrWords(export::AddWordsArgs),
     /// Remove areas of pages for good. Their pages become pictures with black boxes.
     RedactAreas(export::RedactArgs),
     /// Turn form answers and marks into ordinary page content. Notes and links stay.
@@ -685,7 +691,7 @@ enum Command {
     },
     /// Compare page geometry and extracted text (not a visual/privacy proof).
     Compare { before: PathBuf, after: PathBuf },
-    /// Search extracted text; literal, case-sensitive, no OCR or hidden-content proof.
+    /// Search extracted text; literal, case-sensitive, across lines, no OCR or hidden-content proof.
     Search { input: PathBuf, query: String },
     /// Report implemented native commands and migration gaps.
     Capabilities,
@@ -1097,6 +1103,9 @@ fn run(cli: &Cli, password: Option<&str>) -> pdf_core::Result<Value> {
                 json!({"operation": "set-bookmarks", "bookmarks": bookmarks.len(), "output": json_path(output), "dry_run": dry_run}),
             )
         }
+        Command::Ocr(_) => Err(Error::Refused("this command starts its own steps")),
+        Command::OcrPage(args) => export::scan_page(args),
+        Command::OcrWords(args) => export::add_words(args),
         Command::RedactAreas(args) => export::redact(args),
         Command::Flatten {
             input,
@@ -1405,9 +1414,10 @@ fn run(cli: &Cli, password: Option<&str>) -> pdf_core::Result<Value> {
             )
         }
         Command::ExtractText { input, pages } => {
-            let document = open(input)?;
+            let (bytes, document) = export::source(input, password)?;
             let pages = selection::parse(pages.as_deref(), document.page_count())?;
-            Ok(json!({ "pages": pages, "text": document.extract_text(&pages)? }))
+            let text = document.read_text(&bytes, &pages)?.join("\n") + "\n";
+            Ok(json!({ "pages": pages, "text": text }))
         }
         Command::RenderPage {
             input,
@@ -1626,22 +1636,23 @@ fn run(cli: &Cli, password: Option<&str>) -> pdf_core::Result<Value> {
             )
         }
         Command::Compare { before, after } => {
-            let (before, after) = (open(before)?, open(after)?);
+            let (before_bytes, before) = export::source(before, password)?;
+            let (after_bytes, after) = export::source(after, password)?;
             Ok(
                 json!({ "scope": "page_geometry_and_extracted_text", "before_pages": before.page_count(), "after_pages": after.page_count(),
                 "geometry_equal": before.info()?.pages == after.info()?.pages,
-                "text_equal": before.extract_text(&before.all_pages())? == after.extract_text(&after.all_pages())? }),
+                "text_equal": before.read_text(&before_bytes, &before.all_pages())? == after.read_text(&after_bytes, &after.all_pages())? }),
             )
         }
         Command::Search { input, query } => {
-            if query.is_empty() {
+            if query.trim().is_empty() {
                 return Err(Error::Refused("search query must not be empty"));
             }
-            let document = open(input)?;
+            let (bytes, document) = export::source(input, password)?;
             let mut hits = Vec::new();
-            for page in document.all_pages() {
-                let text = document.extract_text(&[page])?;
-                for (byte_offset, _) in text.match_indices(query) {
+            let pages = document.all_pages();
+            for (page, text) in pages.iter().zip(document.read_text(&bytes, &pages)?) {
+                for byte_offset in selection::matches(&text, query) {
                     if hits.len() == 100_000 {
                         return Err(Error::Limit("more than 100000 search matches"));
                     }
@@ -1652,7 +1663,7 @@ fn run(cli: &Cli, password: Option<&str>) -> pdf_core::Result<Value> {
         }
         Command::Capabilities => Ok(
             json!({ "runtime": "rust-native", "version": env!("CARGO_PKG_VERSION"), "migration_preview": true,
-            "commands": ["list-text", "edit-text", "replace-text", "redact-images", "set-content-text-font", "redact-text", "verify-redaction", "number-pages", "watermark", "flatten", "list-bookmarks", "set-bookmarks", "list-image-instances", "replace-image", "add-image-overlay", "add-vector-overlay", "set-content-text-properties", "split", "add-text-overlay", "inspect-content-text", "replace-content-text", "info", "sanitize", "list-forms", "list-choices", "fill-button", "fill-text", "fill-choice", "metadata", "set-metadata", "remove-metadata", "inspect-security", "list-notes", "add-note", "edit-note", "remove-note", "extract-text", "render-page", "images-to-pdf", "rotate", "compress", "merge", "reverse", "reorder", "crop", "insert-blank", "insert-pages", "protect", "unprotect", "export-pages", "extract-images", "export-text", "extract-pages", "duplicate-pages", "delete-pages", "search", "compare", "capabilities", "completions"],
+            "commands": ["list-text", "edit-text", "replace-text", "redact-images", "set-content-text-font", "redact-text", "verify-redaction", "redact-areas", "ocr", "number-pages", "watermark", "flatten", "list-bookmarks", "set-bookmarks", "list-image-instances", "replace-image", "add-image-overlay", "add-vector-overlay", "set-content-text-properties", "split", "add-text-overlay", "inspect-content-text", "replace-content-text", "info", "sanitize", "list-forms", "list-choices", "fill-button", "fill-text", "fill-choice", "metadata", "set-metadata", "remove-metadata", "inspect-security", "list-notes", "add-note", "edit-note", "remove-note", "extract-text", "render-page", "images-to-pdf", "rotate", "compress", "merge", "reverse", "reorder", "crop", "insert-blank", "insert-pages", "protect", "unprotect", "export-pages", "extract-images", "export-text", "extract-pages", "duplicate-pages", "delete-pages", "search", "compare", "capabilities", "completions"],
             "image_redaction":"whole_selected_source_bound_rgb_gray8_plain_flate_smask_assets_full_rewrite_gc_all_shared_uses_required_not_partial_pixel_or_general_privacy_verification",
             "text_redaction":"exact_ascii_standard_font_profile_full_rewrite_strict_actual_byte_verification_not_arbitrary_pdf_redaction",
             "vector_overlays":"new_rectangle_ellipse_line_bounded_polyline_and_multi_stroke_visual_signatures_with_stroke_fill_paint_alpha_not_redaction_or_cryptographic_signing",
@@ -1665,7 +1676,7 @@ fn run(cli: &Cli, password: Option<&str>) -> pdf_core::Result<Value> {
             "annotations": "sticky_text_notes_add_list_guarded_edit_remove_with_preserved_appearance",
             "forms": "bounded_acroform_discovery_guarded_buttons_text_and_indexed_dropdown_list_appearances_with_explicit_complete_font",
             "saving": "verified_new_copy_no_clobber", "signed_inputs": "read_only", "encrypted_inputs": "read_only",
-            "unmigrated": ["complete_page_organization", "complete_text_layout_and_choice_form_filling", "cryptographic_signing", "secure_redaction", "complete_sanitization", "ocr", "office_conversion", "recovery", "wasm"] }),
+            "unmigrated": ["complete_page_organization", "complete_text_layout_and_choice_form_filling", "cryptographic_signing", "complete_sanitization", "office_conversion", "recovery", "wasm"] }),
         ),
         Command::Completions { .. } => Err(Error::Refused(
             "completion scripts are handled before document processing",
@@ -1974,6 +1985,12 @@ fn parent(arguments: Vec<std::ffi::OsString>) -> ExitCode {
     };
     if matches!(cli.command, Command::Capabilities) {
         return display_result(&cli, run(&cli, password.as_deref()));
+    }
+    if let Command::Ocr(args) = &cli.command {
+        return match export::ocr(args, cli.json) {
+            Ok(code) => code,
+            Err(error) => display_result(&cli, Err(error)),
+        };
     }
     isolation::execute(arguments, password, cli.json)
 }

@@ -37,6 +37,11 @@
   the end of a line. The page becomes a picture, nothing stays under the boxes, and the other
   words can still be searched. The finished copy is opened and checked before you get it. New
   CLI command: `redact-areas`.
+- Read the text in scanned pages, so that you can search, select and copy it. This uses an
+  installed Tesseract on your own computer, in the languages it has. New CLI command: `ocr`.
+- Search finds phrases with the spaces you see on the page, also across lines. Before, many
+  documents gave words run together, and some could not be searched at all. `extract-text`
+  and `search` in the CLI use the same text.
 - Write headers and footers with your own words, page numbers and the page count, and put
   a watermark such as DRAFT over or behind the pages. New CLI command: `watermark`, and
   `number-pages --text`.
